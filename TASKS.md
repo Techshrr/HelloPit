@@ -40,21 +40,21 @@
 
 ## M3 注册、登录与个人安全 · 参见 03、04、06
 
-- [ ] **M3-01 统一建号、注册码和种子窗口** · `src/modules/identity`  
+- [x] **M3-01 统一建号、注册码和种子窗口** · `src/modules/identity`  
   验收 Q015 · 并发抢末码、截止瞬间、用户名冲突。仅一人成功，失败不扣码，窗口边界无误。
-- [ ] **M3-02 邮箱注册、登录和退出** · `src/app/(auth)、api/auth`  
+- [x] **M3-02 邮箱注册、登录和退出** · `src/app/(auth)、api/auth`  
   验收 Q016 · GET 邮件预览后 POST 验证，再回到原主题。预览不消费，条款前无账号，退出后不可复用。
-- [ ] **M3-03 重置、增设密码与换邮** · `src/modules/identity`  
+- [x] **M3-03 重置、增设密码与换邮** · `src/modules/identity`  
   验收 Q017 · 已有与未知邮箱、并发重置、第三方专用账号。通用响应、单次消费，旧地址获告警。
-- [ ] **M3-04 Google 授权与绑定** · `src/modules/identity/google`  
+- [x] **M3-04 Google 授权与绑定** · `src/modules/identity/google`  
   验收 Q018 · 模拟取消、错误 state、正确身份、撞邮箱。只有绑定身份进入原账号，撞邮需原账号重新确认。
-- [ ] **M3-05 GitHub 授权与候补豁免** · `src/modules/identity/github`  
+- [x] **M3-05 GitHub 授权与候补豁免** · `src/modules/identity/github`  
   验收 Q019 · 模拟隐藏邮箱、无核验主邮、364/365 天。正确补验，豁免只在 hybrid 开启时生效。
-- [ ] **M3-06 One Tap 与回退** · `src/ui/auth、api/auth/google`  
+- [x] **M3-06 One Tap 与回退** · `src/ui/auth、api/auth/google`  
   验收 Q020 · 模拟 nonce 重放、错误 aud、提示不展示、用户退出。重放拒绝、常规登录可用、退出不再自动登录。
-- [ ] **M3-07 模式、候补与邀请码中心** · `src/modules/invites`  
+- [x] **M3-07 模式、候补与邀请码中心** · `src/modules/invites`  
   验收 Q021 · 四入口分别走三模式、切换和暂停。既有登录不受阻，候补只发一次专属码。
-- [ ] **M3-08 个人资料、设备、绑定管理** · `src/app/(account)`  
+- [x] **M3-08 个人资料、设备、绑定管理** · `src/app/(account)`  
   验收 Q022 · 同时解绑两个仅存身份、撤销另一设备。保留至少一种有效凭据，设备即时失效。
 
 ## M4 论坛主干 · 参见 05、06、09、17–23

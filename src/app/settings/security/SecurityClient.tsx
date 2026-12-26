@@ -1,0 +1,868 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import {
+  KeyRound,
+  Mail,
+  Monitor,
+  ShieldAlert,
+  ShieldCheck,
+  Unlink,
+} from "lucide-react";
+import type { SessionListItem } from "@/modules/account/sessions";
+import type { UserSecuritySummary } from "@/modules/identity/account-security";
+import { OAuthButtons, triggerOneTapLogoutCooldown } from "@/ui/auth";
+import { Badge, Button, Field, Input } from "@/ui/primitives";
+
+interface SecurityClientProps {
+  initialSecurity: UserSecuritySummary;
+  initialSessions: SessionListItem[];
+  emailMasked: string;
+  emailVerified: boolean;
+  recentlyElevated: boolean;
+  googleEnabled: boolean;
+  githubEnabled: boolean;
+  reauthHint?: "mfa" | "verified";
+  linkedHint?: "google" | "github";
+  errorHint?: string;
+}
+
+const ERROR_HINT_MESSAGES: Record<string, string> = {
+  oauth_cancelled: "已取消第三方授权操作。",
+  identity_conflict: "该第三方身份已绑定其他账号，不可重复绑定或转移。",
+  oauth_failed: "第三方验证未完成，请稍后重试。",
+};
+
+export function SecurityClient({
+  initialSecurity,
+  initialSessions,
+  emailMasked,
+  emailVerified,
+  recentlyElevated,
+  googleEnabled,
+  githubEnabled,
+  reauthHint,
+  linkedHint,
+  errorHint,
+}: SecurityClientProps) {
+  const router = useRouter();
+  const [security, setSecurity] = React.useState(initialSecurity);
+  const [sessions, setSessions] = React.useState(initialSessions);
+  const [elevated, setElevated] = React.useState(recentlyElevated);
+  const [csrf, setCsrf] = React.useState("");
+  const [statusMessage, setStatusMessage] = React.useState<string | null>(
+    reauthHint === "verified"
+      ? "已完成近期身份验证（5 分钟内有效）。"
+      : linkedHint
+        ? `已成功绑定 ${linkedHint === "google" ? "Google" : "GitHub"} 账号。`
+        : null,
+  );
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(
+    errorHint ? (ERROR_HINT_MESSAGES[errorHint] ?? "操作未完成，请重试。") : null,
+  );
+  const [busyKey, setBusyKey] = React.useState<string | null>(null);
+
+  // 近期再认证表单
+  const [reauthPassword, setReauthPassword] = React.useState("");
+  const [reauthTotp, setReauthTotp] = React.useState("");
+
+  // 改密表单
+  const [newPassword, setNewPassword] = React.useState("");
+  const [confirmPassword, setConfirmPassword] = React.useState("");
+
+  // 换邮表单
+  const [newEmail, setNewEmail] = React.useState("");
+
+  // MFA 配对状态
+  const [mfaSetup, setMfaSetup] = React.useState<{
+    challengeId: string;
+    secret: string;
+    qrCodeDataUrl: string;
+  } | null>(null);
+  const [totpCode, setTotpCode] = React.useState("");
+  const [recoveryCodes, setRecoveryCodes] = React.useState<string[] | null>(null);
+
+  const refreshSessionsAndCsrf = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/account/sessions", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const token = res.headers.get("X-CSRF-Token");
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: { items?: SessionListItem[] };
+      };
+      if (token) setCsrf(token);
+      if (json.ok && Array.isArray(json.data?.items)) {
+        setSessions(json.data.items);
+      }
+    } catch {
+      // 保留当前状态
+    }
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch("/api/account/sessions", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        const token = res.headers.get("X-CSRF-Token");
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: { items?: SessionListItem[] };
+        };
+        if (!active) return;
+        if (token) setCsrf(token);
+        if (json.ok && Array.isArray(json.data?.items)) {
+          setSessions(json.data.items);
+        }
+      })
+      .catch(() => {
+        // 保留当前状态
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const linkedGoogle = security.identities.some((i) => i.provider === "google");
+  const linkedGitHub = security.identities.some((i) => i.provider === "github");
+  const totalCredentials = (security.hasPassword ? 1 : 0) + security.identities.length;
+
+  async function handleReauth(e: React.FormEvent) {
+    e.preventDefault();
+    if (busyKey) return;
+    setBusyKey("reauth");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const payload: Record<string, string> = {};
+      if (reauthPassword) payload.password = reauthPassword;
+      if (reauthTotp.trim()) payload.totp = reauthTotp.trim();
+      const res = await fetch("/api/auth/reauth", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || "身份再认证失败，请核对凭据");
+      }
+      setElevated(true);
+      setReauthPassword("");
+      setReauthTotp("");
+      await refreshSessionsAndCsrf();
+      setStatusMessage("近期认证已完成，5 分钟内可执行敏感安全操作。");
+      router.refresh();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "身份再认证失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handlePasswordSetup() {
+    if (busyKey) return;
+    setBusyKey("pw-setup");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch("/api/auth/password/setup", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: "{}",
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: { message?: string };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || "发送设密确认邮件失败");
+      }
+      setStatusMessage(
+        json.data?.message || "已向你的邮箱发送首次设密确认链接，请查收并前往确认页完成设置。",
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "发送失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handlePasswordChange(e: React.FormEvent) {
+    e.preventDefault();
+    if (busyKey) return;
+    if (newPassword !== confirmPassword) {
+      setErrorMessage("两次输入的新密码不一致。");
+      return;
+    }
+    setBusyKey("pw-change");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch("/api/auth/password/change", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: JSON.stringify({ password: newPassword }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || "修改密码失败");
+      }
+      triggerOneTapLogoutCooldown();
+      router.push("/login");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "修改密码失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleEmailChange(e: React.FormEvent) {
+    e.preventDefault();
+    if (busyKey) return;
+    setBusyKey("email-change");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch("/api/auth/email/change", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: JSON.stringify({ email: newEmail.trim() }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: { message?: string };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || "发起换邮请求失败");
+      }
+      setNewEmail("");
+      setStatusMessage(
+        json.data?.message || "若该新邮箱可用，已发送 30 分钟确认链接，并已向旧邮箱发送提醒。",
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "换邮请求失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleUnlink(provider: "google" | "github") {
+    if (busyKey) return;
+    setBusyKey(`unlink-${provider}`);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch(`/api/auth/identities/${provider}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: {
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || "解绑失败，请确认已完成近期验证");
+      }
+      setSecurity((prev) => ({
+        ...prev,
+        identities: prev.identities.filter((i) => i.provider !== provider),
+      }));
+      setStatusMessage(`已解绑 ${provider === "google" ? "Google" : "GitHub"} 账号。`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "解绑失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleMfaEnroll() {
+    if (busyKey) return;
+    setBusyKey("mfa-enroll");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch("/api/auth/mfa/enroll", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: "{}",
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: { challengeId: string; secret: string; qrCodeDataUrl: string };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.ok || !json.data) {
+        throw new Error(json.error?.message || "发起二步验证配对失败");
+      }
+      setMfaSetup(json.data);
+      setTotpCode("");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "发起配对失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleMfaConfirm(e: React.FormEvent) {
+    e.preventDefault();
+    if (!mfaSetup || busyKey) return;
+    setBusyKey("mfa-confirm");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch("/api/auth/mfa/confirm", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: JSON.stringify({
+          challengeId: mfaSetup.challengeId,
+          totp: totpCode.trim(),
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: { recoveryCodes: string[] };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.ok || !json.data) {
+        throw new Error(json.error?.message || "验证码校验失败，请重试");
+      }
+      setSecurity((prev) => ({ ...prev, mfaEnabled: true }));
+      setMfaSetup(null);
+      setRecoveryCodes(json.data.recoveryCodes);
+      setStatusMessage("二步验证已启用，请妥善保存下方一次性恢复码。");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "确认失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleMfaDisable() {
+    if (busyKey) return;
+    setBusyKey("mfa-disable");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch("/api/auth/mfa", {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: {
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || "关闭二步验证失败");
+      }
+      setSecurity((prev) => ({ ...prev, mfaEnabled: false }));
+      setRecoveryCodes(null);
+      setStatusMessage("已关闭二步验证。");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "关闭失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleRevokeSession(id: string, isCurrent: boolean) {
+    if (busyKey) return;
+    setBusyKey(`sess-${id}`);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch(`/api/account/sessions/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: {
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || "退出设备失败");
+      }
+      if (isCurrent) {
+        triggerOneTapLogoutCooldown();
+        router.push("/login");
+        return;
+      }
+      setSessions((prev) => prev.filter((s) => s.id !== id));
+      setStatusMessage("已退出指定设备。");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "操作失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleRevokeAll() {
+    if (busyKey) return;
+    setBusyKey("revoke-all");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch("/api/account/sessions/revoke-all", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: "{}",
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error?.message || "撤销全部设备失败");
+      }
+      triggerOneTapLogoutCooldown();
+      router.push("/login");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "撤销失败");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      {!elevated ? (
+        <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--accent-soft)] p-5">
+          <div className="mb-3 flex items-start gap-2.5 text-[13px] text-[var(--accent-text)]">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="m-0 font-medium">
+                {reauthHint === "mfa"
+                  ? "第三方身份已确认，请再输入 6 位动态验证码以完成近期认证。"
+                  : "修改密码、更换邮箱、绑定/解绑第三方身份、配置二步验证及全端撤销需要 5 分钟内完成近期认证。"}
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={(e) => void handleReauth(e)} className="flex max-w-[420px] flex-col gap-3">
+            {security.hasPassword && reauthHint !== "mfa" ? (
+              <Field id="reauth-password" label="当前密码">
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="password"
+                    autoComplete="current-password"
+                    value={reauthPassword}
+                    onChange={(e) => setReauthPassword(e.target.value)}
+                  />
+                )}
+              </Field>
+            ) : null}
+
+            {security.mfaEnabled ? (
+              <Field id="reauth-totp" label="二步动态验证码（6 位）">
+                {(props) => (
+                  <Input
+                    {...props}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={reauthTotp}
+                    onChange={(e) => setReauthTotp(e.target.value)}
+                  />
+                )}
+              </Field>
+            ) : null}
+
+            {(security.hasPassword || security.mfaEnabled) ? (
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                loading={busyKey === "reauth"}
+                loadingLabel="正在验证…"
+              >
+                {reauthHint === "mfa" ? "确认动态验证码" : "验证并解锁 5 分钟"}
+              </Button>
+            ) : null}
+          </form>
+
+          {((linkedGoogle && googleEnabled) || (linkedGitHub && githubEnabled)) && reauthHint !== "mfa" ? (
+            <div className="mt-3 max-w-[320px]">
+              <OAuthButtons
+                googleEnabled={linkedGoogle && googleEnabled}
+                githubEnabled={linkedGitHub && githubEnabled}
+                intent="reauth"
+                mode="security"
+                returnTo="/settings/security"
+                csrfToken={csrf || undefined}
+                onError={(msg) => setErrorMessage(msg)}
+              />
+            </div>
+          ) : null}
+        </section>
+      ) : (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[13px] text-[var(--accent-text)]"
+        >
+          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>当前会话已完成近期身份验证（5 分钟内有效），可执行敏感安全操作。</span>
+        </div>
+      )}
+
+      {statusMessage ? (
+        <p role="status" aria-live="polite" className="m-0 text-[13px] text-[var(--accent-text)]">
+          {statusMessage}
+        </p>
+      ) : null}
+      {errorMessage ? (
+        <p role="alert" className="m-0 text-[13px] text-[var(--danger)]">
+          {errorMessage}
+        </p>
+      ) : null}
+
+      {/* 邮箱与更换邮箱 */}
+      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+        <div className="mb-3 flex items-center gap-2">
+          <Mail className="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
+          <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">邮箱与更换</h2>
+        </div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[14px]">
+          <span className="text-[var(--muted)]">当前绑定邮箱</span>
+          <span className="flex items-center gap-2 tabular-nums text-[var(--text)]">
+            {emailMasked}
+            <Badge tone={emailVerified ? "accent" : "neutral"}>
+              {emailVerified ? "已验证" : "待验证"}
+            </Badge>
+          </span>
+        </div>
+        <form onSubmit={(e) => void handleEmailChange(e)} className="flex max-w-[420px] flex-col gap-3">
+          <Field id="change-email-input" label="新邮箱地址" hint="需近期认证；提交后会向新地址发 30 分钟确认链接，并提醒旧地址">
+            {(props) => (
+              <Input
+                {...props}
+                type="email"
+                autoComplete="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+              />
+            )}
+          </Field>
+          <div>
+            <Button
+              type="submit"
+              variant="secondary"
+              size="sm"
+              loading={busyKey === "email-change"}
+              loadingLabel="正在发送…"
+            >
+              申请更换邮箱
+            </Button>
+          </div>
+        </form>
+      </section>
+
+      {/* 本地密码设置 / 修改 */}
+      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
+            <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">本地密码</h2>
+          </div>
+          <Badge tone={security.hasPassword ? "accent" : "neutral"}>
+            {security.hasPassword ? "已设置" : "未设置"}
+          </Badge>
+        </div>
+
+        {security.hasPassword ? (
+          <form onSubmit={(e) => void handlePasswordChange(e)} className="flex max-w-[420px] flex-col gap-3">
+            <Field id="new-password-input" label="新密码" hint="15–128 个字符，允许空格，完成后需重新登录" required>
+              {(props) => (
+                <Input
+                  {...props}
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field id="confirm-password-input" label="确认新密码" required>
+              {(props) => (
+                <Input
+                  {...props}
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              )}
+            </Field>
+            <div>
+              <Button
+                type="submit"
+                variant="secondary"
+                size="sm"
+                loading={busyKey === "pw-change"}
+                loadingLabel="正在更新…"
+              >
+                更新密码并重新登录
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <p className="m-0 text-[13px] text-[var(--muted)]">
+              当前为纯第三方登录账号。增设本地密码须先完成近期认证，再通过站内邮箱确认链接提交新密码。
+            </p>
+            <div>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={busyKey === "pw-setup"}
+                loadingLabel="正在发送…"
+                onClick={() => void handlePasswordSetup()}
+              >
+                发送首次设密确认邮件
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 第三方账号绑定 */}
+      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+        <h2 className="m-0 mb-3 text-[16px] font-semibold text-[var(--text)]">第三方登录方式</h2>
+        <p className="m-0 mb-4 text-[13px] text-[var(--muted)]">
+          必须至少保留一种有效登录凭据（本地密码或一个已绑定第三方身份），不允许解绑最后一种。
+        </p>
+
+        <div className="flex flex-col divide-y divide-[var(--border)] rounded-[var(--radius-control)] border border-[var(--border)]">
+          {(["google", "github"] as const).map((provider) => {
+            const linked = provider === "google" ? linkedGoogle : linkedGitHub;
+            const enabled = provider === "google" ? googleEnabled : githubEnabled;
+            const label = provider === "google" ? "Google" : "GitHub";
+            const canUnlink = linked && totalCredentials > 1;
+            return (
+              <div key={provider} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[14px] font-medium text-[var(--text)]">{label}</span>
+                  <Badge tone={linked ? "accent" : "neutral"}>
+                    {linked ? "已绑定" : "未绑定"}
+                  </Badge>
+                </div>
+                {linked ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!canUnlink}
+                    loading={busyKey === `unlink-${provider}`}
+                    title={!canUnlink ? "不能解绑最后一种有效登录方式" : undefined}
+                    onClick={() => void handleUnlink(provider)}
+                  >
+                    <Unlink className="h-3.5 w-3.5" aria-hidden="true" />
+                    解绑
+                  </Button>
+                ) : enabled ? (
+                  <div className="w-[180px]">
+                    <OAuthButtons
+                      googleEnabled={provider === "google"}
+                      githubEnabled={provider === "github"}
+                      intent="link"
+                      mode="security"
+                      returnTo="/settings/security"
+                      csrfToken={csrf || undefined}
+                      onError={(msg) => setErrorMessage(msg)}
+                    />
+                  </div>
+                ) : (
+                  <span className="text-[12px] text-[var(--muted)]">站点未启用</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 二步验证（TOTP） */}
+      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
+            <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">二步验证（TOTP）</h2>
+          </div>
+          <Badge tone={security.mfaEnabled ? "accent" : "neutral"}>
+            {security.mfaEnabled ? "已启用" : "未启用"}
+          </Badge>
+        </div>
+
+        {security.mfaMandatory ? (
+          <p className="m-0 mb-3 text-[13px] text-[var(--muted)]">
+            管理角色必须保持二步验证开启，不可关闭。
+          </p>
+        ) : null}
+
+        {recoveryCodes ? (
+          <div className="mb-4 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--canvas)] p-4">
+            <p className="m-0 mb-2 text-[13px] font-medium text-[var(--text)]">
+              请立即离线保存以下 10 枚单次恢复码（仅展示这一次）：
+            </p>
+            <ul className="m-0 grid list-none grid-cols-1 gap-1.5 p-0 font-mono text-[13px] text-[var(--text)] sm:grid-cols-2 tabular-nums">
+              {recoveryCodes.map((code) => (
+                <li key={code} className="rounded border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1">
+                  {code}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {mfaSetup ? (
+          <form onSubmit={(e) => void handleMfaConfirm(e)} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={mfaSetup.qrCodeDataUrl}
+                alt="二步验证配对二维码"
+                className="h-40 w-40 rounded border border-[var(--border)] bg-white p-1"
+              />
+              <div className="min-w-0 text-[13px] text-[var(--muted)]">
+                <p className="m-0 mb-1">使用验证器 App 扫描二维码，或手动输入密钥：</p>
+                <code className="break-all rounded bg-[var(--canvas)] px-2 py-1 text-[var(--text)]">
+                  {mfaSetup.secret}
+                </code>
+              </div>
+            </div>
+            <div className="max-w-[260px]">
+              <Field id="mfa-totp-code" label="输入 6 位动态验证码" required>
+                {(props) => (
+                  <Input
+                    {...props}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                  />
+                )}
+              </Field>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                type="submit"
+                variant="primary"
+                loading={busyKey === "mfa-confirm"}
+              >
+                确认启用
+              </Button>
+              <Button variant="ghost" onClick={() => setMfaSetup(null)}>
+                取消
+              </Button>
+            </div>
+          </form>
+        ) : security.mfaEnabled ? (
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={security.mfaMandatory}
+            loading={busyKey === "mfa-disable"}
+            onClick={() => void handleMfaDisable()}
+          >
+            关闭二步验证
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            size="sm"
+            loading={busyKey === "mfa-enroll"}
+            onClick={() => void handleMfaEnroll()}
+          >
+            启用二步验证
+          </Button>
+        )}
+      </section>
+
+      {/* 登录设备管理 */}
+      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Monitor className="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
+            <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">活跃登录设备</h2>
+          </div>
+          <Button
+            variant="danger"
+            size="sm"
+            loading={busyKey === "revoke-all"}
+            onClick={() => void handleRevokeAll()}
+          >
+            退出全部设备
+          </Button>
+        </div>
+
+        <ul className="m-0 list-none divide-y divide-[var(--border)] rounded-[var(--radius-control)] border border-[var(--border)] p-0">
+          {sessions.length === 0 ? (
+            <li className="px-4 py-4 text-[13px] text-[var(--muted)]">暂无活跃会话记录。</li>
+          ) : (
+            sessions.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-[14px] font-medium text-[var(--text)]">
+                      {s.agentLabel}
+                    </span>
+                    {s.current ? <Badge tone="accent">当前设备</Badge> : null}
+                  </div>
+                  <p className="m-0 mt-0.5 text-[12px] text-[var(--muted)] tabular-nums">
+                    最近活跃：{s.seenAt.slice(0, 16).replace("T", " ")} · 过期：{s.expiresAt.slice(0, 16).replace("T", " ")}
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={busyKey === `sess-${s.id}`}
+                  onClick={() => void handleRevokeSession(s.id, s.current)}
+                >
+                  {s.current ? "退出当前" : "踢出"}
+                </Button>
+              </li>
+            ))
+          )}
+        </ul>
+      </section>
+    </div>
+  );
+}

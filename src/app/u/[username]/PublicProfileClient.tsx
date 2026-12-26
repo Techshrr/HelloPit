@@ -1,0 +1,212 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { Calendar, MessageSquare, ShieldCheck, Award } from "lucide-react";
+import type { PublicUserProfileResult } from "@/modules/account/profile";
+import { Badge, EmptyState, LevelBadge, RoleTag } from "@/ui/primitives";
+import { cn } from "@/ui/utils/cn";
+
+export function PublicProfileClient({
+  profile,
+  isSelf,
+}: {
+  profile: PublicUserProfileResult;
+  isSelf: boolean;
+}) {
+  const joinedDate = profile.joinedAt.slice(0, 10);
+  const tabs: ReadonlyArray<{ key: PublicUserProfileResult["tab"]; label: string }> = [
+    { key: "topics", label: "公开主题" },
+    { key: "comments", label: "公开回复" },
+    { key: "badges", label: "徽章" },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-[920px] px-4 py-8 md:px-6">
+      {/* 头部资料卡片：严格不展示邮箱、IP、邀请人、设备 */}
+      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-4">
+            {profile.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profile.avatarUrl}
+                alt={`${profile.displayName} 的头像`}
+                className="h-16 w-16 shrink-0 rounded-full border border-[var(--border)] object-cover"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--accent-soft)] text-[22px] font-semibold text-[var(--accent-text)]"
+              >
+                {profile.displayName.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="m-0 text-[22px] font-semibold leading-7 text-[var(--text)] break-words">
+                  {profile.displayName}
+                </h1>
+                {profile.role === "owner" || profile.role === "admin" ? (
+                  <Badge tone="accent">管理员</Badge>
+                ) : null}
+                {profile.moderatedCategories.length > 0 ? (
+                  <RoleTag isMod modScopeLabel={profile.moderatedCategories[0]?.categoryName} />
+                ) : null}
+                {profile.growth ? (
+                  <LevelBadge level={profile.growth.level} label={profile.growth.levelName} />
+                ) : null}
+              </div>
+              <p className="m-0 mt-0.5 text-[14px] text-[var(--muted)]">@{profile.username}</p>
+
+              {profile.bio ? (
+                <p className="m-0 mt-3 max-w-[60ch] text-[14px] leading-6 text-[var(--text)] whitespace-pre-wrap break-words">
+                  {profile.bio}
+                </p>
+              ) : null}
+
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[var(--muted)] tabular-nums">
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                  加入于 {joinedDate}
+                </span>
+                {profile.moderatedCategories.length > 0 ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[var(--mod-text)]" aria-hidden="true" />
+                    版主：
+                    {profile.moderatedCategories.map((c, idx) => (
+                      <React.Fragment key={c.categoryId}>
+                        {idx > 0 ? "、" : null}
+                        <Link
+                          href={`/c/${c.categorySlug}`}
+                          className="text-[var(--text)] underline-offset-2 hover:underline"
+                        >
+                          {c.categoryName}
+                        </Link>
+                      </React.Fragment>
+                    ))}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {isSelf ? (
+            <Link
+              href="/settings/profile"
+              className="inline-flex h-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-medium text-[var(--text)] of-hover-surface"
+            >
+              编辑资料
+            </Link>
+          ) : null}
+        </div>
+      </section>
+
+      {/* 标签导航 */}
+      <div
+        role="tablist"
+        aria-label="用户公开内容"
+        className="mt-6 flex items-center gap-1 border-b border-[var(--border)]"
+      >
+        {tabs.map((item) => {
+          const active = profile.tab === item.key;
+          return (
+            <Link
+              key={item.key}
+              role="tab"
+              aria-selected={active}
+              href={`/u/${encodeURIComponent(profile.username)}?tab=${item.key}`}
+              className={cn(
+                "-mb-px inline-flex h-10 items-center border-b-2 px-3.5 text-[14px] whitespace-nowrap",
+                active
+                  ? "border-[var(--accent)] font-medium text-[var(--text)]"
+                  : "border-transparent text-[var(--muted)] hover:text-[var(--text)]",
+              )}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+      </div>
+
+      {/* 内容列表 */}
+      <div className="mt-4">
+        {profile.tab === "topics" ? (
+          profile.topics.length === 0 ? (
+            <EmptyState
+              title="暂无公开主题"
+              description="该用户还没有公开发布的主题。"
+            />
+          ) : (
+            <ul className="m-0 list-none divide-y divide-[var(--border)] rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-0">
+              {profile.topics.map((topic) => (
+                <li key={topic.id} className="flex flex-col gap-1 px-4 py-3.5">
+                  <Link
+                    href={`/t/${topic.id}`}
+                    className="text-[15px] font-medium leading-6 text-[var(--text)] hover:text-[var(--accent-text)] break-words"
+                  >
+                    {topic.title}
+                  </Link>
+                  <div className="flex flex-wrap items-center gap-3 text-[13px] text-[var(--muted)] tabular-nums">
+                    <Link href={`/c/${topic.categorySlug}`} className="hover:text-[var(--text)]">
+                      {topic.categoryName}
+                    </Link>
+                    <span>回复 {topic.replyCount}</span>
+                    <span>赞 {topic.likes}</span>
+                    {topic.publishedAt ? <span>{topic.publishedAt.slice(0, 10)}</span> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : profile.tab === "comments" ? (
+          profile.comments.length === 0 ? (
+            <EmptyState
+              title="暂无公开回复"
+              description="该用户还没有公开发表的回复。"
+            />
+          ) : (
+            <ul className="m-0 list-none divide-y divide-[var(--border)] rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-0">
+              {profile.comments.map((cm) => (
+                <li key={cm.id} className="flex flex-col gap-1.5 px-4 py-3.5">
+                  <div className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <Link
+                      href={`/t/${cm.topicId}${cm.floor ? `#floor-${cm.floor}` : ""}`}
+                      className="font-medium text-[var(--text)] hover:text-[var(--accent-text)] break-words"
+                    >
+                      {cm.topicTitle}
+                    </Link>
+                    {cm.floor ? <span className="tabular-nums">#{cm.floor}</span> : null}
+                  </div>
+                  <p className="m-0 text-[14px] leading-6 text-[var(--muted)] break-words">
+                    {cm.excerpt}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : (
+          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+            {profile.badges.length === 0 ? (
+              <EmptyState
+                title="暂无公开徽章"
+                description="获得社区徽章后会在这里展示。"
+              />
+            ) : (
+              <div className="flex flex-wrap gap-2.5">
+                {profile.badges.map((b) => (
+                  <Badge key={b.slug} tone="neutral" className="gap-1.5 px-3 py-1.5 text-[13px]">
+                    <Award className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{b.name}</span>
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

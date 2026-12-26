@@ -64,7 +64,7 @@ export type BrandSection = z.infer<typeof BrandSectionSchema>;
 /** 3. registration 分区 */
 export const RegistrationSectionSchema = z.strictObject({
   enabled: z.boolean(),
-  mode: z.enum(["open", "invite_only", "closed"]),
+  mode: z.enum(["open", "hybrid", "invite_only", "closed"]),
   githubVeteran: z.boolean(),
   minDays: z.number().int().min(0).max(3650),
   minPublicRepos: z.number().int().min(0).max(1000),

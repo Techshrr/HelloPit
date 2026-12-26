@@ -171,7 +171,7 @@ export interface PublicSiteConfigDto {
   brand: BrandSection;
   registration: {
     enabled: boolean;
-    mode: "open" | "invite_only" | "closed";
+    mode: "open" | "hybrid" | "invite_only" | "closed";
   };
   features: Pick<
     FeaturesSection,

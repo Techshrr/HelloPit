@@ -46,3 +46,38 @@
 - 主控归并修复：`package.json` `test:integration` 增加 `--no-file-parallelism` 消除共享 PG 集成测试竞态；对齐 `EnrollmentSchema` 的可选 `qrCodeDataUrl`。
 - 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint`、`test` (76/76)、`test:integration` 串行 (24/24)、`build`、`worker:build`、IPv6 SSRF 向量 0 绕过、PG 零残留。
 - 下一任务：Wave 3（M3-01 ~ M3-08 / Q015–Q022），精简 2 worker 并行推进：`auth-core`（M3-01~03, M3-07）与 `auth-oauth-account`（M3-04~06, M3-08）。
+
+
+## 2026-12-26 21:41 +08:00 · 规范暂停断点（触发 5 小时额度 10% 保护线）
+- **暂停原因**：Gemini 5 小时额度降至 **`10%`**（重置时间 `2026-12-26T17:29:14Z` / 北京时间 `2026-12-27 01:29`）；同时 `verifier`（原切至第三方 `claude-opus-5-5-high`）报 `RESOURCE_EXHAUSTED (429): 5-hour third-party usage limit reached`。严格遵守“5 小时额度剩 10% 规范暂停”指令，停止派发新任务与耗时构建/测试。
+- **环境与 Git 断点**：
+  - 工作目录：`d:\Project\www.hellopit.com`
+  - 分支 / HEAD：`main` / `9ec104a`（已提交 Wave 0–2 全部通过独立验收的代码）
+  - 已完成且已独立验收（14/77 工作包）：
+    - Wave 0：`M0-01 ~ M0-04`（`Q001–Q004 PASS`，commit `98804a8` + `dd65af3`）
+    - Wave 1：`M1-01 ~ M1-05`（`Q005–Q009 PASS`，commit `4954281`）
+    - Wave 2：`M2-01 ~ M2-05`（`Q010–Q014 PASS`，commit `9ec104a`）
+  - 隔离 Docker 服务：`openforum-postgres` (5434)、`openforum-redis` (6381)、`openforum-meilisearch` (7702)、`openforum-mailpit` (1027/8027) 运行中（未触碰 `linketic-*`、`openforum-preview-*`）。
+- **未提交工作树（Wave 3 实现已完成、待恢复后独立复核，共 32 个未跟踪条目，`TASKS.md` 保持 `[ ]` 未勾选）**：
+  - `auth-core`（#37，M3-01/02/03/07）：`src/modules/invites/`、`src/modules/identity/{http-helpers,pending,registration,local-auth,password-email}.ts`、`src/app/api/auth/{context,me,register,verify-email,login,logout,reauth,challenge,complete-signup,pending,password,email}/`、`src/app/api/invites/`、`src/app/{login,register,verify-email,complete-signup,forgot-password,reset-password,waitlist,auth/challenge,invite,settings/security/confirm}/`、`tests/{unit,integration}/m3-auth-core.test.ts`
+    - 作者自测记录：`pnpm typecheck && pnpm lint && pnpm vitest run --no-file-parallelism tests/unit/m3-auth-core.test.ts tests/integration/m3-auth-core.test.ts` exit 0（16/16 passed，PG 零残留）。
+  - `auth-oauth-account`（#36，M3-04/05/06/08）：`src/modules/identity/{oauth-common,google,github,onetap,account-security}.ts`、`src/modules/account/`、`src/app/api/auth/{oauth,google,link,identities,mfa}/`、`src/app/api/account/`、`src/app/api/users/`、`src/ui/auth/`、`src/app/{auth/link,u,settings}/`（未改 `settings/security/confirm`）、`tests/{unit,integration}/m3-oauth-account.test.ts`
+    - 作者自测记录：`pnpm typecheck` exit 0、独占文件 `eslint` exit 0、`vitest` 12/12 passed（PG 零残留）。
+- **待处理备注（恢复后合并时决定）**：
+  - `src/contracts/auth.ts` `ContextSchema.registrationMode` 与 `src/contracts/settings.ts` `RegistrationSectionSchema.mode` 目前为 `open | invite_only | closed`；`auth-core` 内部已支持 `hybrid`，`/api/auth/context` 暂将 `hybrid` 映射为 `invite_only`。恢复时需统一确认是否扩展契约枚举为 `open | hybrid | invite_only | closed`。
+- **未验证部分**：
+  - Wave 3（M3-01 ~ M3-08 / Q015–Q022）**尚未经 `verifier` 独立复核，尚未跑 `pnpm build` / `pnpm worker:build` 及提交 commit**。
+  - Wave 4–8（M4-01 ~ M8-05，共 55 个工作包）尚未开始。
+- **无损恢复指令与下一步命令**：
+  1. 额度重置后读取 `AGENTS.md`、`STATUS.md`、`TASKS.md`，核对 `git status`（确认上述 32 个未跟踪路径完好）。
+  2. 将 `verifier` 切回有额度的模型（如 `gemini-4-neon-xhigh`），运行：
+     `pnpm verify:contracts && pnpm typecheck && pnpm lint && pnpm test && pnpm test:integration && pnpm build && pnpm worker:build`
+  3. `verifier` 独立验收 Q015–Q022 通过后，主控更新 `TASKS.md` / `qa/cases.csv` / `STATUS.md` 并 `git commit` Wave 3，再按 M4 → M5 → M6 → M7 → M8 继续推进。
+
+
+## 2026-12-26 22:09 +08:00 · Wave 3 完成（M3-01 ~ M3-08 / Q015–Q022 PASS）
+- 额度：Gemini 主力模型剩余 **`32%`**（重置时间 `2026-12-26T18:47:13Z`，高于 10% 红线，继续推进 Wave 4A）。
+- 主控补齐：`src/contracts/{settings,auth}.ts`、`src/modules/site/policy.ts`、`src/app/api/auth/context/route.ts` 补齐 `"hybrid"` 枚举与透传。
+- 闭环缺陷（均经 verifier 复验通过）：全站 CSRF subject 统一 `s:${sessionId}` / `b:${browserHash}`、GitHub 老号 `bypass_evidence` 对齐 `{rule:"github_veteran",passed}`、OAuth/One Tap MFA 统一 `mfa_login` + `of_mfa` Cookie、OAuth `intent="reauth"` 消费 `reauth_proof` / `of_reauth` 提权、第三方补邮链路继承 `provider/subject/bypass_evidence` 防撞邮合并、`security_changed` 邮件模板变量与 Savepoint 事务保护、`GoogleOneTap` 复用父组件 `csrfToken` 消除并发覆写 Cookie 竞态。
+- 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint`、`test` (93/93)、`test:integration` (37/37)、`build`、`worker:build`、PG 19 表零残留。
+- 下一任务：Wave 4A（M4-01 ~ M4-09 / Q023–Q031），并行 `forum-core` 与 `forum-ui-engage`。

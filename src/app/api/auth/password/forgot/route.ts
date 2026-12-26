@@ -1,0 +1,64 @@
+import { ForgotPasswordRequestSchema } from "@/contracts/auth";
+import { apiOk, withApiHandler } from "@/lib/http/response";
+import {
+  assertWriteRequestSecurity,
+  getAuthRateLimiter,
+  getClientIpAddress,
+  getCurrentSessionFromRequest,
+  parseRequestBody,
+  resolveAppUrl,
+  resolveAuthCookieNames,
+} from "@/modules/identity/http-helpers";
+import { buildHashKeyForRateLimit } from "@/modules/identity/local-auth";
+import { requestPasswordReset } from "@/modules/identity/password-email";
+import { readPublicRegistrationContext } from "@/modules/identity/registration";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export const POST = withApiHandler(
+  async (request, { requestId }) => {
+    const appUrl = resolveAppUrl(request);
+    const names = resolveAuthCookieNames(appUrl);
+    const session = await getCurrentSessionFromRequest(request, appUrl);
+    const { data } = await parseRequestBody(request);
+    const formCsrf = typeof data.csrf === "string" ? data.csrf : null;
+    if ("csrf" in data) delete data.csrf;
+
+    assertWriteRequestSecurity({
+      request,
+      names,
+      session,
+      formCsrfToken: formCsrf,
+      appUrl,
+    });
+
+    const parsed = ForgotPasswordRequestSchema.parse(data);
+
+    const limiter = getAuthRateLimiter();
+    await limiter.assertAllowed({
+      bucket: buildHashKeyForRateLimit("forgot:ip", getClientIpAddress(request)),
+      limit: 20,
+      windowSeconds: 15 * 60,
+      isAuthWrite: true,
+    });
+    await limiter.assertAllowed({
+      bucket: buildHashKeyForRateLimit("forgot:email", parsed.email),
+      limit: 5,
+      windowSeconds: 15 * 60,
+      isAuthWrite: true,
+    });
+
+    const regCtx = await readPublicRegistrationContext();
+    const result = await requestPasswordReset({
+      email: parsed.email,
+      siteName: regCtx.siteName,
+      contactEmail: regCtx.contactEmail,
+      appUrl,
+      timezone: regCtx.timezone,
+    });
+
+    return apiOk(result, requestId, { status: 202, noStore: true });
+  },
+  { routeName: "auth.password.forgot", noStore: true },
+);

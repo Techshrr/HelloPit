@@ -42,7 +42,7 @@ export type FlowNext = z.infer<typeof FlowNextSchema>;
 export const ContextSchema = z.strictObject({
   csrf: z.string().min(16).max(256),
   methods: z.array(AuthMethodSchema).max(10),
-  registrationMode: z.enum(["open", "invite_only", "closed"]),
+  registrationMode: z.enum(["open", "hybrid", "invite_only", "closed"]),
 });
 export type ContextDto = z.infer<typeof ContextSchema>;
 
