@@ -115,3 +115,15 @@
 - 交付摘要：纯 RSC SSR 35/1 分页与热门/置顶榜单、Markdown-it + Shiki 受控 `tok-*` class + 去重 TOC + `/jump/{ref}` 外链回填（含待审评论放行回填）、Local/S3 私有存储与 Sharp 去 EXIF 重编码及孤儿清理、隔离草稿 409 `serverContent` 双版本比对与发布精确清理、30min 自改/超时复审、100 并发原子楼号（#30 留占位、#31 稳居第 2 页、待审通过取号）、采纳信誉联动 `+5/-5`、前置摘要排除口令活动且无重复 floor id、楼层引用闭环、双分录积分打赏防死锁防透支、通知去重/游标标读/实时复核隐藏去摘要。
 - 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (109/109)、`test:integration` (46/46)、`build`、`worker:build`、PG 20 表与 `data/uploads` 零残留。
 - 下一任务：Wave 4B（M4-10 ~ M4-18 / Q055–Q059, Q070–Q073），并行 `growth-suite` 与 `roles-giveaways-entry`。
+
+
+## 2026-12-26 22:58 +08:00 · Wave 4B 完成（M4-10 ~ M4-18 / Q055–Q059, Q070–Q073, X001–X014, R001–R021 PASS）
+- 交付摘要：
+  - `growth-suite`（M4-10~13）：Lv.1–10 阈值与满级防除零、`xp_entries` 不可变与反向行冲正、40 XP 自然贡献日上限截断与冲正、PG 时钟+IANA 时区签到（50 并发防重、闰日跨月连签、7/30 日奖励、月配额 1 次近 7 日补签不补奖）、6 默认任务并发领奖防重与 `badge_sources` 多来源撤回保护、4 榜单 `1/1/3` 竞赛排名与读取端实时排除退出/隐藏/封禁/注销用户、`MemberGrowthCard` 导出组件。
+  - `roles-giveaways-entry`（M4-14~18）：实时 OP/本区版主与回避、`GET /api/topics/[id]/actions`、追加说明日限 3 次/1000 字、楼主推荐 1 条、管理申请唯一与撤回、4 种参加方式（`button`/`comment`/`phrase`/`keyword`）发起表单与 Markdown AST 自然文本提取规范化、实物奖品开关/官方校验、纯口令豁免与隔离、评论同步报名钩子（`comment-entry-hook.ts`）、20 并发回复 1 票、待审意图撤回与截止后编辑防改池。
+- 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (124/124)、`test:integration` (58/58)、`build`、`worker:build`、PG 23 表零残留。
+- 归并接线待办（恢复后第一步完成，仅 3 处轻量挂载）：
+  1. `MemberGrowthCard` → 首页右侧 `src/app/page.tsx`
+  2. `TopicAuthorToolbar` & `GiveawayEntryCard` → 主题详情页 `src/app/t/[id]/page.tsx`
+  3. `prepareCommentGiveawayEntry` / `finalizeCommentGiveawayEntry` / `settlePendingCommentEntryOnPublish` / `onCommentEditedForGiveaway` → `src/modules/community/comments.ts` 及 `/api/topics/[id]/comments`
+- 实时额度：准备检查是否低于 10%，若 `<= 10%` 立即规范暂停等待重置。
