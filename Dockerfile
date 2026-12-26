@@ -37,4 +37,4 @@ COPY --from=builder --chown=openforum:openforum /app/node_modules ./node_modules
 COPY --from=builder --chown=openforum:openforum /app/dist/worker ./dist/worker
 COPY --from=builder --chown=openforum:openforum /app/package.json ./package.json
 USER openforum
-CMD ["node", "dist/worker/main.js"]
+CMD ["node", "dist/worker/worker/main.js"]

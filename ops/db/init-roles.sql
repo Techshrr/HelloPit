@@ -7,6 +7,9 @@
 --        -v cleaner_pw="$OPENFORUM_CLEANER_PASSWORD" \
 --        -f ops/db/init-roles.sql
 
+-- 0. 预装业务必需扩展（由初始化 superuser 执行，避免迁移角色缺乏 CREATE EXTENSION 权限）
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 -- 1. 仅创建缺失角色（初始为 NOLOGIN，由授权脚本按环境开启 LOGIN 与设置随机密码）
 DO $$
 BEGIN

@@ -3,26 +3,26 @@
 
 ## M0 新工程与边界 · 参见 01、02、14
 
-- [ ] **M0-01 核对空目录与隔离资源** · `工程根、.gitignore`  
+- [x] **M0-01 核对空目录与隔离资源** · `工程根、.gitignore`  
   验收 Q001 · 记录路径、Git 状态、卷名和端口。旧工作区零改动；密钥与本地文档归档不进公开仓库。
-- [ ] **M0-02 锁定工具链和工程脚手架** · `package.json、src/app、CI`  
+- [x] **M0-02 锁定工具链和工程脚手架** · `package.json、src/app、CI`  
   验收 Q002 · 全新目录按锁文件安装、检查并构建。无隐式 latest 或第二套锁文件。
-- [ ] **M0-03 建立 HTTP 与可观察性底座** · `src/lib/http、src/proxy.ts`  
+- [x] **M0-03 建立 HTTP 与可观察性底座** · `src/lib/http、src/proxy.ts`  
   验收 Q003 · 对非法请求和维护态取样。请求号可关联、503 有 Retry-After、日志无凭据。
-- [ ] **M0-04 编排隔离服务与健康检查** · `compose.yaml、Dockerfile`  
+- [x] **M0-04 编排隔离服务与健康检查** · `compose.yaml、Dockerfile`  
   验收 Q004 · 启动依赖并分别关闭 PG、Redis。liveness 与 readiness 可区分，端口隔离。
 
 ## M1 契约与数据库 · 参见 02、12、13
 
-- [ ] **M1-01 冻结接口和字段权限** · `contracts、src/modules`  
+- [x] **M1-01 冻结接口和字段权限** · `contracts、src/modules`  
   验收 Q005 · 枚举 OpenAPI 对照路由、Schema 和 DTO。路径无冲突、所有通用对象已细化、错误格式一致。
-- [ ] **M1-02 生成全域 Drizzle 模型** · `src/db/schema、drizzle`  
+- [x] **M1-02 生成全域 Drizzle 模型** · `src/db/schema、drizzle`  
   验收 Q006 · 空库迁移并插入跨帖引用和重复身份夹具。非法关系失败，事务完整回滚。
-- [ ] **M1-03 角色、索引和幂等初始化** · `src/db/seed、ops/db`  
+- [x] **M1-03 角色、索引和幂等初始化** · `src/db/seed、ops/db`  
   验收 Q007 · 双 Seed 后修订站名，再次 Seed。无重复、不覆盖，应用角色不可 DDL。
-- [ ] **M1-04 加密、限流和队列** · `src/lib、src/worker`  
+- [x] **M1-04 加密、限流和队列** · `src/lib、src/worker`  
   验收 Q008 · 切换旧钥、关闭 Redis、在处理时中断 worker。旧密文可读、限频不丢、过期租约可恢复。
-- [ ] **M1-05 实现配置修订与功能开关** · `src/modules/site`  
+- [x] **M1-05 实现配置修订与功能开关** · `src/modules/site`  
   验收 Q009 · 两人改同一版，模拟配置无效。一个成功一个冲突，秘钥字段从未返回。
 
 ## M2 设计基座与启动链 · 参见 DESIGN、02、10、11
