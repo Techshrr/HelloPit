@@ -1,0 +1,95 @@
+{
+  "origin": "https://community.example.org",
+  "deny": [
+    {
+      "host": "blocked.example.org",
+      "includeSubdomains": true
+    },
+    {
+      "host": "only.example.org",
+      "includeSubdomains": false
+    }
+  ],
+  "cases": [
+    {
+      "input": "https://community.example.org/t/12",
+      "expected": "internal",
+      "reason": "站内直接导航"
+    },
+    {
+      "input": "https://notes.example.org/page?a=1&b=2#heading",
+      "expected": "confirm",
+      "reason": "保留查询和片段，确认页不展示原值"
+    },
+    {
+      "input": "http://notes.example.org/",
+      "expected": "warn",
+      "reason": "非加密连接"
+    },
+    {
+      "input": "https://例子.example.org/",
+      "expected": "warn",
+      "reason": "展示 ASCII 和 Unicode"
+    },
+    {
+      "input": "https://media.blocked.example.org/",
+      "expected": "deny",
+      "reason": "显式包含子域"
+    },
+    {
+      "input": "https://notblocked.example.org/",
+      "expected": "confirm",
+      "reason": "标签边界"
+    },
+    {
+      "input": "https://only.example.org/",
+      "expected": "deny",
+      "reason": "精确主机"
+    },
+    {
+      "input": "https://x.only.example.org/",
+      "expected": "confirm",
+      "reason": "精确规则不扩张"
+    },
+    {
+      "input": "https://BLOCKED.example.org./",
+      "expected": "deny",
+      "reason": "大小写和根点归一"
+    },
+    {
+      "input": "https://notes.example.org:8443/",
+      "expected": "invalid",
+      "reason": "非默认端口"
+    },
+    {
+      "input": "https://user@notes.example.org/",
+      "expected": "invalid",
+      "reason": "用户信息不允许"
+    },
+    {
+      "input": "https://notes.example.org/?token=EXAMPLE",
+      "expected": "invalid",
+      "reason": "敏感链接不公开"
+    },
+    {
+      "input": "https://127.0.0.1/",
+      "expected": "invalid",
+      "reason": "地址字面量"
+    },
+    {
+      "input": "//notes.example.org/",
+      "expected": "invalid",
+      "reason": "省略协议"
+    },
+    {
+      "input": "https://community.example.org/jump?to=EXAMPLE",
+      "expected": "invalid",
+      "reason": "禁止嵌套"
+    },
+    {
+      "input": "",
+      "expected": "invalid",
+      "reason": "缺少地址"
+    }
+  ]
+}

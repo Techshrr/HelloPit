@@ -1,0 +1,457 @@
+{
+  "site_claim": {
+    "event": "初始化站点",
+    "subject": "认领站点管理权限",
+    "body": "请在 15 分钟内完成邮箱验证并设置管理员二步验证。若你没有启动安装，请勿继续。",
+    "cta": "认领站点",
+    "path": "/install#token={token}",
+    "variables": [
+      "token"
+    ],
+    "optional": false
+  },
+  "verify_email": {
+    "event": "邮箱注册或补充邮箱",
+    "subject": "请确认你的邮箱",
+    "body": "确认后即可继续。链接仅可使用一次，24 小时内有效。如果这不是你的操作，请忽略。",
+    "cta": "确认邮箱",
+    "path": "/verify-email#token={token}",
+    "variables": [
+      "token"
+    ],
+    "optional": false
+  },
+  "existing_login": {
+    "event": "已注册邮箱再次申请",
+    "subject": "使用已有账号继续",
+    "body": "这个地址已关联账号。请使用原来的登录方式，若非本人申请可忽略本邮件。",
+    "cta": "前往登录",
+    "path": "/login",
+    "variables": [],
+    "optional": false
+  },
+  "reset_password": {
+    "event": "忘记密码",
+    "subject": "重新设置密码",
+    "body": "我们收到了密码重置请求。链接 30 分钟内有效，重置后所有设备都需要重新登录。若未申请，请勿点击。",
+    "cta": "设置新密码",
+    "path": "/reset-password#token={token}",
+    "variables": [
+      "token"
+    ],
+    "optional": false
+  },
+  "provider_hint": {
+    "event": "第三方账号恢复",
+    "subject": "使用已绑定的方式登录",
+    "body": "你的账号还没有设置本地密码。请先使用原来绑定的第三方账号登录，再前往安全设置。",
+    "cta": "前往登录",
+    "path": "/login",
+    "variables": [],
+    "optional": false
+  },
+  "setup_password": {
+    "event": "新增密码",
+    "subject": "确认设置登录密码",
+    "body": "你已在安全中心申请新增登录密码。请在 30 分钟内返回原设备继续。如有异常，请撤销陌生设备。",
+    "cta": "确认设置",
+    "path": "/settings/security/confirm#token={token}",
+    "variables": [
+      "token"
+    ],
+    "optional": false
+  },
+  "change_email": {
+    "event": "新地址确认",
+    "subject": "确认新的联系邮箱",
+    "body": "请在 30 分钟内确认换绑。完成后旧邮箱将不能用于登录，所有设备需要重新验证。",
+    "cta": "确认换绑",
+    "path": "/settings/security/confirm#token={token}",
+    "variables": [
+      "token"
+    ],
+    "optional": false
+  },
+  "change_warning": {
+    "event": "旧地址告警",
+    "subject": "有人申请更换邮箱",
+    "body": "申请发起于 {time}。如果你没有进行这项操作，请立即检查会话并联系站务。",
+    "cta": "检查安全设置",
+    "path": "/settings/security",
+    "variables": [
+      "time"
+    ],
+    "optional": false
+  },
+  "security_changed": {
+    "event": "改密、换邮、二步或绑定变更",
+    "subject": "账号安全设置已变更",
+    "body": "{time} 完成了「{action}」。若操作异常，请尽快检查设备并联系站务。",
+    "cta": "检查设备",
+    "path": "/settings/security",
+    "variables": [
+      "action",
+      "time"
+    ],
+    "optional": false
+  },
+  "welcome": {
+    "event": "标准欢迎",
+    "subject": "欢迎加入 {siteName}",
+    "body": "你好，{username}。可以先从感兴趣的分类开始，或在发布第一篇主题前读读社区准则。",
+    "cta": "浏览讨论",
+    "path": "/",
+    "variables": [
+      "siteName",
+      "username"
+    ],
+    "optional": false
+  },
+  "welcome_seed": {
+    "event": "种子欢迎",
+    "subject": "你获得了种子用户徽章",
+    "body": "你好，{username}。感谢你在社区开放初期加入，我们已为你点亮「{badge}」。",
+    "cta": "查看徽章",
+    "path": "/u/{username}",
+    "variables": [
+      "badge",
+      "username"
+    ],
+    "optional": false
+  },
+  "invite_sent": {
+    "event": "定向邀请",
+    "subject": "你收到一份社区邀请",
+    "body": "{inviter} 邀请你参与讨论。邀请于 {expiresAt} 到期，请勿转发专属链接。",
+    "cta": "接受邀请",
+    "path": "/invite/{code}",
+    "variables": [
+      "code",
+      "expiresAt",
+      "inviter"
+    ],
+    "optional": false
+  },
+  "waitlist_verify": {
+    "event": "申请候补",
+    "subject": "确认候补申请",
+    "body": "请验证申请邮箱。链接 24 小时有效，验证后申请才会送交审核。",
+    "cta": "确认申请",
+    "path": "/verify-email#token={token}",
+    "variables": [
+      "token"
+    ],
+    "optional": false
+  },
+  "waitlist_approved": {
+    "event": "候补通过",
+    "subject": "你的申请已通过",
+    "body": "你的专属邀请已就绪。请在 7 天内使用申请时的邮箱完成注册。",
+    "cta": "继续注册",
+    "path": "/invite/{code}",
+    "variables": [
+      "code"
+    ],
+    "optional": false
+  },
+  "waitlist_declined": {
+    "event": "候补拒绝",
+    "subject": "候补申请结果",
+    "body": "本次申请未获通过。你可以在 30 天后重新提交，或联系站务了解情况。",
+    "cta": "查看社区准则",
+    "path": "/legal/guidelines",
+    "variables": [],
+    "optional": false
+  },
+  "notification_reply": {
+    "event": "回复",
+    "subject": "有人回复了你的讨论",
+    "body": "{actor} 在《{title}》中回复了你。",
+    "cta": "查看第 {floor} 楼",
+    "path": "/t/{id}?page={page}#floor-{floor}",
+    "variables": [
+      "actor",
+      "floor",
+      "id",
+      "page",
+      "title"
+    ],
+    "optional": true
+  },
+  "notification_mention": {
+    "event": "提及",
+    "subject": "有人在讨论中提到你",
+    "body": "{actor} 在《{title}》中提到了你。",
+    "cta": "查看讨论",
+    "path": "/t/{id}",
+    "variables": [
+      "actor",
+      "id",
+      "title"
+    ],
+    "optional": true
+  },
+  "notification_accepted": {
+    "event": "采纳",
+    "subject": "你的回答被采纳了",
+    "body": "你在《{title}》的回答已被选为解决方案。谢谢你分享经验。",
+    "cta": "查看回答",
+    "path": "/t/{id}?page={page}#floor-{floor}",
+    "variables": [
+      "floor",
+      "id",
+      "page",
+      "title"
+    ],
+    "optional": true
+  },
+  "notification_featured": {
+    "event": "精华",
+    "subject": "你的主题被选为精华",
+    "body": "《{title}》已加入精华列表。",
+    "cta": "查看主题",
+    "path": "/t/{id}",
+    "variables": [
+      "id",
+      "title"
+    ],
+    "optional": true
+  },
+  "notification_subscribed": {
+    "event": "订阅",
+    "subject": "关注的讨论有更新",
+    "body": "《{title}》有新内容。",
+    "cta": "继续阅读",
+    "path": "/t/{id}",
+    "variables": [
+      "id",
+      "title"
+    ],
+    "optional": true
+  },
+  "digest": {
+    "event": "每日汇总",
+    "subject": "今天有 {count} 条新动态",
+    "body": "你关注的讨论有了新进展。打开通知中心按时间查看。",
+    "cta": "查看动态",
+    "path": "/notifications",
+    "variables": [
+      "count"
+    ],
+    "optional": true
+  },
+  "moderation_notice": {
+    "event": "治理决定",
+    "subject": "请查看内容处理通知",
+    "body": "案件 {id} 的处理结果为「{decision}」。可以查看依据并在 14 日内申请复核。",
+    "cta": "查看处理决定",
+    "path": "/appeals/{id}",
+    "variables": [
+      "decision",
+      "id"
+    ],
+    "optional": false
+  },
+  "appeal_result": {
+    "event": "申诉完成",
+    "subject": "复核已有结果",
+    "body": "案件 {id} 已复核。结果为「{decision}」，详细理由见案件页。",
+    "cta": "查看复核结果",
+    "path": "/appeals/{id}",
+    "variables": [
+      "decision",
+      "id"
+    ],
+    "optional": false
+  },
+  "invite_penalty_warning": {
+    "event": "邀请复核决定",
+    "subject": "邀请权限已调整",
+    "body": "你的发码权限已调整，详情与申诉渠道请查看案件 {id}。",
+    "cta": "查看详情",
+    "path": "/appeals/{id}",
+    "variables": [
+      "id"
+    ],
+    "optional": false
+  },
+  "export_ready": {
+    "event": "导出就绪",
+    "subject": "你的资料已可下载",
+    "body": "导出文件仅保留 24 小时。请登录后重新验证身份下载，不要转发。",
+    "cta": "前往隐私中心",
+    "path": "/settings/privacy",
+    "variables": [],
+    "optional": false
+  },
+  "closure": {
+    "event": "申请注销",
+    "subject": "已收到注销申请",
+    "body": "账号将于 {expiresAt} 进入清理流程。在此之前可以验证原身份并撤销申请。",
+    "cta": "查看或撤销申请",
+    "path": "/settings/privacy/confirm#token={token}",
+    "variables": [
+      "expiresAt",
+      "token"
+    ],
+    "optional": false
+  },
+  "legal_update": {
+    "event": "条款重大变更",
+    "subject": "社区条款将有更新",
+    "body": "新版本将于 {effectiveDate} 生效。请查看变更内容并按页面提示确认。",
+    "cta": "查看更新",
+    "path": "/legal/{slug}",
+    "variables": [
+      "effectiveDate",
+      "slug"
+    ],
+    "optional": false
+  },
+  "system_upgrade_report": {
+    "event": "升级结果",
+    "subject": "系统升级报告",
+    "body": "目标版本 {version}，结果为 {result}。请在管理后台查看详细记录。",
+    "cta": "查看升级记录",
+    "path": "/admin/upgrade",
+    "variables": [
+      "result",
+      "version"
+    ],
+    "optional": false
+  },
+  "smtp_test": {
+    "event": "管理员测邮",
+    "subject": "邮件通道连接确认",
+    "body": "这封邮件由站点管理员于 {time} 发起。收到后请核对发件人和邮件认证结果。",
+    "cta": "返回邮件配置",
+    "path": "/admin/smtp",
+    "variables": [
+      "time"
+    ],
+    "optional": false
+  },
+  "level_up": {
+    "event": "升级提醒",
+    "subject": "你已达到 {level} 级",
+    "body": "你的成长记录有更新，前往成长中心查看新权益。",
+    "cta": "查看权益",
+    "path": "/growth",
+    "variables": [
+      "level"
+    ],
+    "optional": true
+  },
+  "task_ready": {
+    "event": "任务完成",
+    "subject": "有新的任务奖励可领取",
+    "body": "请在任务页面注明的截止时间前领取。",
+    "cta": "查看任务",
+    "path": "/tasks",
+    "variables": [],
+    "optional": true
+  },
+  "giveaway_review": {
+    "event": "活动审核",
+    "subject": "你的活动审核有新进展",
+    "body": "活动《{title}》的状态已更新，详细说明请在站内查看。",
+    "cta": "查看我的活动",
+    "path": "/me/giveaways",
+    "variables": [
+      "title"
+    ],
+    "optional": true
+  },
+  "giveaway_cancelled": {
+    "event": "活动取消或流标",
+    "subject": "你参与的活动已结束",
+    "body": "《{title}》未能按原计划开奖，原因已在活动记录中说明。",
+    "cta": "查看记录",
+    "path": "/me/giveaways",
+    "variables": [
+      "title"
+    ],
+    "optional": true
+  },
+  "award_offer": {
+    "event": "中奖或候补递补",
+    "subject": "你有一份奖品待领取",
+    "body": "《{title}》的奖品请在 {expiresAt} 前领取。无需付款，不要向他人提供验证码。",
+    "cta": "前往领奖",
+    "path": "/me/giveaways/{id}/claim",
+    "variables": [
+      "expiresAt",
+      "id",
+      "title"
+    ],
+    "optional": true
+  },
+  "award_reminder": {
+    "event": "到期前提醒",
+    "subject": "奖品领取期限将至",
+    "body": "请在 {expiresAt} 前登录领奖。逾期可能由候补成员递补。",
+    "cta": "查看领奖期限",
+    "path": "/me/giveaways/{id}/claim",
+    "variables": [
+      "expiresAt",
+      "id"
+    ],
+    "optional": true
+  },
+  "award_delivery": {
+    "event": "履约更新",
+    "subject": "奖品发放进度已更新",
+    "body": "请登录后查看《{title}》的发放信息。请勿转发领取凭据。",
+    "cta": "查看发放状态",
+    "path": "/me/giveaways",
+    "variables": [
+      "title"
+    ],
+    "optional": true
+  },
+  "moderator_invite": {
+    "event": "版主任命",
+    "subject": "收到分区版主任命邀请",
+    "body": "请查看职责与任期。只有在你确认并完成二步验证后才会生效。",
+    "cta": "查看任命",
+    "path": "/settings/moderation",
+    "variables": [],
+    "optional": false
+  },
+  "moderator_scope_changed": {
+    "event": "版主权限变化",
+    "subject": "你的管理范围已变更",
+    "body": "请核对最新分类、权限和任期。若有疑问，请联系站务。",
+    "cta": "查看权限",
+    "path": "/settings/moderation",
+    "variables": [],
+    "optional": false
+  },
+  "topic_request_result": {
+    "event": "楼主申请",
+    "subject": "主题管理申请已有结果",
+    "body": "请登录查看处理结果及依据。",
+    "cta": "查看申请",
+    "path": "/me/posts",
+    "variables": [],
+    "optional": true
+  },
+  "entry_status": {
+    "event": "评论报名变化",
+    "subject": "活动参与状态已更新",
+    "body": "你的评论参与资格发生变化，请查看当前状态及可用的后续操作。",
+    "cta": "查看参与状态",
+    "path": "/me/giveaways",
+    "variables": [],
+    "optional": true
+  },
+  "topic_permission": {
+    "event": "主题关联",
+    "subject": "有活动希望关联你的主题",
+    "body": "你可以查看规则后决定是否同意，未确认不会绑定活动。",
+    "cta": "查看申请",
+    "path": "/me/posts",
+    "variables": [],
+    "optional": true
+  }
+}

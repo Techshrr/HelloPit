@@ -1,0 +1,10 @@
+集成,真实场景,必要证据,状态
+Google OAuth,授权取消及成功与绑定后再登,回调域和脱敏状态,NOT_RUN
+GitHub OAuth,隐藏邮箱及主邮箱验证,授权范围与无邮箱补验,NOT_RUN
+Google One Tap,真实浏览器首次注册与老用户登录及禁用提示,版本及界面记录,NOT_RUN
+SMTP,Gmail Outlook Apple Mail 实收,脱敏认证结果及回链,NOT_RUN
+Turnstile,成功与过期及服务异常,服务端核验结果,NOT_RUN
+S3或R2,私有桶写读撤下恢复,摘要及权限结果,NOT_RUN
+Meilisearch,真实索引重建与停服降级,命中和回退证据,NOT_RUN
+升级器,授权预发布签名镜像和失败回退,版本及持久事件,NOT_RUN
+域名与合规,实际主体隐私披露和服务地区,运营方确认版本,NOT_RUN

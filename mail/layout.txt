@@ -1,0 +1,10 @@
+{{siteName}}
+
+{{subject}}
+
+{{body}}
+
+{{cta}}
+{{url}}
+
+{{footer}}

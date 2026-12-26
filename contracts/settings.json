@@ -1,0 +1,370 @@
+{
+  "site": {
+    "name": "OpenForum",
+    "shortName": "OpenForum",
+    "description": "分享经验、提出问题，一起找到可用的答案。",
+    "locale": "zh-CN",
+    "timezone": "Asia/Shanghai",
+    "public": false,
+    "contactEmail": null,
+    "icp": null,
+    "policeRecord": null
+  },
+  "brand": {
+    "logoId": null,
+    "darkLogoId": null,
+    "iconId": null,
+    "ogId": null,
+    "theme": "system",
+    "accent": "slate",
+    "fontSize": "md",
+    "width": "default",
+    "leftNav": true
+  },
+  "registration": {
+    "enabled": true,
+    "mode": "open",
+    "githubVeteran": false,
+    "minDays": 365,
+    "minPublicRepos": 1,
+    "monthlyInvites": 3,
+    "inviteDays": 7,
+    "pendingMinutes": 15
+  },
+  "seed": {
+    "enabled": true,
+    "launchAt": null,
+    "windowDays": 30,
+    "badge": "seed_member",
+    "label": "种子用户"
+  },
+  "features": {
+    "google": false,
+    "github": false,
+    "oneTap": false,
+    "turnstile": false,
+    "editorTelemetry": false,
+    "analytics": false,
+    "onlineUpgrade": false,
+    "meilisearch": true,
+    "growth": true,
+    "checkin": true,
+    "repair": true,
+    "tasks": true,
+    "rankings": true,
+    "giveaways": false,
+    "memberGiveaways": false,
+    "physicalPrizes": false
+  },
+  "community": {
+    "topicsPerPage": 35,
+    "repliesPerPage": 30,
+    "maxTags": 3,
+    "hotThreshold": 5,
+    "hotLimit": 3,
+    "maxImageBytes": 5242880,
+    "maxPinCount": 3
+  },
+  "moderation": {
+    "sandboxDays": 7,
+    "requiredLikes": 3,
+    "topicCooldownSeconds": 1800,
+    "replyCooldownSeconds": 180,
+    "dailyReplies": 10,
+    "foldMinReports": 3,
+    "trustedReputation": 100,
+    "reviewAbove": 75,
+    "inspectFrom": 40
+  },
+  "seo": {
+    "searchBots": "allow",
+    "trainingBots": "disallow",
+    "blockedDomains": [],
+    "markdown": true,
+    "feed": true
+  },
+  "privacy": {
+    "optionalDefault": false,
+    "deletionGraceDays": 7,
+    "exportHours": 24,
+    "languages": [
+      "zh-CN"
+    ]
+  },
+  "mail": {
+    "fromNameOverride": null,
+    "fromEmail": null,
+    "replyTo": null,
+    "digestHour": 9,
+    "interactionDefault": "off"
+  },
+  "growth": {
+    "levels": [
+      {
+        "level": 1,
+        "name": "初来乍到",
+        "minXp": 0,
+        "benefits": {
+          "maxDrafts": 10,
+          "signatureMax": 0,
+          "pins": 0,
+          "frame": false,
+          "customColor": false,
+          "applyGiveaway": false
+        }
+      },
+      {
+        "level": 2,
+        "name": "常来看看",
+        "minXp": 30,
+        "benefits": {
+          "maxDrafts": 15,
+          "signatureMax": 40,
+          "pins": 0,
+          "frame": false,
+          "customColor": false,
+          "applyGiveaway": false
+        }
+      },
+      {
+        "level": 3,
+        "name": "热心成员",
+        "minXp": 100,
+        "benefits": {
+          "maxDrafts": 20,
+          "signatureMax": 40,
+          "pins": 0,
+          "frame": false,
+          "customColor": false,
+          "applyGiveaway": true
+        }
+      },
+      {
+        "level": 4,
+        "name": "活跃成员",
+        "minXp": 250,
+        "benefits": {
+          "maxDrafts": 30,
+          "signatureMax": 40,
+          "pins": 1,
+          "frame": false,
+          "customColor": false,
+          "applyGiveaway": true
+        }
+      },
+      {
+        "level": 5,
+        "name": "资深成员",
+        "minXp": 500,
+        "benefits": {
+          "maxDrafts": 40,
+          "signatureMax": 80,
+          "pins": 1,
+          "frame": false,
+          "customColor": false,
+          "applyGiveaway": true
+        }
+      },
+      {
+        "level": 6,
+        "name": "社区伙伴",
+        "minXp": 1000,
+        "benefits": {
+          "maxDrafts": 50,
+          "signatureMax": 80,
+          "pins": 2,
+          "frame": false,
+          "customColor": false,
+          "applyGiveaway": true
+        }
+      },
+      {
+        "level": 7,
+        "name": "社区骨干",
+        "minXp": 2000,
+        "benefits": {
+          "maxDrafts": 60,
+          "signatureMax": 80,
+          "pins": 3,
+          "frame": false,
+          "customColor": false,
+          "applyGiveaway": true
+        }
+      },
+      {
+        "level": 8,
+        "name": "卓越成员",
+        "minXp": 4000,
+        "benefits": {
+          "maxDrafts": 80,
+          "signatureMax": 80,
+          "pins": 3,
+          "frame": true,
+          "customColor": false,
+          "applyGiveaway": true
+        }
+      },
+      {
+        "level": 9,
+        "name": "杰出贡献者",
+        "minXp": 8000,
+        "benefits": {
+          "maxDrafts": 100,
+          "signatureMax": 80,
+          "pins": 5,
+          "frame": true,
+          "customColor": false,
+          "applyGiveaway": true
+        }
+      },
+      {
+        "level": 10,
+        "name": "社区之星",
+        "minXp": 16000,
+        "benefits": {
+          "maxDrafts": 150,
+          "signatureMax": 80,
+          "pins": 5,
+          "frame": true,
+          "customColor": true,
+          "applyGiveaway": true
+        }
+      }
+    ],
+    "events": {
+      "checkin": 5,
+      "streak": {
+        "7": 10,
+        "30": 30
+      },
+      "topic": {
+        "xp": 5,
+        "cap": 2
+      },
+      "like": {
+        "xp": 1,
+        "cap": 10
+      },
+      "accepted": {
+        "xp": 15,
+        "cap": 2
+      },
+      "dailyContributionCap": 40,
+      "matureHours": 24
+    },
+    "repair": {
+      "monthlyQuota": 1,
+      "lookbackDays": 7
+    },
+    "showLevel": true,
+    "joinRanking": false,
+    "rankRefreshMinutes": 15
+  },
+  "taskSeeds": [
+    {
+      "slug": "profile",
+      "event": "profile",
+      "type": "once",
+      "target": 1,
+      "xp": 5,
+      "badgeSlug": null
+    },
+    {
+      "slug": "first_topic",
+      "event": "first_topic",
+      "type": "once",
+      "target": 1,
+      "xp": 10,
+      "badgeSlug": null
+    },
+    {
+      "slug": "check_today",
+      "event": "check_today",
+      "type": "day",
+      "target": 1,
+      "xp": 2,
+      "badgeSlug": null
+    },
+    {
+      "slug": "save_today",
+      "event": "save_today",
+      "type": "day",
+      "target": 1,
+      "xp": 1,
+      "badgeSlug": null
+    },
+    {
+      "slug": "useful_answers",
+      "event": "useful_answers",
+      "type": "lifetime",
+      "target": 5,
+      "xp": 30,
+      "badgeSlug": "helper"
+    },
+    {
+      "slug": "days_30",
+      "event": "days_30",
+      "type": "lifetime",
+      "target": 30,
+      "xp": 20,
+      "badgeSlug": "regular"
+    }
+  ],
+  "giveaways": {
+    "minHostLevel": 3,
+    "minHostDays": 30,
+    "maxEntries": 10000,
+    "maxUnits": 100,
+    "maxPrizeKinds": 10,
+    "claimDays": 7,
+    "maxReplacementRounds": 2,
+    "entryCost": 0,
+    "entriesPerUser": 1,
+    "entryModes": [
+      "button",
+      "comment",
+      "phrase",
+      "keyword"
+    ],
+    "defaultLinkedMode": "comment",
+    "minChars": 5,
+    "allowOp": false,
+    "resultVisibility": "masked",
+    "requireExplicitConsent": true
+  },
+  "outbound": {
+    "mode": "confirm",
+    "allowAutomaticRedirect": false,
+    "maxUrlBytes": 2048,
+    "challengeSeconds": 300,
+    "legacyRefSeconds": 600,
+    "reportRetentionDays": 30
+  },
+  "moderators": {
+    "defaultTermDays": 90,
+    "invitationDays": 7,
+    "basePermissions": [
+      "review",
+      "lock",
+      "report"
+    ],
+    "optionalPermissions": [
+      "move",
+      "pin",
+      "feature",
+      "resolve",
+      "mute"
+    ],
+    "muteHours": [
+      1,
+      6,
+      24
+    ],
+    "maxPinDays": 7
+  },
+  "topicAuthor": {
+    "maxUpdatesPerDay": 3,
+    "maxUpdateChars": 1000,
+    "maxRecommendations": 1
+  }
+}

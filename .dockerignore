@@ -1,0 +1,39 @@
+# 版本控制与 CI
+.git/
+.github/
+.gitignore
+.dockerignore
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# 依赖与构建缓存
+node_modules/
+.next/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+
+# 数据、备份与日志
+data/
+backups/
+uploads/
+*.log
+
+# 测试与报告
+tests/
+playwright-report/
+test-results/
+blob-report/
+
+# 非运行时规范、历史归档与设计稿
+docs/
+history/
+design/
+qa/
+artifacts/
+*.md
+SHA256SUMS

@@ -1,0 +1,98 @@
+# identity
+users username! email! email_key! password_hash? verified_at:t? display_name bio? avatar_id@assets? role status auth_epoch:i sandbox_until:t reputation:i received_likes:i mail_prefs:j deleted_at:t?
+identities user_id@users provider subject linked_at:t |provider,subject user_id,provider
+user_sessions user_id@users digest! epoch:i seen_at:t expires_at:t absolute_at:t revoked_at:t? agent_label elevated_at:t?
+auth_challenges digest! kind user_id@users? browser_hash? state_hash? nonce_hash? sealed_payload? epoch:i? expires_at:t consumed_at:t?
+pending_signups digest! email_key verified_at:t? provider? subject? browser_hash invite_id@invites? bypass_evidence:j expires_at:t consumed_at:t?
+mfa_factors user_id@users! sealed_secret last_step:n enabled_at:t?
+recovery_codes user_id@users digest! used_at:t?
+moderator_scopes user_id@users category_id@categories state permissions:j starts_at:t ends_at:t accept_until:t assigned_by@users accepted_at:t? public_note? reason |user_id,category_id
+rate_windows bucket_hash window_start:t count:i expires_at:t |bucket_hash,window_start
+# onboarding
+invites code_hash! creator_id@users status max_uses:i used_count:i email_hash? expires_at:t batch_id?
+redemptions invite_id@invites user_id@users! inviter_id@users redeemed_at:t
+invite_quotas user_id@users month_key issued:i |user_id,month_key
+waitlist email_key! reason status verified_at:t? reviewer_id@users? reviewed_at:t? invite_id@invites?
+badges slug! name icon color priority:i system:b
+user_badges user_id@users badge_id@badges reason granted_at:t revoked_at:t? |user_id,badge_id
+# content
+categories slug! name description icon color position:i is_qa:b status
+tags slug! name usage:i status
+aliases kind slug canonical_slug |kind,slug
+tag_suggestions user_id@users label status
+topics category_id@categories author_id@users title body_md body_html toc:j kind status locked:b featured:b pin_scope? pin_until:t? ai_assisted:b accepted_id@comments? recommended_id@comments? locked_until:t? last_floor:n reply_count:n last_visible_floor:n? last_bump_at:t? published_at:t? views:n likes:n dislikes:n awards:n demoted:b
+topic_tags topic_id@topics tag_id@tags |topic_id,tag_id
+comments topic_id@topics author_id@users floor:n? parent_id@comments? body_md body_html status collapsed:b demoted:b ai_assisted:b likes:n dislikes:n awards:n hot_score:d activity_phrase:b published_at:t? |topic_id,floor topic_id,id
+revisions topic_id@topics? comment_id@comments? author_id@users base_version:n snapshot:j status reviewed_by@users?
+drafts user_id@users context payload:j expires_at:t |user_id,context
+assets owner_id@users object_key! mime bytes:n width:i height:i digest status alt?
+asset_links asset_id@assets kind resource_id:n slot |asset_id,kind,resource_id,slot
+votes user_id@users kind resource_id:n value |user_id,kind,resource_id
+bookmarks user_id@users kind resource_id:n |user_id,kind,resource_id
+follows user_id@users kind resource_id:n |user_id,kind,resource_id
+blocks user_id@users blocked_id@users |user_id,blocked_id
+wallets user_id@users? balance:n frozen:n kind
+transfers idem_key! from_id@wallets to_id@wallets amount:n kind resource_id:n? reverses_id@transfers?
+entries transfer_id@transfers wallet_id@wallets delta:n |transfer_id,wallet_id
+reputation_events user_id@users source_key! delta:i reason
+notifications recipient_id@users event_key kind target:j read_at:t? |recipient_id,event_key
+announcements title body_md starts_at:t ends_at:t category_id@categories? status
+# moderation
+risk_signals kind resource_id:n rule_version scores:j reasons:j fingerprint? expires_at:t decision
+cases kind resource_id:n category_id@categories? assignee_id@users? lease_until:t? status priority:i decision? reason? decided_at:t?
+reports case_id@cases reporter_id@users reason detail? eligible:b |case_id,reporter_id
+appeals case_id@cases! appellant_id@users statement status reviewer_id@users? result?
+restrictions user_id@users case_id@cases category_id@categories? kind starts_at:t ends_at:t? revoked_at:t?
+rulings case_id@cases! public_summary status published_at:t?
+# site
+settings config_key value:j state editor_id@users? revision:n |config_key,revision
+secrets config_key! key_id envelope
+legal_documents slug locale revision:n snapshot:j checksum status effective_at:t? published_at:t? mandatory:b |slug,locale,revision
+consents user_id@users document_id@legal_documents action occurred_at:t |user_id,document_id,action
+preferences subject_hash purpose allowed:b policy_version changed_at:t |subject_hash,purpose
+privacy_jobs user_id@users kind status due_at:t? object_key? expires_at:t? completed_at:t?
+erasure_receipts subject_hash! erased_at:t steps:j
+mail_jobs event_key! template recipient_hash sealed_payload? message_id! status attempts:i next_at:t? expires_at:t? lease_until:t?
+mail_logs job_id@mail_jobs attempt:i masked_recipient result error_class? sent_at:t?
+suppressions recipient_hash! reason until_at:t?
+# platform
+idempotency scope idem_key request_hash result_ref status expires_at:t |scope,idem_key
+outbox event_key! kind aggregate_id:n revision:n payload:j state lease_until:t? attempts:i next_at:t
+deliveries event_id@outbox consumer finished_at:t |event_id,consumer
+audit actor_id@users? action target reason? masked_diff:j request_id result
+releases version_tag digest manifest:j state initiated_by@users backup_ref? started_at:t? finished_at:t?
+release_events release_id@releases seq:n stage percent:i message |release_id,seq
+
+# growth
+level_rules revision:n level:i name min_xp:n benefits:j icon color |revision,level revision,min_xp
+growth_accounts user_id@users! xp:n level:i rules_revision:n actual_total:n actual_streak:i display_streak:i longest:i last_day:date? show_level:b join_ranking:b signature? pins:j frame?
+xp_entries user_id@users source_key kind delta:i day:date reason revision:n previous_id@xp_entries? case_id@cases? |user_id,source_key
+checkins user_id@users day:date kind action_month outcome:j rules_revision:n |user_id,day
+task_definitions slug revision:n title period_type event target:i xp:i badge_id@badges? starts_at:t ends_at:t? state |slug,revision
+task_instances user_id@users definition_id@task_definitions task_key period progress:i snapshot:j state claimed_at:t? expires_at:t? |user_id,task_key,period
+progress_events instance_id@task_instances event_key delta:i |instance_id,event_key
+badge_sources user_id@users badge_id@badges source_key revoked_at:t? |user_id,badge_id,source_key
+rank_rows board period start_day:date revision:n user_id@users score:n reached_at:t rank:i |board,period,start_day,revision,user_id
+# giveaways
+giveaways owner_id@users reviewer_id@users? topic_id@topics? official:b entry_mode allow_op:b result_visibility title description starts_at:t closes_at:t draw_at:t rules_revision:n rules_snapshot:j max_entries:i minimum:i state reason?
+giveaway_entries giveaway_id@giveaways user_id@users ticket! source_comment_id@comments? source_version:n? entered_at:t rules_revision:n accepted_at:t state eligible:b reason? |giveaway_id,user_id giveaway_id,id
+prize_units giveaway_id@giveaways ordinal:i kind label badge_id@badges? digital_digest? sealed_code? state |giveaway_id,ordinal giveaway_id,id
+draws giveaway_id@giveaways! snapshot_id@giveaway_snapshots! rules_revision:n frozen_at:t eligible_count:i state committed_at:t? next_position:i
+draw_order giveaway_id@giveaways entry_id@giveaway_entries position:i |giveaway_id,entry_id giveaway_id,position
+awards giveaway_id@giveaways unit_id@prize_units entry_id@giveaway_entries round:i status expires_at:t claimed_at:t? delivered_at:t? |giveaway_id,entry_id unit_id,round
+fulfilments award_id@awards! sealed_contact? sealed_tracking? handled_by@users? purge_at:t? status
+# outbound
+outbound_links ref! source_type source_id:n? source_version:n? sealed_url host_ascii expires_at:t? state
+domain_rules host_ascii include_subdomains:b revision:n action reason expires_at:t? status editor_id@users |host_ascii,include_subdomains,revision
+link_totals day:date decision total:n |day,decision
+
+# topic_roles
+moderator_history scope_id@moderator_scopes action actor_id@users prior:j current:j reason
+topic_updates topic_id@topics author_id@users body_md body_html status published_at:t?
+topic_requests topic_id@topics author_id@users kind target_category_id@categories? status reason case_id@cases? reviewer_id@users? decision_reason?
+# reply_entries
+topic_permissions giveaway_id@giveaways topic_id@topics author_id@users rules_revision:n decision responded_at:t? |giveaway_id,rules_revision
+entry_intents giveaway_id@giveaways comment_id@comments user_id@users rules_revision:n status accepted_at:t eligible_at:t? reason? |giveaway_id,comment_id
+entry_events giveaway_id@giveaways user_id@users comment_id@comments? comment_version:n? event_key! state reason? occurred_at:t
+giveaway_snapshots giveaway_id@giveaways revision:n cutoff_at:t status reason? |giveaway_id,revision
+giveaway_candidates snapshot_id@giveaway_snapshots entry_id@giveaway_entries comment_id@comments? comment_version:n? floor:n? |snapshot_id,entry_id
