@@ -1,22 +1,52 @@
-export default function HomePage() {
+import { HomePageShell, type HomeSortOption } from "@/ui/layout/HomePageShell";
+import { getPublicSiteBrand } from "@/ui/site-brand-data";
+
+export const dynamic = "force-dynamic";
+
+function normalizeSort(raw: string | string[] | undefined): HomeSortOption["key"] {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (val === "latest" || val === "hot" || val === "featured") return val;
+  return "active";
+}
+
+function normalizePage(raw: string | string[] | undefined): number {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  const num = Number(val);
+  if (!Number.isInteger(num) || num < 1) return 1;
+  return num;
+}
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [brand, params] = await Promise.all([
+    getPublicSiteBrand(),
+    searchParams ?? Promise.resolve<Record<string, string | string[] | undefined>>({}),
+  ]);
+
+  const sort = normalizeSort(params.sort);
+  const page = normalizePage(params.page);
+
   return (
-    <main className="mx-auto max-w-3xl px-6 py-16">
-      <header className="border-b border-slate-200 pb-6 dark:border-slate-800">
-        <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-          OpenForum v1.2 · Wave 0
-        </p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-          OpenForum v1.2 初始化页
-        </h1>
-      </header>
-      <section className="mt-6 space-y-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
-        <p>
-          当前为 M0 工程基线占位页，后续 M2/M4 将替换为完整设计基座与论坛首页。
-        </p>
-        <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-          探针端点：/api/healthz（存活） · /api/readyz（就绪）
-        </p>
-      </section>
-    </main>
+    <HomePageShell
+      brand={{
+        name: brand.name,
+        shortName: brand.shortName,
+        description: brand.description,
+        logoUrl: brand.logoUrl,
+        darkLogoUrl: brand.darkLogoUrl,
+        iconUrl: brand.iconUrl,
+        brandVersion: brand.brandVersion,
+        icp: brand.icp,
+        policeRecord: brand.policeRecord,
+      }}
+      activeKey={sort === "latest" ? "latest" : "all"}
+      sort={sort}
+      page={page}
+      totalPages={1}
+      topics={[]}
+    />
   );
 }

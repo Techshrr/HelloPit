@@ -34,3 +34,15 @@
 - 主控归并修复：更新 `package.json`（`db:migrate`/`db:seed`/`verify:contracts`/`worker:start`）与 `Dockerfile` worker 入口路径，并在 `ops/db/init-roles.sql` 补 `CREATE EXTENSION IF NOT EXISTS pg_trgm;`。
 - 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint`、`test` (27/27)、`test:integration` (16/16)、`build`、`worker:build`、真实停 Redis 51ms 降级 PG 实测。
 - 下一任务：Wave 2（M2-01 ~ M2-05 / Q010–Q014）并行启动 `ui-design`、`mail-legal-install`、`auth-base`。
+
+
+## 2026-12-26 21:31 +08:00 · Wave 2 完成（M2-01 ~ M2-05 / Q010–Q014 PASS）
+- 额度：Gemini 主力模型剩余 `46%`（高于 10% 红线，接下来精简为每波次 2 名实现 worker 推进 Wave 3）。
+- 交付摘要：
+  - M2-01/02：Tailwind v4 + `design/tokens.css` + Emil 动效规范 + `x-nonce` 防白屏脚本 + 完整基础组件库 + `SiteBrand`（40 字长名/无图标/深色回退/`/api/uploads/{id}`）+ `RoleTag`（楼主/版主双身份）+ `ForumShell`/`DetailShell`/`AdminShell` + 手机抽屉全入口（含 `/check-in`）+ `AppearanceModal` + `HoverUserCard` + `PluginSlot` + `/site.webmanifest` + `/credits` + `/maintenance` + `not-found`/`error`。
+  - M2-03：41 邮件模板封闭枚举与单遍防注入双格式渲染、SSRF（含展开形态 IPv6/IPv4-mapped/NAT64）阻断、Mailpit 实投、1/5/30/120m 退避、`unknown`/用后清密文、发送前重查偏好抑制、HMAC 退订。
+  - M2-04：7 对中英文法律模板变量核验与缺主体阻断公开、`pnpm site:claim`（终端无明文令牌）、PG 单例咨询锁 `/api/install/{enroll,claim}` 原子建唯一 owner + MFA + 10 恢复码与重放拒绝、`/install` 向导。
+  - M2-05：生产 `__Host-of_session`、7d/30d 与管理 20m/8h 会话引擎、`auth_epoch` 全端即时失效、TOTP 原子防重放 + 5 次限频、10 恢复码单次并发消费撤旧会话、统一 `authorize`（楼主派生、版主任期实时校验、保护最后 owner、利益冲突回避 `403 RECUSAL_REQUIRED`）。
+- 主控归并修复：`package.json` `test:integration` 增加 `--no-file-parallelism` 消除共享 PG 集成测试竞态；对齐 `EnrollmentSchema` 的可选 `qrCodeDataUrl`。
+- 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint`、`test` (76/76)、`test:integration` 串行 (24/24)、`build`、`worker:build`、IPv6 SSRF 向量 0 绕过、PG 零残留。
+- 下一任务：Wave 3（M3-01 ~ M3-08 / Q015–Q022），精简 2 worker 并行推进：`auth-core`（M3-01~03, M3-07）与 `auth-oauth-account`（M3-04~06, M3-08）。

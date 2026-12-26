@@ -57,6 +57,7 @@ export const EnrollmentSchema = z.strictObject({
   challengeId: z.string().min(1).max(256),
   secret: z.string().min(16).max(256),
   otpauthUrl: z.string().min(16).max(512).refine((v) => v.startsWith("otpauth://totp/"), "无效 TOTP 配对 URI"),
+  qrCodeDataUrl: z.string().startsWith("data:image/png;base64,").max(16384).optional(),
 });
 export type EnrollmentDto = z.infer<typeof EnrollmentSchema>;
 
