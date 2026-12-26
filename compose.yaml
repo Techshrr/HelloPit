@@ -92,7 +92,8 @@ services:
     container_name: openforum-web
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
@@ -132,7 +133,8 @@ services:
     container_name: openforum-worker
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql://openforum_app:${OPENFORUM_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-openforum}
       REDIS_URL: redis://redis:6379/0

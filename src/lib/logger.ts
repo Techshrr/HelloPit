@@ -7,7 +7,7 @@ const SENSITIVE_KEY_PATTERN =
   /^(cookie|set-cookie|authorization|proxy-authorization|x-csrf-token|csrf|csrf_token|csrftoken|password|passwd|pwd|secret|token|access_token|accesstoken|refresh_token|refreshtoken|id_token|idtoken|api_key|apikey|session|session_id|sessionid|pepper|session_pepper|encryption_key|app_encryption_key|private_key|recovery_code|recoverycode|recovery_codes|recoverycodes|redeem_code|redeemcode|redeem_codes|digital_code|digitalcode|digital_digest|otp|totp|nonce|email_body|emailbody|mail_body|mailbody|html_body|text_body|smtp_pass|smtp_password|database_url|migration_database_url|redis_url|bootstrap_smtp_url|connection_string|connectionstring|dsn|raw_query|query|querystring|search_params|authorization_code|client_secret|master_key|index_key|search_key|turnstile_secret_key|updater_internal_secret)$/i;
 
 const SENSITIVE_KEY_SUBSTRING =
-  /(password|passwd|secret|token|cookie|authorization|pepper|recovery.?code|redeem.?code|digital.?code|mail.?body|email.?body|csrf|private.?key|connection.?string|api.?key)/i;
+  /(password|passwd|secret|token|cookie|authorization|pepper|recovery.?code|redeem.?code|digital.?code|verification.?code|verify.?code|invite.?code|mail.?body|email.?body|csrf|private.?key|connection.?string|api.?key)/i;
 
 const URL_KEY_PATTERN = /^(url|path|href|uri|location|referer|referrer|target|requesturl|request_url)$/i;
 

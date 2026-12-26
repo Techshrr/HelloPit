@@ -46,6 +46,9 @@ describe("logger 脱敏", () => {
       recoveryCode: "ABCD-EFGH-1234",
       redeemCode: "GIFT-9999-XXXX",
       digital_code: "KEY-0001",
+      verificationCode: "VERIFY-8899",
+      verify_code: "VRF-7766",
+      inviteCode: "INV-5544",
       emailBody: "<p>验证码 123456</p>",
       body: "邮件正文隐私",
       database_url: "postgresql://openforum_app:realpass@127.0.0.1:5434/openforum",
@@ -66,6 +69,9 @@ describe("logger 脱敏", () => {
     expect(serialized).not.toContain("ABCD-EFGH-1234");
     expect(serialized).not.toContain("GIFT-9999-XXXX");
     expect(serialized).not.toContain("KEY-0001");
+    expect(serialized).not.toContain("VERIFY-8899");
+    expect(serialized).not.toContain("VRF-7766");
+    expect(serialized).not.toContain("INV-5544");
     expect(serialized).not.toContain("123456");
     expect(serialized).not.toContain("邮件正文隐私");
     expect(serialized).not.toContain("realpass");
@@ -290,8 +296,13 @@ describe("proxy 维护态与 Markdown 内容协商", () => {
     expect(isMaintenanceBypassPath("/api/readyz")).toBe(true);
     expect(isMaintenanceBypassPath("/maintenance")).toBe(true);
     expect(isMaintenanceBypassPath("/admin/upgrade")).toBe(true);
+    expect(isMaintenanceBypassPath("/api/admin/upgrade")).toBe(true);
     expect(isMaintenanceBypassPath("/api/admin/upgrade/check")).toBe(true);
     expect(isMaintenanceBypassPath("/api/topics")).toBe(false);
+
+    const upgradeReq = new NextRequest("http://127.0.0.1:3000/api/admin/upgrade");
+    const upgradeRes = proxy(upgradeReq);
+    expect(upgradeRes.status).toBe(200);
 
     const apiReq = new NextRequest("http://127.0.0.1:3000/api/topics", {
       headers: { "x-request-id": "req_maint_001" },
@@ -313,9 +324,16 @@ describe("proxy 维护态与 Markdown 内容协商", () => {
   it("Markdown 内容协商：.md 与首选 Accept 重写且追加 Vary: Accept，排除 RSC 与通配符", () => {
     expect(prefersMarkdown("text/markdown")).toBe(true);
     expect(prefersMarkdown("text/markdown;q=0.9, text/html;q=0.5")).toBe(true);
+    expect(prefersMarkdown("text/markdown, text/html")).toBe(true);
+    expect(
+      prefersMarkdown("text/markdown;q=0.2, text/markdown;q=0.9, text/html;q=0.5"),
+    ).toBe(true);
+    expect(prefersMarkdown("text/html, text/markdown")).toBe(false);
+    expect(prefersMarkdown("application/json, text/markdown;q=0.5")).toBe(false);
     expect(prefersMarkdown("text/html;q=1.0, text/markdown;q=0.5")).toBe(false);
     expect(prefersMarkdown("text/markdown;q=0")).toBe(false);
     expect(prefersMarkdown("*/*")).toBe(false);
+    expect(prefersMarkdown("text/*")).toBe(false);
 
     const mdSuffix = resolveTopicMarkdownNegotiation({
       method: "GET",
@@ -349,6 +367,26 @@ describe("proxy 维护态与 Markdown 内容协商", () => {
       rewritePath: null,
       appendVaryAccept: true,
     });
+
+    for (const prefetchHeader of [
+      ["sec-purpose", "prefetch"],
+      ["purpose", "prefetch"],
+      ["next-router-segment-prefetch", "/_tree"],
+    ] as const) {
+      const bypass = resolveTopicMarkdownNegotiation({
+        method: "GET",
+        pathname: "/t/42",
+        headers: new Headers({
+          accept: "text/markdown",
+          [prefetchHeader[0]]: prefetchHeader[1],
+        }),
+        searchParams: new URLSearchParams(),
+      });
+      expect(bypass).toEqual({
+        rewritePath: null,
+        appendVaryAccept: true,
+      });
+    }
 
     const headers = new Headers({ Vary: "Origin" });
     appendVaryHeader(headers, "Accept");

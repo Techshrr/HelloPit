@@ -7,6 +7,7 @@ const MAINTENANCE_BYPASS_EXACT = new Set([
   "/api/readyz",
   "/maintenance",
   "/admin/upgrade",
+  "/api/admin/upgrade",
 ]);
 
 const MAINTENANCE_BYPASS_PREFIXES = [
@@ -25,12 +26,13 @@ export function isMaintenanceBypassPath(pathname: string): boolean {
 interface MediaRange {
   type: string;
   q: number;
+  index: number;
 }
 
 function parseAcceptHeader(accept: string): MediaRange[] {
   return accept
     .split(",")
-    .map((part) => {
+    .map((part, index) => {
       const segments = part.split(";").map((s) => s.trim());
       const type = (segments[0] ?? "").toLowerCase();
       let q = 1;
@@ -45,31 +47,62 @@ function parseAcceptHeader(accept: string): MediaRange[] {
           }
         }
       }
-      return { type, q };
+      return { type, q, index };
     })
     .filter((entry) => entry.type.length > 0);
 }
 
+function isWildcardMediaType(type: string): boolean {
+  return type === "*/*" || type.endsWith("/*");
+}
+
 /**
- * 判断客户端是否首选 text/markdown（q > 0，非通配符匹配，且不低于 text/html 等显式类型）。
+ * 判断客户端是否首选 text/markdown：
+ * - 必须是显式 text/markdown（非通配符匹配）且 q > 0（重复项取最大 q 与最早出现索引）；
+ * - 在所有显式非通配类型中 q 最高；若与其它显式类型同权，text/markdown 必须排在更前位置。
  */
 export function prefersMarkdown(acceptHeader: string | null): boolean {
   if (!acceptHeader) return false;
-  const ranges = parseAcceptHeader(acceptHeader);
-  const md = ranges.find((r) => r.type === "text/markdown");
+  const ranges = parseAcceptHeader(acceptHeader).filter(
+    (r) => !isWildcardMediaType(r.type),
+  );
+  if (ranges.length === 0) return false;
+
+  const byType = new Map<string, { q: number; index: number }>();
+  for (const r of ranges) {
+    const prev = byType.get(r.type);
+    if (
+      !prev ||
+      r.q > prev.q ||
+      (r.q === prev.q && r.index < prev.index)
+    ) {
+      byType.set(r.type, { q: r.q, index: r.index });
+    }
+  }
+
+  const md = byType.get("text/markdown");
   if (!md || md.q <= 0) return false;
 
-  const html = ranges.find((r) => r.type === "text/html");
-  const xhtml = ranges.find((r) => r.type === "application/xhtml+xml");
-  const maxHtmlQ = Math.max(html?.q ?? 0, xhtml?.q ?? 0);
-
-  return md.q >= maxHtmlQ;
+  for (const [type, other] of byType.entries()) {
+    if (type === "text/markdown") continue;
+    if (other.q > md.q) return false;
+    if (other.q === md.q && other.index < md.index) return false;
+  }
+  return true;
 }
 
-export function isRscRequest(headers: Headers, searchParams: URLSearchParams): boolean {
+export function isRscRequest(
+  headers: Headers,
+  searchParams: URLSearchParams,
+): boolean {
   if (headers.get("rsc") === "1") return true;
   if (headers.has("next-router-state-tree")) return true;
   if (headers.has("next-router-prefetch")) return true;
+  if (headers.has("next-router-segment-prefetch")) return true;
+  const secPurpose = headers.get("sec-purpose")?.toLowerCase() ?? "";
+  if (secPurpose.includes("prefetch")) return true;
+  const purpose = headers.get("purpose")?.toLowerCase() ?? "";
+  if (purpose.includes("prefetch")) return true;
   if (searchParams.has("_rsc")) return true;
   return false;
 }

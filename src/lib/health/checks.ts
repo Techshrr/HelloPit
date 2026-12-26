@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import Redis from "ioredis";
+import { logger } from "@/lib/logger";
 
 export interface DependencyCheckResult {
   status: "ok" | "degraded" | "down" | "disabled";
@@ -22,13 +23,24 @@ let pgPoolUrl: string | null = null;
 
 function getPgPool(connectionString: string): Pool {
   if (!pgPool || pgPoolUrl !== connectionString) {
-    pgPool = new Pool({
+    if (pgPool) {
+      void pgPool.end().catch(() => {});
+    }
+    const nextPool = new Pool({
       connectionString,
       max: 2,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: CHECK_TIMEOUT_MS,
       statement_timeout: CHECK_TIMEOUT_MS,
     });
+    // 防止 PG 重启/断连时空闲客户端抛出未处理的 error 事件导致 uncaughtException 及原始连接对象泄漏
+    nextPool.on("error", (err) => {
+      const maybeCode = (err as Error & { code?: unknown }).code;
+      const code =
+        typeof maybeCode === "string" ? maybeCode : "PG_POOL_ERROR";
+      logger.warn("health.pg_pool_error", { errorCode: code });
+    });
+    pgPool = nextPool;
     pgPoolUrl = connectionString;
   }
   return pgPool;
