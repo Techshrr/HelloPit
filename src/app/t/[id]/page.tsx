@@ -1,0 +1,609 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import {
+  Award,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  Lock,
+  PenLine,
+  Pin,
+  Sparkles,
+} from "lucide-react";
+import { getTopicDetailView, parseStrictPageParam } from "@/modules/community-read";
+import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
+import { AppFrame } from "@/ui/layout/AppFrame";
+import { DetailShell } from "@/ui/layout/DetailShell";
+import { HoverUserCard } from "@/ui/layout/HoverUserCard";
+import {
+  AcceptAnswerButton,
+  FloorPreviewLink,
+  FollowToggleButton,
+  ProseWithCopy,
+  ReactionActionBar,
+} from "@/ui/forum";
+import {
+  Badge,
+  buttonClasses,
+  DualPagination,
+  EmptyState,
+  ErrorState,
+  LevelBadge,
+  RoleTag,
+} from "@/ui/primitives";
+import { getPublicSiteBrand } from "@/ui/site-brand-data";
+import { ReplyComposerClient, ReplyFloorButton } from "./ReplyComposerClient";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<Metadata> {
+  const [{ id }, sp] = await Promise.all([
+    params,
+    searchParams ?? Promise.resolve<Record<string, string | string[] | undefined>>({}),
+  ]);
+  const pageParsed = parseStrictPageParam(sp.page);
+  if (!pageParsed.ok) {
+    return { title: "页码无效", robots: { index: false, follow: false } };
+  }
+  const result = await getTopicDetailView({
+    topicId: id,
+    page: pageParsed.page,
+    onlyOp: (Array.isArray(sp.only_op) ? sp.only_op[0] : sp.only_op) === "1",
+  });
+  if (result.kind !== "ok") {
+    return { title: "页面不存在", robots: { index: false, follow: false } };
+  }
+  return { title: result.data.title };
+}
+
+export default async function TopicDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ id }, brand, auth, sp] = await Promise.all([
+    params,
+    getPublicSiteBrand(),
+    getServerSession(),
+    searchParams ?? Promise.resolve<Record<string, string | string[] | undefined>>({}),
+  ]);
+
+  const pageParsed = parseStrictPageParam(sp.page);
+  const onlyOpRaw = Array.isArray(sp.only_op) ? sp.only_op[0] : sp.only_op;
+  const onlyOp = onlyOpRaw === "1";
+
+  const brandProps = {
+    name: brand.name,
+    shortName: brand.shortName,
+    logoUrl: brand.logoUrl,
+    darkLogoUrl: brand.darkLogoUrl,
+    iconUrl: brand.iconUrl,
+    brandVersion: brand.brandVersion,
+    icp: brand.icp,
+    policeRecord: brand.policeRecord,
+  };
+
+  if (!pageParsed.ok) {
+    return (
+      <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+        <div className="of-container py-8">
+          <div className="of-panel">
+            <ErrorState
+              title="页码参数无效（400）"
+              reason="页码必须是大于等于 1 的整数。"
+              action={
+                <Link href={`/t/${encodeURIComponent(id)}`} className={buttonClasses({ variant: "primary" })}>
+                  返回主题第 1 页
+                </Link>
+              }
+            />
+          </div>
+        </div>
+      </AppFrame>
+    );
+  }
+
+  const result = await getTopicDetailView({
+    topicId: id,
+    page: pageParsed.page,
+    onlyOp,
+    viewerId: auth?.user.id ?? null,
+    viewerRole: auth?.user.role ?? null,
+    timezone: brand.timezone,
+  });
+
+  if (result.kind === "not_found") {
+    notFound();
+  }
+
+  if (result.kind === "out_of_range") {
+    const targetHref =
+      result.lastPage > 1
+        ? `/t/${encodeURIComponent(id)}?page=${result.lastPage}${onlyOp ? "&only_op=1" : ""}`
+        : `/t/${encodeURIComponent(id)}${onlyOp ? "?only_op=1" : ""}`;
+
+    return (
+      <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+        <div className="of-container py-8">
+          <div className="of-panel">
+            <ErrorState
+              title="页码超出范围（404）"
+              reason={`主题「${result.topicTitle}」共 ${result.lastPage} 页，第 ${pageParsed.page} 页不存在。`}
+              action={
+                <Link href={targetHref} className={buttonClasses({ variant: "primary" })}>
+                  前往末页（第 {result.lastPage} 页）
+                </Link>
+              }
+            />
+          </div>
+        </div>
+      </AppFrame>
+    );
+  }
+
+  const topic = result.data;
+  const basePath = `/t/${encodeURIComponent(topic.id)}`;
+  const paginationQuery = onlyOp ? { only_op: "1" } : undefined;
+
+  const toggleOnlyOpHref = onlyOp
+    ? pageParsed.page > 1
+      ? `${basePath}?page=${pageParsed.page}`
+      : basePath
+    : `${basePath}?${new URLSearchParams({
+        ...(pageParsed.page > 1 ? { page: String(pageParsed.page) } : {}),
+        only_op: "1",
+      }).toString()}`;
+
+  const asideExtra = (
+    <section aria-label="主题信息" className="of-panel p-4 space-y-3 text-[13px]">
+      <h2 className="m-0 text-[13px] font-semibold text-[var(--text)]">主题信息</h2>
+      <dl className="m-0 space-y-2 text-[var(--muted)]">
+        <div className="flex items-center justify-between gap-2">
+          <dt>分类</dt>
+          <dd className="m-0">
+            <Link
+              href={`/c/${encodeURIComponent(topic.category.slug)}`}
+              className="inline-flex items-center gap-1.5 text-[var(--text)] of-hover-link"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: topic.category.color }}
+              />
+              <span>{topic.category.name}</span>
+            </Link>
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt>回复数</dt>
+          <dd className="of-num m-0 font-medium text-[var(--text)]">{topic.replyCount}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt>当前楼层区间</dt>
+          <dd className="of-num m-0 text-[var(--text)]">
+            #{topic.floorStart}–#{topic.floorEnd}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">
+        <FollowToggleButton
+          targetType="topic"
+          targetId={topic.id}
+          initialFollowing={topic.viewerFollowing}
+          labelFollow="订阅回复"
+          labelFollowing="已订阅"
+          isAuthenticated={Boolean(auth)}
+        />
+        {topic.viewerCanEdit ? (
+          <Link
+            href={`${basePath}/edit`}
+            className={buttonClasses({ variant: "secondary", size: "sm", fullWidth: true })}
+          >
+            <PenLine className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+            <span>编辑主题</span>
+          </Link>
+        ) : null}
+      </div>
+    </section>
+  );
+
+  return (
+    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+      <DetailShell toc={topic.toc} asideExtra={asideExtra}>
+        {/* 待审提示（仅作者可见） */}
+        {topic.status === "pending_review" ? (
+          <div className="rounded-[var(--radius-panel)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[14px] text-[var(--warn-text)]">
+            当前主题处于审核中，仅你本人可见，审核通过后将对全站公开。
+          </div>
+        ) : null}
+
+        {/* 主楼卡片 */}
+        <article className="of-panel p-5 sm:p-6">
+          <nav aria-label="面包屑" className="mb-3 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--muted)]">
+            <Link href="/" className="of-hover-link">首页</Link>
+            <span aria-hidden="true">/</span>
+            <Link
+              href={`/c/${encodeURIComponent(topic.category.slug)}`}
+              className="inline-flex items-center gap-1 of-hover-link"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: topic.category.color }}
+              />
+              <span>{topic.category.name}</span>
+            </Link>
+          </nav>
+
+          <h1 className="m-0 text-[22px] font-[650] leading-[32px] text-[var(--text)] sm:text-[26px] sm:leading-[36px] [overflow-wrap:anywhere]">
+            {topic.title}
+          </h1>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-[var(--muted)]">
+            {topic.pinned ? (
+              <Badge tone="neutral">
+                <Pin className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
+                <span>置顶</span>
+              </Badge>
+            ) : null}
+            {topic.featured ? (
+              <Badge tone="warn">
+                <Sparkles className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
+                <span>精华</span>
+              </Badge>
+            ) : null}
+            {topic.locked ? (
+              <Badge tone="neutral">
+                <Lock className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
+                <span>已锁定</span>
+              </Badge>
+            ) : null}
+            {topic.acceptedId ? (
+              <Badge tone="good">
+                <CheckCircle2 className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
+                <span>已解决</span>
+              </Badge>
+            ) : null}
+            {topic.aiAssisted ? <Badge tone="neutral">AI 辅助披露</Badge> : null}
+
+            <HoverUserCard
+              user={{
+                username: topic.author.username,
+                displayName: topic.author.displayName,
+                bio: topic.author.bio,
+                level: topic.author.showLevel ? topic.author.level : undefined,
+                isOp: true,
+                isMod: topic.author.isMod,
+                modScopeLabel: topic.author.modScopeLabel ?? undefined,
+                joinedLabel: `加入于 ${topic.author.joinedAt}`,
+              }}
+            >
+              <span className="font-medium text-[var(--text)] hover:underline">
+                {topic.author.displayName}
+              </span>
+            </HoverUserCard>
+            <RoleTag
+              isOp
+              isMod={topic.author.isMod}
+              modScopeLabel={topic.author.modScopeLabel ?? undefined}
+            />
+            {topic.author.showLevel ? <LevelBadge level={topic.author.level} /> : null}
+
+            <span aria-hidden="true">·</span>
+            <time dateTime={topic.createdAtIso} title={topic.createdAtAbs}>
+              {topic.createdAtLabel}
+            </time>
+            {topic.edited ? (
+              <span title={`最后编辑于 ${topic.updatedAtAbs}`} className="text-[12px]">
+                （已编辑）
+              </span>
+            ) : null}
+          </div>
+
+          {topic.tags.length > 0 ? (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {topic.tags.map((tg) => (
+                <Link
+                  key={tg.id}
+                  href={`/tag/${encodeURIComponent(tg.slug)}`}
+                  className="rounded-[6px] border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[12px] text-[var(--muted)] of-hover-link"
+                >
+                  #{tg.name}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="mt-5 border-t border-[var(--border)] pt-5">
+            <ProseWithCopy html={topic.bodyHtml} collapsible />
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+            <ReactionActionBar
+              targetType="topic"
+              targetId={topic.id}
+              initialLikes={topic.likes}
+              initialDislikes={topic.dislikes}
+              initialAwards={topic.awards}
+              initialVote={topic.viewerVote}
+              initialBookmarked={topic.viewerBookmarked}
+              initialTipped={topic.viewerTipped}
+              isSelf={topic.viewerIsOp}
+              isAuthenticated={Boolean(auth)}
+            />
+            <Link
+              href={toggleOnlyOpHref}
+              className={buttonClasses({
+                variant: onlyOp ? "primary" : "secondary",
+                size: "sm",
+              })}
+            >
+              {onlyOp ? "查看全部回复" : "只看楼主"}
+            </Link>
+          </div>
+        </article>
+
+        {/* 第 1 页前置摘要（仅非 only_op 时显示）：已采纳 -> 楼主推荐 -> 热评(>=5)；严禁重复 id="floor-..." 和投票控件 */}
+        {topic.page === 1 && !topic.onlyOp && topic.summaries.length > 0 ? (
+          <section
+            aria-label="精选摘要"
+            className="of-panel divide-y divide-[var(--border)] overflow-hidden"
+          >
+            {topic.summaries.map((sum) => {
+              const targetHref = `${basePath}${sum.targetPage > 1 ? `?page=${sum.targetPage}` : ""}#floor-${sum.floor}`;
+              const kindBadge =
+                sum.kind === "accepted" ? (
+                  <Badge tone="good">
+                    <CheckCircle2 className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
+                    <span>已采纳回答</span>
+                  </Badge>
+                ) : sum.kind === "recommended" ? (
+                  <Badge tone="link">
+                    <Award className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
+                    <span>楼主推荐</span>
+                  </Badge>
+                ) : (
+                  <Badge tone="warn">
+                    <Flame className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
+                    <span>热评</span>
+                  </Badge>
+                );
+
+              return (
+                <div
+                  key={`summary-${sum.kind}-${sum.commentId}`}
+                  data-summary-kind={sum.kind}
+                  className="px-4 py-3.5 sm:px-5"
+                >
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--muted)]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {kindBadge}
+                      <span className="font-medium text-[var(--text)]">{sum.authorName}</span>
+                      <RoleTag isOp={sum.isOp} isMod={sum.isMod} />
+                    </div>
+                    <Link
+                      href={targetHref}
+                      className="of-num font-medium text-[var(--link)] hover:underline"
+                    >
+                      跳至 #{sum.floor} →
+                    </Link>
+                  </div>
+                  <p className="m-0 text-[14px] leading-6 text-[var(--text)] [overflow-wrap:anywhere]">
+                    {sum.excerpt}
+                  </p>
+                </div>
+              );
+            })}
+          </section>
+        ) : null}
+
+        {/* 回复列表 */}
+        <section id="replies" aria-label="全部回复" className="of-panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
+            <h2 className="of-num m-0 text-[15px] font-semibold text-[var(--text)]">
+              {onlyOp ? "只看楼主回复" : `全部回复（${topic.replyCount}）`}
+              <span className="ml-2 text-[12px] font-normal text-[var(--muted)]">
+                第 {topic.page} 页 · 楼层 #{topic.floorStart}–#{topic.floorEnd}
+              </span>
+            </h2>
+            <DualPagination
+              page={topic.page}
+              totalPages={topic.totalPages}
+              basePath={basePath}
+              query={paginationQuery}
+              variant="top"
+            />
+          </div>
+
+          {topic.floors.length === 0 ? (
+            onlyOp ? (
+              <EmptyState
+                title="当前楼层区间内楼主没有发言"
+                description="为保持固定楼号与原页码，空白页不重排楼层。"
+                action={
+                  <>
+                    {topic.prevOpPage ? (
+                      <Link
+                        href={`${basePath}${topic.prevOpPage > 1 ? `?page=${topic.prevOpPage}&only_op=1` : "?only_op=1"}`}
+                        className={buttonClasses({ variant: "secondary", size: "sm" })}
+                      >
+                        <ChevronLeft className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
+                        <span>上一有楼主页（第 {topic.prevOpPage} 页）</span>
+                      </Link>
+                    ) : null}
+                    {topic.nextOpPage ? (
+                      <Link
+                        href={`${basePath}?page=${topic.nextOpPage}&only_op=1`}
+                        className={buttonClasses({ variant: "secondary", size: "sm" })}
+                      >
+                        <span>下一有楼主页（第 {topic.nextOpPage} 页）</span>
+                        <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
+                      </Link>
+                    ) : null}
+                    <Link
+                      href={pageParsed.page > 1 ? `${basePath}?page=${pageParsed.page}` : basePath}
+                      className={buttonClasses({ variant: "primary", size: "sm" })}
+                    >
+                      查看全部回复
+                    </Link>
+                  </>
+                }
+              />
+            ) : (
+              <EmptyState
+                title="还没有回复"
+                description={topic.locked ? "此主题已锁定。" : "欢迎在下方发表第一条回复。"}
+              />
+            )
+          ) : (
+            <div className="divide-y divide-[var(--border)]">
+              {topic.floors.map((entry) => {
+                if (!entry.available) {
+                  return (
+                    <article
+                      key={`floor-${entry.floor}`}
+                      id={`floor-${entry.floor}`}
+                      className="of-scroll-anchor flex items-center justify-between gap-3 px-4 py-4 text-[14px] text-[var(--muted)] sm:px-5"
+                    >
+                      <span>此回复已移除</span>
+                      <span className="of-num text-[12px]">#{entry.floor}</span>
+                    </article>
+                  );
+                }
+
+                const isSelfReply = Boolean(auth && auth.user.id === entry.author.id);
+
+                return (
+                  <article
+                    key={`floor-${entry.floor}`}
+                    id={`floor-${entry.floor}`}
+                    className="of-scroll-anchor px-4 py-4 sm:px-5"
+                  >
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--muted)]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <HoverUserCard
+                          user={{
+                            username: entry.author.username,
+                            displayName: entry.author.displayName,
+                            bio: entry.author.bio,
+                            level: entry.author.showLevel ? entry.author.level : undefined,
+                            isOp: entry.author.isOp,
+                            isMod: entry.author.isMod,
+                            modScopeLabel: entry.author.modScopeLabel ?? undefined,
+                            joinedLabel: `加入于 ${entry.author.joinedAt}`,
+                            anchorFloorHref: `#floor-${entry.floor}`,
+                            anchorFloorLabel: `定位到 #${entry.floor}`,
+                          }}
+                        >
+                          <span className="font-medium text-[var(--text)] hover:underline">
+                            {entry.author.displayName}
+                          </span>
+                        </HoverUserCard>
+                        <RoleTag
+                          isOp={entry.author.isOp}
+                          isMod={entry.author.isMod}
+                          modScopeLabel={entry.author.modScopeLabel ?? undefined}
+                        />
+                        {entry.author.showLevel ? <LevelBadge level={entry.author.level} /> : null}
+                        {entry.isAccepted ? <Badge tone="good">已采纳</Badge> : null}
+                        {entry.isRecommended ? <Badge tone="link">楼主推荐</Badge> : null}
+                        {entry.aiAssisted ? <Badge tone="neutral">AI 辅助</Badge> : null}
+                        {entry.parentId && entry.parentFloor ? (
+                          <span className="inline-flex items-center gap-1 text-[12px]">
+                            <span>回复</span>
+                            <FloorPreviewLink
+                              topicId={topic.id}
+                              commentId={entry.parentId}
+                              floor={entry.parentFloor}
+                            />
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <time dateTime={entry.createdAtIso} title={entry.createdAtAbs}>
+                          {entry.createdAtLabel}
+                        </time>
+                        <a
+                          href={`#floor-${entry.floor}`}
+                          className="of-num rounded-[4px] bg-[var(--soft)] px-1.5 py-0.5 text-[12px] text-[var(--muted)] of-hover-link"
+                        >
+                          #{entry.floor}
+                        </a>
+                      </div>
+                    </div>
+
+                    <ProseWithCopy html={entry.bodyHtml} />
+
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+                      <ReactionActionBar
+                        targetType="comment"
+                        targetId={entry.id}
+                        initialLikes={entry.likes}
+                        initialDislikes={entry.dislikes}
+                        initialAwards={entry.awards}
+                        initialVote={entry.viewerVote}
+                        initialBookmarked={entry.viewerBookmarked}
+                        initialTipped={entry.viewerTipped}
+                        isSelf={isSelfReply}
+                        isAuthenticated={Boolean(auth)}
+                        compact
+                      />
+
+                      <div className="flex items-center gap-2">
+                        {!topic.locked ? (
+                          <ReplyFloorButton
+                            topicId={topic.id}
+                            commentId={entry.id}
+                            floor={entry.floor}
+                          />
+                        ) : null}
+                        {topic.viewerCanResolveQa && entry.author.id !== topic.author.id ? (
+                          <AcceptAnswerButton
+                            topicId={topic.id}
+                            topicVersion={topic.version}
+                            commentId={entry.id}
+                            isAccepted={entry.isAccepted}
+                            isOp={topic.viewerIsOp}
+                          />
+                        ) : null}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {topic.totalPages > 1 ? (
+            <DualPagination
+              page={topic.page}
+              totalPages={topic.totalPages}
+              basePath={basePath}
+              query={paginationQuery}
+              variant="bottom"
+            />
+          ) : null}
+        </section>
+
+        {/* 底部回复编辑器 */}
+        <ReplyComposerClient
+          topicId={topic.id}
+          isAuthenticated={Boolean(auth)}
+          locked={topic.locked}
+        />
+      </DetailShell>
+    </AppFrame>
+  );
+}

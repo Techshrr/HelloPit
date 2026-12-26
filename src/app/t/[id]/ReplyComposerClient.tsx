@@ -1,0 +1,197 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { MarkdownEditor } from "@/ui/editor";
+import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
+import { buttonClasses, useToast } from "@/ui/primitives";
+
+export function ReplyFloorButton({
+  topicId,
+  commentId,
+  floor,
+}: {
+  topicId: string;
+  commentId: string;
+  floor: number;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        window.dispatchEvent(
+          new CustomEvent("openforum:reply-to", {
+            detail: { topicId, commentId, floor },
+          }),
+        );
+      }}
+      className="of-press inline-flex min-h-[34px] items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[13px] text-[var(--muted)] of-hover-surface cursor-pointer"
+    >
+      回复
+    </button>
+  );
+}
+
+export function ReplyComposerClient({
+  topicId,
+  isAuthenticated,
+  locked,
+  parentId,
+  parentFloor,
+  onClearParent,
+}: {
+  topicId: string;
+  isAuthenticated: boolean;
+  locked: boolean;
+  parentId?: string;
+  parentFloor?: number;
+  onClearParent?: () => void;
+}) {
+  const router = useRouter();
+  const { push } = useToast();
+  const [submitting, setSubmitting] = React.useState(false);
+  const [errorText, setErrorText] = React.useState<string | null>(null);
+  const [activeParent, setActiveParent] = React.useState<{
+    id: string;
+    floor: number;
+  } | null>(() => (parentId && parentFloor ? { id: parentId, floor: parentFloor } : null));
+
+  // 监听楼层卡片触发的「回复 #N」自定义事件，避免将整页改为 Client Component
+  React.useEffect(() => {
+    const onSelectParent = (event: Event) => {
+      const custom = event as CustomEvent<{ topicId: string; commentId: string; floor: number }>;
+      if (custom.detail?.topicId !== topicId) return;
+      setActiveParent({ id: custom.detail.commentId, floor: custom.detail.floor });
+      const el = document.getElementById("reply-editor");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        const textarea = el.querySelector("textarea");
+        if (textarea) textarea.focus();
+      }
+    };
+    window.addEventListener("openforum:reply-to", onSelectParent);
+    return () => window.removeEventListener("openforum:reply-to", onSelectParent);
+  }, [topicId]);
+
+  if (locked) {
+    return (
+      <div className="of-panel p-5 text-[14px] text-[var(--muted)]">
+        当前主题已锁定，可读但暂不接受新回复。
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="of-panel flex flex-wrap items-center justify-between gap-3 p-5">
+        <p className="m-0 text-[14px] text-[var(--muted)]">登录后即可参与回复与讨论。</p>
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/login?returnTo=${encodeURIComponent(`/t/${topicId}`)}`}
+            className={buttonClasses({ variant: "primary", size: "sm" })}
+          >
+            登录回复
+          </Link>
+          <Link
+            href="/register"
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
+          >
+            注册账号
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const effectiveParentId = activeParent?.id ?? parentId;
+  const effectiveParentFloor = activeParent?.floor ?? parentFloor;
+  const draftContext = effectiveParentId
+    ? `reply:${topicId}:p:${effectiveParentId}`
+    : `reply:${topicId}`;
+
+  return (
+    <section id="reply-editor" aria-label="发表回复" className="of-panel p-4 sm:p-5 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="m-0 text-[15px] font-semibold text-[var(--text)]">
+          {effectiveParentFloor ? `回复 #${effectiveParentFloor}` : "发表回复"}
+        </h2>
+        {effectiveParentFloor ? (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveParent(null);
+              onClearParent?.();
+            }}
+            className="text-[12px] text-[var(--link)] hover:underline cursor-pointer"
+          >
+            取消引用
+          </button>
+        ) : null}
+      </div>
+
+      <MarkdownEditor
+        key={draftContext}
+        draftContext={draftContext}
+        uploadPurpose="comment"
+        maxImages={4}
+        minLength={1}
+        maxLength={10_000}
+        submitLabel="发表回复"
+        submitting={submitting}
+        errorText={errorText}
+        placeholder="写下你的观点或解答（支持 Markdown 与 Ctrl/Cmd+Enter 快捷提交，中文输入法组合态下禁用快捷提交）…"
+        onSubmit={async ({ body, aiAssisted, assetIds, draftId, draftVersion }) => {
+          setErrorText(null);
+          setSubmitting(true);
+          const res = await apiRequest<{
+            id: string;
+            version: number;
+            status: string;
+            floor?: number;
+            location?: string;
+          }>(`/api/topics/${encodeURIComponent(topicId)}/comments`, {
+            method: "POST",
+            idempotencyKey: makeIdempotencyKey("reply"),
+            body: {
+              body: body.trim(),
+              aiAssisted,
+              assetIds,
+              ...(effectiveParentId ? { parentId: effectiveParentId } : {}),
+              ...(draftId ? { draftId } : {}),
+              ...(draftVersion > 0 ? { draftVersion } : {}),
+            },
+          });
+          setSubmitting(false);
+
+          if (!res.ok) {
+            setErrorText(res.message);
+            push({ tone: "danger", title: "回复未能提交", description: res.message });
+            return;
+          }
+
+          setActiveParent(null);
+          if (res.data.status === "pending_review") {
+            push({
+              tone: "info",
+              title: "回复已进入审核",
+              description: "审核通过后将自动分配楼号并公开展示。",
+            });
+            router.push("/me/posts");
+            return;
+          }
+
+          push({
+            tone: "success",
+            title: res.data.floor ? `已发布到 #${res.data.floor}` : "回复已发布",
+          });
+
+          if (res.data.location) {
+            router.push(res.data.location);
+          }
+          router.refresh();
+        }}
+      />
+    </section>
+  );
+}

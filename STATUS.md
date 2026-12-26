@@ -81,3 +81,37 @@
 - 闭环缺陷（均经 verifier 复验通过）：全站 CSRF subject 统一 `s:${sessionId}` / `b:${browserHash}`、GitHub 老号 `bypass_evidence` 对齐 `{rule:"github_veteran",passed}`、OAuth/One Tap MFA 统一 `mfa_login` + `of_mfa` Cookie、OAuth `intent="reauth"` 消费 `reauth_proof` / `of_reauth` 提权、第三方补邮链路继承 `provider/subject/bypass_evidence` 防撞邮合并、`security_changed` 邮件模板变量与 Savepoint 事务保护、`GoogleOneTap` 复用父组件 `csrfToken` 消除并发覆写 Cookie 竞态。
 - 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint`、`test` (93/93)、`test:integration` (37/37)、`build`、`worker:build`、PG 19 表零残留。
 - 下一任务：Wave 4A（M4-01 ~ M4-09 / Q023–Q031），并行 `forum-core` 与 `forum-ui-engage`。
+
+
+## 2026-12-26 22:19 +08:00 · 规范暂停断点（触发 5 小时额度 9% 保护线）
+- **暂停原因**：Gemini 5 小时额度降至 **`9%`**（低于 10% 红线，重置时间 `2026-12-26T18:47:13Z` / 北京时间 `2026-12-27 02:47`）；且 `monitor`、`verifier` 被外部环境切至第三方 Claude 模型后报 `RESOURCE_EXHAUSTED (429): Third-party quota reached`。严格遵守“5 小时额度剩 10% 规范暂停”指令，停止派发新任务与耗时构建/测试。
+- **环境与 Git 断点**：
+  - 工作目录：`d:\Project\www.hellopit.com`
+  - 分支 / HEAD：`main` / `bf01b86`（已提交 Wave 0–3 全部通过独立验收的代码）
+  - 已完成且已独立验收提交（22 / 77 工作包）：
+    - Wave 0：`M0-01 ~ M0-04`（`Q001–Q004 PASS`，`98804a8` + `dd65af3`）
+    - Wave 1：`M1-01 ~ M1-05`（`Q005–Q009 PASS`，`4954281`）
+    - Wave 2：`M2-01 ~ M2-05`（`Q010–Q014 PASS`，`9ec104a`）
+    - Wave 3：`M3-01 ~ M3-08`（`Q015–Q022 PASS`，`bf01b86`）
+  - 隔离 Docker 服务：`openforum-postgres` (5434)、`openforum-redis` (6381)、`openforum-meilisearch` (7702)、`openforum-mailpit` (1027/8027) 运行中（未触碰 `linketic-*`、`openforum-preview-*`）。
+- **未提交工作树（Wave 4A 进行中/待复核，共 35 条变更，`TASKS.md` 中 M4 保持 `[ ]`）**：
+  - `forum-core`（#56，M4-02~06 已实现并自测通过）：`src/modules/community/`、`src/modules/media/`、`src/app/api/{categories,tags,topics,comments,drafts,preview,uploads}/`、`tests/{unit,integration}/m4-forum-core.test.ts`
+    - 作者自测：`vitest` 2 files / 13 tests passed（含 100 并发回复无重号、撤回 #30、#31 居第 2 页、待审通过取 #101）、PG 测试数据已清理。
+    - 待修小项：`LocalStorageAdapter.put` 未使用参数 `_contentType`（1 lint warning）。
+  - `forum-ui-engage`（#58，M4-01, M4-07~09 已全部完成并自测通过）：`src/app/page.tsx`、`src/modules/{community-read,wallet,notifications}/`、`src/app/api/{reactions,bookmarks,awards,account/{bookmarks,following,blocks,posts},notifications}/`、`src/app/{c,tag,t,new,drafts,notifications,bookmarks,following,me}/`、`src/ui/{editor,forum}/`、`tests/{unit,integration}/m4-engage.test.ts`
+    - 作者自测：`pnpm typecheck && pnpm lint && pnpm vitest run --no-file-parallelism tests/unit/m4-engage.test.ts tests/integration/m4-engage.test.ts` exit 0（`tsc --noEmit` 0 error、`eslint .` 0 error、unit 7/7 + integration 5/5 passed，`afterAll` 已清理 PG 数据）。
+- **未验证 / 未开始**：
+  - Wave 4A（M4-01 ~ M4-09 / Q023–Q031）尚未完成 `forum-ui-engage` 收尾、`verifier` 独立验收、全量 `build`/`worker:build` 及提交 commit。
+  - Wave 4B–8（M4-10 ~ M8-05，共 46 个工作包）尚未开始。
+- **无损恢复指令与下一步命令**：
+  1. 额度重置后读取 `AGENTS.md`、`STATUS.md`、`TASKS.md`，核对 `git status` 并检查 `monitor`、`verifier` 模型（确保均使用 Gemini 模型）。
+  2. 先收尾 `forum-ui-engage` 剩余 `Field` TS 错误与自身测试，再检查 PG 是否有 `m4` 测试残留。
+  3. 运行全量校验：`pnpm verify:contracts && pnpm typecheck && pnpm lint && pnpm test && pnpm test:integration && pnpm build && pnpm worker:build`
+  4. 由 `verifier` 独立验收 Q023–Q031 通过后提交 Wave 4A commit，继续推进 Wave 4B → Wave 8。
+
+
+## 2026-12-26 22:34 +08:00 · Wave 4A 完成（M4-01 ~ M4-09 / Q023–Q031 PASS）
+- 额度：Gemini 主力模型剩余 **`82%`**（重置时间 `2026-12-26T19:25:10Z`，高于 10% 红线，继续推进 Wave 4B）。
+- 交付摘要：纯 RSC SSR 35/1 分页与热门/置顶榜单、Markdown-it + Shiki 受控 `tok-*` class + 去重 TOC + `/jump/{ref}` 外链回填（含待审评论放行回填）、Local/S3 私有存储与 Sharp 去 EXIF 重编码及孤儿清理、隔离草稿 409 `serverContent` 双版本比对与发布精确清理、30min 自改/超时复审、100 并发原子楼号（#30 留占位、#31 稳居第 2 页、待审通过取号）、采纳信誉联动 `+5/-5`、前置摘要排除口令活动且无重复 floor id、楼层引用闭环、双分录积分打赏防死锁防透支、通知去重/游标标读/实时复核隐藏去摘要。
+- 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (109/109)、`test:integration` (46/46)、`build`、`worker:build`、PG 20 表与 `data/uploads` 零残留。
+- 下一任务：Wave 4B（M4-10 ~ M4-18 / Q055–Q059, Q070–Q073），并行 `growth-suite` 与 `roles-giveaways-entry`。

@@ -1,0 +1,292 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Tag, X } from "lucide-react";
+import type { CategoryItem, TagItem } from "@/modules/community-read";
+import { MarkdownEditor } from "@/ui/editor";
+import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
+import { Button, Field, Input, Select, useToast } from "@/ui/primitives";
+
+export function NewTopicClient({
+  categories,
+  initialCategorySlug,
+  popularTags,
+  initialDraft,
+}: {
+  categories: ReadonlyArray<CategoryItem>;
+  initialCategorySlug?: string;
+  popularTags: ReadonlyArray<TagItem>;
+  initialDraft?: {
+    id: string;
+    version: number;
+    title: string;
+    body: string;
+    categoryId: string | null;
+    tagIds: string[];
+    assetIds: string[];
+    aiAssisted: boolean;
+  } | null;
+}) {
+  const router = useRouter();
+  const { push } = useToast();
+  const defaultCat =
+    (initialDraft?.categoryId && categories.some((c) => c.id === initialDraft.categoryId)
+      ? initialDraft.categoryId
+      : undefined) ??
+    categories.find((c) => c.slug === initialCategorySlug)?.id ??
+    categories[0]?.id ??
+    "";
+
+  const [title, setTitle] = React.useState(initialDraft?.title ?? "");
+  const [categoryId, setCategoryId] = React.useState(defaultCat);
+  const [selectedTags, setSelectedTags] = React.useState<Array<{ id: string; name: string }>>(() => {
+    if (!initialDraft?.tagIds?.length) return [];
+    const byId = new Map(popularTags.map((t) => [t.id, t]));
+    return initialDraft.tagIds
+      .map((id) => byId.get(id))
+      .filter((t): t is TagItem => Boolean(t))
+      .map((t) => ({ id: t.id, name: t.name }));
+  });
+  const [tagQuery, setTagQuery] = React.useState("");
+  const [tagSuggestions, setTagSuggestions] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [errorText, setErrorText] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const q = tagQuery.trim();
+    if (!q) return;
+    const timer = window.setTimeout(async () => {
+      const res = await apiRequest<{ items: Array<{ id: string; name: string }> }>(
+        `/api/tags/suggest?q=${encodeURIComponent(q)}`,
+        { method: "GET" },
+      );
+      if (res.ok) {
+        setTagSuggestions(res.data.items.slice(0, 8));
+      }
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [tagQuery]);
+
+  const addTag = (tag: { id: string; name: string }) => {
+    if (selectedTags.some((t) => t.id === tag.id)) return;
+    if (selectedTags.length >= 3) {
+      push({ tone: "info", title: "每篇主题最多选择 3 个标签" });
+      return;
+    }
+    setSelectedTags((prev) => [...prev, tag]);
+    setTagQuery("");
+    setTagSuggestions([]);
+  };
+
+  const proposeTag = async () => {
+    const label = tagQuery.trim();
+    if (!label) return;
+    const res = await apiRequest<{ ok: boolean }>("/api/tags/suggest", {
+      method: "POST",
+      idempotencyKey: makeIdempotencyKey("tag"),
+      body: { label },
+    });
+    if (!res.ok) {
+      push({ tone: "danger", title: "提议失败", description: res.message });
+      return;
+    }
+    setTagQuery("");
+    push({ tone: "success", title: "已提交标签建议", description: "审核通过后即可使用。" });
+  };
+
+  const titleLen = [...title.trim()].length;
+  const titleError =
+    title.length > 0 && (titleLen < 5 || titleLen > 120)
+      ? "标题长度须为 5–120 个字符"
+      : undefined;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_220px]">
+        <Field
+          label="主题标题"
+          required
+          id="topic-title"
+          hint="5–120 个字符"
+          error={titleError}
+        >
+          {(controlProps) => (
+            <Input
+              {...controlProps}
+              value={title}
+              maxLength={140}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="简明描述你想讨论的问题或分享的主题"
+            />
+          )}
+        </Field>
+
+        <Field label="所属分类" required id="topic-category">
+          {(controlProps) => (
+            <Select
+              {...controlProps}
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+            >
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}{cat.isQa ? "（问答）" : ""}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </div>
+
+      {/* 标签选择器（0–3 个） */}
+      <div className="space-y-2">
+        <label htmlFor="topic-tag-input" className="block text-[14px] font-medium text-[var(--text)]">
+          标签（可选，最多 3 个）
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {selectedTags.map((tg) => (
+            <span
+              key={tg.id}
+              className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--soft)] px-2 py-0.5 text-[13px] text-[var(--text)]"
+            >
+              <span>#{tg.name}</span>
+              <button
+                type="button"
+                aria-label={`移除标签 ${tg.name}`}
+                onClick={() => setSelectedTags((prev) => prev.filter((item) => item.id !== tg.id))}
+                className="text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+        </div>
+
+        <div className="relative flex items-center gap-2">
+          <Input
+            id="topic-tag-input"
+            value={tagQuery}
+            onChange={(e) => {
+              const val = e.target.value;
+              setTagQuery(val);
+              if (!val.trim()) setTagSuggestions([]);
+            }}
+            placeholder="输入关键词联想标签…"
+            disabled={selectedTags.length >= 3}
+          />
+          {tagQuery.trim() && tagSuggestions.length === 0 ? (
+            <Button type="button" variant="secondary" size="sm" onClick={() => void proposeTag()}>
+              提议新标签
+            </Button>
+          ) : null}
+          {tagSuggestions.length > 0 ? (
+            <div className="absolute top-[calc(100%+4px)] left-0 z-20 w-full max-w-[360px] rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-md">
+              {tagSuggestions.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => addTag(item)}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[14px] text-[var(--text)] of-hover-surface cursor-pointer"
+                >
+                  <Tag className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
+                  <span>#{item.name}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {popularTags.length > 0 && selectedTags.length < 3 ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--muted)]">
+            <span>常用：</span>
+            {popularTags.slice(0, 8).map((tg) => (
+              <button
+                key={tg.id}
+                type="button"
+                onClick={() => addTag({ id: tg.id, name: tg.name })}
+                className="rounded-[4px] border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[var(--muted)] of-hover-link cursor-pointer"
+              >
+                #{tg.name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <MarkdownEditor
+        draftContext="new-topic"
+        initialBody={initialDraft?.body ?? ""}
+        initialAiAssisted={initialDraft?.aiAssisted ?? false}
+        initialAssetIds={initialDraft?.assetIds ?? []}
+        initialDraftId={initialDraft?.id}
+        initialDraftVersion={initialDraft?.version ?? 0}
+        draftTitle={title}
+        draftCategoryId={categoryId}
+        draftTagIds={selectedTags.map((t) => t.id)}
+        uploadPurpose="topic"
+        maxImages={10}
+        minLength={10}
+        maxLength={50_000}
+        submitLabel="发布主题"
+        submitting={submitting}
+        errorText={errorText}
+        onSubmit={async ({ body, aiAssisted, assetIds, draftId, draftVersion }) => {
+          setErrorText(null);
+          const trimmedTitle = title.trim();
+          const tLen = [...trimmedTitle].length;
+          if (tLen < 5 || tLen > 120) {
+            setErrorText("标题长度须为 5–120 个字符");
+            return;
+          }
+          if (!categoryId) {
+            setErrorText("请选择所属分类");
+            return;
+          }
+
+          setSubmitting(true);
+          const res = await apiRequest<{
+            id: string;
+            version: number;
+            status: string;
+            location?: string;
+          }>("/api/topics", {
+            method: "POST",
+            idempotencyKey: makeIdempotencyKey("topic"),
+            body: {
+              title: trimmedTitle,
+              body: body.trim(),
+              categoryId,
+              tagIds: selectedTags.map((t) => t.id),
+              assetIds,
+              aiAssisted,
+              ...(draftId ? { draftId } : {}),
+              ...(draftVersion > 0 ? { draftVersion } : {}),
+            },
+          });
+          setSubmitting(false);
+
+          if (!res.ok) {
+            setErrorText(res.message);
+            push({ tone: "danger", title: "发布失败", description: res.message });
+            return;
+          }
+
+          if (res.data.status === "pending_review") {
+            push({
+              tone: "info",
+              title: "主题已提交审核",
+              description: "审核通过后将在社区列表公开展示。",
+            });
+            router.push("/me/posts");
+            return;
+          }
+
+          push({ tone: "success", title: "主题已发布" });
+          router.push(res.data.location ?? `/t/${res.data.id}`);
+          router.refresh();
+        }}
+      />
+    </div>
+  );
+}
