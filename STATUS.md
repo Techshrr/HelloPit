@@ -305,3 +305,20 @@
   - 真实到期自动开奖/递补由 `tests/integration/rc1-worker-e2e.test.ts` 独立真实 Worker 进程实测；CI 远端实跑待合并/推送授权后确认。
   - 视觉复核记录 1 项非阻断观察：`rc2-11`/`rc2-13` 中自定义 16×16 测试 Logo 偶现回退 `alt`/占位图标，待 Staging 排查匿名态/窄屏静态缓存与 `uploads/[id]` 策略。
 - **保护与清理**：`main` 仍为 `d6b15746c0d38bec636dc7ee09631588b2e53417` 未动、未合并、未推送远端；`openforum_rc2_1` 及 `_rc2_1_clean_verify` 已彻底清理并移入回收站；原 `openforum-*` 4 容器与 3 命名卷完好健康运行。Gemini 额度剩余 **`80%`**，Claude 全程零启用。
+
+
+## 2026-12-29 07:29 +08:00 · RC.2.2 CI 修复与 RC.3 UI/UX 全面整改收官（分支 `fix/rc22-ci-brand`）
+- **环境与分支**：`d:\Project\www.hellopit.com`，分支 `fix/rc22-ci-brand`（基于 `main` = `origin/main` = `55b95044ffde442f4a9294df1a5a1f407c1f1562`）。**未推送远端、未合并 `main`、未创建 PR、未部署生产环境。**
+- **关键提交**：`9762486`（RC.2.2 CI/角色引导）、`b2e3fba`（RC.3.1 品牌素材绑定与上传器）、`a8ff9f2`（RC.3.2 抽奖同步/中文/去重）、`96c3f39`（RC.3.3 版主工作台/总览三分组/分组侧栏）、`48caebf`（RC.3.4 单页隐藏分页/空回复/移动顶栏/Cookie 横幅防遮挡）及本波收官测试与文档提交。
+- **已验证（全 exit 0）**：
+  - `pnpm verify:contracts`（180 paths / 210 ops / 16 settings / 0 conflicts / 0 `z.any()`）、`pnpm typecheck`、`pnpm lint`（0 error / 0 warning）、`pnpm test`（23/23, 187/187）、`pnpm worker:build && pnpm updater:build && pnpm build`
+  - 隔离 Linux PG 引导与权限验证（`ops/db/bootstrap-ci-db.sh` 双次迁移/seed 幂等与权限边界拒绝）
+  - `pnpm test:integration`（19/19 files, 102/102 tests, 0 skipped）+ `rc3-brand-assets.test.ts`（1/1）
+  - Chromium：`rc3-experience-and-a11y.spec.ts`（3/3）+ `01..04.spec.ts`（11/11）；Firefox & WebKit：`rc3-cross-engine.spec.ts`（均 PASS）
+  - 3-target Docker build（`web` / `worker` / `updater`）均成功，临时 `:rc3check` 镜像与 `openforum-ci-*` 隔离容器/网络已彻底销毁；原 `openforum-postgres` / `openforum-redis` / `openforum-meilisearch` / `openforum-mailpit` 全部 `healthy` 未受影响。
+  - 12 张 `artifacts/rc3/*.png` 与更新后 `06-login-desktop.png` 均经人工视觉复核；原 `artifacts/rc2/` 14 张图完好保留；仓库 `legal/operator.json` 保持全 `null`。
+- **诚实标注未完成 / 待验证**：
+  - 远端 GitHub Actions：原 run #2（`52398522938`）失败，本地隔离已复现修复，**待用户授权推送远端触发 Actions 复验**。
+  - `M8-03` / `Q053`：真实 Google/GitHub OAuth、One Tap、SMTP、Turnstile、S3/R2、授权镜像仓库、运营主体签署保持 `[ ]` / `PENDING`。
+- **完整报告**：`docs/RC3-VERIFICATION.md`。
+- **下一步**：等待用户审核并授权合并 `fix/rc22-ci-brand` → `main` 与推送至 GitHub 触发 Actions #3 复验。
