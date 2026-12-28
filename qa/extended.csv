@@ -25,15 +25,15 @@ X023,M5-13,多奖同时过期且仅一名候补,最多补一份，其他按规�
 X024,M5-13,本人重复查看和他人查看数字码,本人同码，他人拒绝，日志不含码,PASS,wave5a-verified
 X025,M5-13,实物已交付且无争议 30 日,清除地址与电话,PASS,wave5a-verified
 X026,M5-14,关闭可选邮件且已领奖,站内通知存在，不再催领,PASS,wave5a-verified
-X027,M6-07,无 JS 从公开回复打开 HTTPS 外链,确认页显示规范域名，GET 不外跳,NOT_RUN,
-X028,M6-07,HTTP 明文及国际域名,双重提醒，未勾选不得继续,NOT_RUN,
-X029,M6-07,重复 to、空目标、非网页协议、私网地址,拒绝并给返回，无外链按钮,NOT_RUN,
-X030,M6-07,已删除来源、有效期已过,不泄漏旧目标，给出恢复入口,NOT_RUN,
-X031,M6-07,提交确认前修改源帖链接,旧引用不能跳向新地址,NOT_RUN,
-X032,M6-07,检查页面与反代访问日志,无明文目标、查询和敏感片段,NOT_RUN,
-X033,M6-08,规则 example.org 含子域，测试 a.example.org 和 notexample.org,前者匹配，后者不匹配,NOT_RUN,
-X034,M6-08,确认页打开后管理员阻断域名,旧确认不外跳，重新呈现阻断,NOT_RUN,
-X035,M6-08,域名误拦申诉，后台复核回退,审计可查，恢复后仍须确认,NOT_RUN,
-X036,M6-09,注销正在候补的账户,不再补位，不允许查看历史私密资料,NOT_RUN,
-X037,M7-05,恢复库存旧于对外发放时间,作业冻结到人工核对,NOT_RUN,
+X027,M6-07,无 JS 从公开回复打开 HTTPS 外链,确认页显示规范域名，GET 不外跳,PASS,wave6-verified
+X028,M6-07,HTTP 明文及国际域名,双重提醒，未勾选不得继续,PASS,wave6-verified
+X029,M6-07,重复 to、空目标、非网页协议、私网地址,拒绝并给返回，无外链按钮,PASS,wave6-verified
+X030,M6-07,已删除来源、有效期已过,不泄漏旧目标，给出恢复入口,PASS,wave6-verified
+X031,M6-07,提交确认前修改源帖链接,旧引用不能跳向新地址,PASS,wave6-verified
+X032,M6-07,检查页面与反代访问日志,无明文目标、查询和敏感片段,PASS,wave6-verified
+X033,M6-08,规则 example.org 含子域，测试 a.example.org 和 notexample.org,前者匹配，后者不匹配,PASS,wave6-verified
+X034,M6-08,确认页打开后管理员阻断域名,旧确认不外跳，重新呈现阻断,PASS,wave6-verified
+X035,M6-08,域名误拦申诉，后台复核回退,审计可查，恢复后仍须确认,PASS,wave6-verified
+X036,M6-09,注销正在候补的账户,不再补位，不允许查看历史私密资料,PASS,wave6-verified
+X037,M7-05,恢复库存旧于对外发放时间,作业冻结到人工核对,PASS,wave7-verified
 X038,M8-05,键盘和 320px 下查看长域名、月历与领奖,主机完整可读，操作可达，无整页横向滚动,NOT_RUN,

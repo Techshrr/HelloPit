@@ -213,3 +213,17 @@
 - 主控归并：`src/ui/admin/{nav.ts,AdminLayoutShell.tsx}` 补挂 `/admin/upgrade`（`owner` 可见）；`package.json` 已包含 `reconcile` 脚本。
 - 独立验收闭环（均 exit 0）：修复 5 处 P1 + 2 处真实状态机/排序 bug 后复跑 `verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`m7-ops-updater` (2 files / 7 passed)、`reconcile --no-freeze` (`ok: true`)、`build`、`worker:build`、PG 零残留。
 - 下一任务：Wave 8（M8-01 ~ M8-05 / Q051–Q054, Q069, X038）— 浏览器 E2E、视觉截图复核与最终独立交付审计。
+
+
+## 2026-12-28 17:01 +08:00 · M8-01 完成 & QA 证据回填（73 / 77 工作包 PASS）
+- 回填进度：`qa/cases.csv`（Q041–Q051, Q065–Q068, Q077 → `PASS`）、`qa/extended.csv`（X027–X037 → `PASS`）、`qa/roles-draw.csv`（R033–R035 → `PASS`）、`qa/provider-matrix.csv`（严格区分本地实测 `PASS` 与 `PENDING_REAL_CREDENTIALS` / `PENDING_OPERATOR_SIGN_OFF`）。
+- M8-01（Q051）全量回归链全部 exit 0：
+  - `pnpm verify:contracts`：PASS（180 paths / 210 operations / 210 unique operationIds, 16 settings sections, 0 conflicts, 0 `z.any()`）
+  - `pnpm typecheck` & `pnpm lint`：0 error / 0 warning
+  - `pnpm test`：**20 files / 171 tests passed**
+  - `pnpm test:integration`：**16 files / 89 tests passed**（`--no-file-parallelism`）
+  - `pnpm build` & `pnpm worker:build`：PASS（Next.js 16.5.3 Turbopack + Worker TS）
+- PG 残留核验：`users/topics/comments/releases/audit/link_totals` 全 `0`（已顺手清理 `m6-privacy-outbound` 残留的 1 条 `link.reported` outbox 行）。
+- 额度：Gemini 周额度剩余 **`6%`**（重置时间 `2026-12-30T15:58:14Z`，距 **4%** 红线仅剩 2%；Claude 模型永久禁用）。
+- 剩余 4 项：`M8-02`（三引擎 Playwright 浏览器与设计回归 Q052）、`M8-05`（新增模块 E2E + X038 / Q069）、`M8-03`（外部真实凭据联调 Q053）、`M8-04`（最终发布评审与移交 Q054）。
+- 备注：本地 Playwright `1.66.1` 及 Chromium/Firefox/WebKit 均已安装就绪。
