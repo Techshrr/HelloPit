@@ -177,3 +177,30 @@
 - 交付摘要：35 条 `/api/admin/**` Route Handlers + `src/modules/admin/`（11 文件）+ 25 个 `/admin/**` 页面 + 20 个业务视图（23 导航项零死链，统一 `AdminShell` 与版主实时任期守卫）。闭环修复：设置 `publishedVersion` 贯通草稿→发布→回退、成长阈值发布/回退同事务重算线上 `growth_accounts.level`、排行榜单榜开关在前台生效、`ModerationView` 批量审核 `resourceId` 与 `/t/` 链接修正、全量前后端字段对齐及 `datetime-local` 时区修复。
 - 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (142/142)、`test:integration` (75/75)、`build`、`worker:build`、PG 25 表零残留且种子完整。
 - 下一任务：Wave 6（M6-01 ~ M6-10 / Q041–Q046, Q065–Q067, Q077, X027–X036, R033–R035），并行 `search-seo-geo` 与 `privacy-outbound`。
+
+
+## 2026-12-28 13:35 +08:00 · 规范暂停断点（触发 5 小时额度 5%–7% 保护线）
+- **暂停原因**：Gemini 5 小时额度降至 **`7%`**（`swarm{action:"models"}` 实时查询，随后系统告警提示 `gemini-helium-high` 仅剩 **`5%`**，均已跌破 10% 红线，重置时间 `2026-12-28T10:02:56Z` / 北京时间 `18:02:56`）；同时系统自动切至第三方 Claude 模型的 `verifier`（`claude-opus-5-5-high`）与 `monitor`（`claude-sonnet-5-5-low`）均报 `RESOURCE_EXHAUSTED (429): Third-party quota reached`。当前全部实现 worker（`search-seo-geo`、`privacy-outbound`）均已 `waiting` 静默（0 token 消耗）。
+- **环境与 Git 断点**：
+  - 工作目录：`d:\Project\www.hellopit.com` · 分支：`main` · HEAD：`51c7104`（无远端）
+  - 已完成且独立验收提交：**57 / 77 工作包**（M0–M5 全量）
+  - 隔离 Docker 服务：`openforum-postgres` (5434)、`openforum-redis` (6381)、`openforum-meilisearch` (7702)、`openforum-mailpit` (1027/8027) 运行中，零触碰外部项目。
+- **未提交工作树（Wave 6 共 40 个未跟踪条目，无越界修改共享文件，`TASKS.md` 中 M6 保持 `[ ]`）**：
+  - `search-seo-geo`（#111，M6-01~03 / Q041–Q043）：`src/modules/{search,seo}/`、`src/cli/reindex.ts`、`src/app/api/{search,topics/[id]/md,og}/`、`src/app/{search,sitemap.xml,robots.txt,llms.txt,feed.xml}/`、`tests/{unit,integration}/m6-search-seo.test.ts`；作者自测 `eslint` 0 error/0 warning、`vitest` 21/21 passed、`pnpm reindex --dry-run` exit 0、PG 与 Meili 零残留。
+  - `privacy-outbound`（#113，M6-04~10 / Q044–Q046, Q065–Q067, Q077, X027–X036, R033–R035）：`src/modules/{outbound,privacy}/`、`src/cli/replay-deletions.ts`、`src/app/(exit)/`、`src/app/api/{legal,preferences,mail,account/{export,delete,cancel-delete,jobs},outbound,admin/{legal,privacy,links,outbound}}/`、`src/app/{legal,about,settings/privacy/confirm,admin/{legal,privacy,links}}/`、`src/ui/{legal,outbound,privacy}/`、`tests/{unit,integration}/m6-privacy-outbound.test.ts`；作者自测全仓 `pnpm typecheck` 0 error、`pnpm lint` 0 error（仅 `(exit)/layout.tsx` 裸 `<img>` 1 warning）、`vitest` 15/15 passed（含 `qa/outbound-cases.json` 16/16、X027–X036、R033–R035、`openforum_app` 追加 `erasure_receipts`）、`pnpm replay-deletions --dry-run` exit 0。
+- **恢复后主控归并待办**：
+  1. 补挂 `src/ui/admin/nav.ts` 的 `/admin/legal`、`/admin/privacy`、`/admin/links` 导航入口；
+  2. 核查 `/jump` 与 `/jump/[ref]` SSR 响应复用 `OUTBOUND_SECURITY_HEADERS`（`src/proxy.ts` / `next.config.ts`）及处理 `(exit)/layout.tsx` 1 条 lint warning 以保持 0 warning；
+  3. 确认 `verifier` 切回 `gemini-4-neon-xhigh`、`monitor` 切回 `gemini-helium-high`（绝不用 `claude-*`）；
+  4. 由 `verifier` 运行 Wave 6 全量门禁（`pnpm verify:contracts && pnpm typecheck && pnpm lint && pnpm test && pnpm test:integration && pnpm build && pnpm worker:build`、隐藏主题零泄漏、真实 200 `Vary: Accept`、`outbound-cases.json` 16/16、X027–X036、R033–R035、PG 零残留）；
+  5. 通过后 `kill` Wave 6 两名 worker，更新 `TASKS.md` / `qa/*.csv` / `STATUS.md` 并提交 Wave 6 commit，再推进 Wave 7（M7-01~05）→ Wave 8（M8-01~05）。
+- **未开始**：Wave 7（5 项）+ Wave 8（5 项）共 10 个工作包。
+
+
+## 2026-12-28 16:37 +08:00 · Wave 6 完成（M6-01~10 / Q041–Q046, Q065–Q067, Q077, X027–X036, R033–R035 PASS）
+- 累计完成并独立验收提交：**67 / 77 工作包（M0–M6 全量完成！）**。
+- 新红线落地：永久禁用 Claude 模型；周额度低于 `4%` 或 5 小时额度低于 `10%` 立即保存断点并规范暂停。
+- 额度：Gemini 周额度剩余 **`10%`**（重置时间 `2026-12-30T15:58:14Z`，高于 `4%` 周额度暂停红线，继续推进 Wave 7）。
+- 主控归并接线：`src/ui/admin/{nav.ts,AdminLayoutShell.tsx}` 补挂 `/admin/{links,legal,privacy}`、`src/app/(exit)/layout.tsx` 接入动态站标并清零 warning、`src/proxy.ts` 为 `/jump` 页面统一下发严格安全头 + `x-nonce`、`src/app/t/[id]/page.tsx` 接通 canonical/`only_op` noindex/1200×630 OG。
+- 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (19 files / 167 tests，含 `qa/outbound-cases.json` 16/16)、`test:integration` (15 files / 86 tests，含 X027–X036, R033–R035)、`build`、`worker:build`、隐藏主题全链路零泄漏、真实 200 `Vary: Accept`、PG 与 Meili 零残留且种子完整（已顺手清理 `outbox#3066`）。
+- 下一任务：Wave 7（M7-01 ~ M7-05 / Q047–Q050, Q068, X037），单 worker 精炼推进 `ops-backup-updater`。

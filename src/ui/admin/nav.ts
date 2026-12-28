@@ -25,7 +25,10 @@ export type AdminIconName =
   | "send"
   | "hard-drive"
   | "file-text"
-  | "cpu";
+  | "cpu"
+  | "external-link"
+  | "book-open"
+  | "user-check";
 
 export interface AdminNavEntry {
   id: string;
@@ -210,6 +213,22 @@ export const ADMIN_NAV_ITEMS: ReadonlyArray<AdminNavEntry> = [
     group: "site",
     minRole: "admin",
   },
+  {
+    id: "links",
+    label: "外链与域名",
+    href: "/admin/links",
+    icon: "external-link",
+    group: "site",
+    minRole: "admin",
+  },
+  {
+    id: "legal",
+    label: "法律文档",
+    href: "/admin/legal",
+    icon: "book-open",
+    group: "site",
+    minRole: "admin",
+  },
 
   // 系统与安全（审计管理员只读；认证/SMTP/存储/任务队列所有者）
   {
@@ -217,6 +236,14 @@ export const ADMIN_NAV_ITEMS: ReadonlyArray<AdminNavEntry> = [
     label: "审计日志",
     href: "/admin/audit",
     icon: "file-text",
+    group: "system",
+    minRole: "admin",
+  },
+  {
+    id: "privacy",
+    label: "隐私工单",
+    href: "/admin/privacy",
+    icon: "user-check",
     group: "system",
     minRole: "admin",
   },

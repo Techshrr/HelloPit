@@ -7,11 +7,22 @@ import {
 } from "@/lib/http/proxy-helpers";
 import { normalizeRequestId, REQUEST_ID_HEADER } from "@/lib/http/response";
 
+function createCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
 /**
  * Next.js 16 请求代理入口（替代旧版 middleware.ts）：
  * 1. 生成/透传 X-Request-Id；
  * 2. 维护模式返回 503 MAINTENANCE_MODE + Retry-After: 15（放行探针与升级入口）；
- * 3. 处理 /t/{id}.md 与首选 Accept: text/markdown 的内容协商并保留/追加 Vary: Accept。
+ * 3. 处理 /t/{id}.md 与首选 Accept: text/markdown 的内容协商并保留/追加 Vary: Accept；
+ * 4. 为 /jump 与 /jump/[ref] 独立外链页统一下发严格安全响应头与每请求 nonce。
  */
 export function proxy(request: NextRequest): NextResponse {
   const requestId = normalizeRequestId(request.headers.get(REQUEST_ID_HEADER));
@@ -49,6 +60,14 @@ export function proxy(request: NextRequest): NextResponse {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("X-Request-Id", requestId);
 
+  const isExitPage =
+    (pathname === "/jump" || pathname.startsWith("/jump/")) &&
+    !pathname.endsWith("/continue");
+  const exitNonce = isExitPage ? createCspNonce() : null;
+  if (exitNonce) {
+    requestHeaders.set("x-nonce", exitNonce);
+  }
+
   const negotiation = resolveTopicMarkdownNegotiation({
     method: request.method,
     pathname,
@@ -72,6 +91,16 @@ export function proxy(request: NextRequest): NextResponse {
   response.headers.set("X-Request-Id", requestId);
   if (negotiation.appendVaryAccept) {
     appendVaryHeader(response.headers, "Accept");
+  }
+  if (exitNonce) {
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    response.headers.set(
+      "Content-Security-Policy",
+      `default-src 'self'; script-src 'self' 'nonce-${exitNonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`,
+    );
   }
   return response;
 }

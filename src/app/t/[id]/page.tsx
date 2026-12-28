@@ -38,6 +38,11 @@ import { getMyGiveawayParticipation } from "@/modules/giveaways/participation";
 import { getTopicActions, listTopicUpdates } from "@/modules/topic-roles/service";
 import { GiveawayEntryCard, TopicAuthorToolbar } from "@/ui/giveaways";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
+import {
+  buildCanonicalUrl,
+  resolveSiteOrigin,
+  shouldNoIndexView,
+} from "@/modules/seo";
 import { ReplyComposerClient, ReplyFloorButton } from "./ReplyComposerClient";
 
 export const dynamic = "force-dynamic";
@@ -57,15 +62,36 @@ export async function generateMetadata({
   if (!pageParsed.ok) {
     return { title: "页码无效", robots: { index: false, follow: false } };
   }
+  const onlyOp = (Array.isArray(sp.only_op) ? sp.only_op[0] : sp.only_op) === "1";
   const result = await getTopicDetailView({
     topicId: id,
     page: pageParsed.page,
-    onlyOp: (Array.isArray(sp.only_op) ? sp.only_op[0] : sp.only_op) === "1",
+    onlyOp,
   });
   if (result.kind !== "ok") {
     return { title: "页面不存在", robots: { index: false, follow: false } };
   }
-  return { title: result.data.title };
+  return {
+    title: result.data.title,
+    alternates: {
+      canonical: buildCanonicalUrl(
+        resolveSiteOrigin(),
+        `/t/${encodeURIComponent(id)}`,
+        { page: pageParsed.page },
+      ),
+    },
+    robots: shouldNoIndexView({ onlyOp }) ? { index: false, follow: true } : undefined,
+    openGraph: {
+      title: result.data.title,
+      images: [
+        {
+          url: `/api/og/topic/${encodeURIComponent(id)}`,
+          width: 1200,
+          height: 630,
+        },
+      ],
+    },
+  };
 }
 
 export default async function TopicDetailPage({

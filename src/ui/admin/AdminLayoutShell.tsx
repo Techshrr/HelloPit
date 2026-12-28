@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Award,
+  BookOpen,
   Cpu,
+  ExternalLink,
   FileText,
   Flag,
   FolderTree,
@@ -25,6 +27,7 @@ import {
   Ticket,
   TrendingUp,
   Trophy,
+  UserCheck,
   UserCog,
   Users,
 } from "lucide-react";
@@ -90,6 +93,12 @@ function renderNavIcon(icon: AdminIconName): React.ReactNode {
       return <FileText {...props} />;
     case "cpu":
       return <Cpu {...props} />;
+    case "external-link":
+      return <ExternalLink {...props} />;
+    case "book-open":
+      return <BookOpen {...props} />;
+    case "user-check":
+      return <UserCheck {...props} />;
   }
 }
 
