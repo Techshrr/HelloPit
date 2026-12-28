@@ -2,7 +2,7 @@
 Google OAuth,授权取消及成功与绑定后再登,回调域和脱敏状态,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
 GitHub OAuth,隐藏邮箱及主邮箱验证,授权范围与无邮箱补验,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
 Google One Tap,真实浏览器首次注册与老用户登录及禁用提示,版本及界面记录,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
-SMTP,Gmail Outlook Apple Mail 实收,脱敏认证结果及回链,PENDING_REAL_CREDENTIALS（本地 Mailpit 实投/退避/偏好抑制已通过，待外部邮箱实收）
+SMTP,Gmail Outlook Apple Mail 实收,脱敏认证结果及回链,PENDING_REAL_CREDENTIALS（本地隔离 Mailpit 已实收 17–21 封业务邮件、退避/偏好抑制及显示名解析均已通过，待外部邮箱实收）
 Turnstile,成功与过期及服务异常,服务端核验结果,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
 S3或R2,私有桶写读撤下恢复,摘要及权限结果,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
 Meilisearch,真实索引重建与停服降级,命中和回退证据,PASS（本地 Meilisearch 容器原子重建与 250ms 超时降级 PG 已实测）

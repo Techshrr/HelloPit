@@ -1378,7 +1378,11 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await updateAdminSettingsSection(page, "brand", { accent: "emerald", logoId: state.logoAssetId }, "RC.2 修改主题色与 Logo");
 
       await page.goto("/", { waitUntil: "networkidle" });
-      await expect(page.locator("header")).toContainText(state.newSiteName);
+      await expect(page).toHaveTitle(new RegExp(state.newSiteName));
+      const brandLogo = page.locator(`header img[alt="${state.newSiteName}"]`).first();
+      await expect(brandLogo).toBeVisible();
+      const logoLoaded = await brandLogo.evaluate((el) => (el as HTMLImageElement).naturalWidth > 0);
+      expect(logoLoaded).toBe(true);
       await saveShot(page, "rc2-10-rebranded-home.png", true);
     } finally {
       await ctx.close();

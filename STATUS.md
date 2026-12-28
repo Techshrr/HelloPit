@@ -261,3 +261,47 @@
   - 真实浏览器截图：`artifacts/2026-12-28/*.png` 共 14 张全部经主控与 `verifier` 逐张 `read_file` 视觉复核通过
   - PG 86 表全查：全部业务表为 `0`（`outbox=0`, `idempotency=0`, `users=0`, `topics=0`, `comments=0`, `releases=0`, `giveaways=0`），`settings` 保持 `site.name=OpenForum`、`site.public=false`、`features.giveaways=false`（`revision=1`），4 隔离容器均健康运行于 `127.0.0.1`。
 - **模型合规**：全程恢复后仅使用 Gemini 模型，Claude 模型零启用。
+
+
+## 2026-12-29 00:20 +08:00 · 规范暂停断点（RC.2.1 · Gemini 5小时额度剩余 7%，触发 ≤ 10% 保护红线）
+- **暂停原因**：`swarm{action:"models"}` 实测 Gemini 系列全部模型当前 `quota_remaining` 已降至 **`7%`**（重置时间 `2026-12-28T19:03:29Z` / 北京时间 `2026-12-29 03:03:29`），已低于用户设定的 **5 小时额度 ≤ 10% 规范暂停红线**。严格执行：**Claude 模型全程零启用**，立即保存断点暂停，不启动新构建或重型测试。
+- **分支与保护状态**：
+  - `main` 基线：`d6b15746c0d38bec636dc7ee09631588b2e53417`（与 `origin/main` 一致，未修改、未强推、未合并）。
+  - 当前工作分支：`fix/rc1-integration`，HEAD：`8f69823359a45b6b73c84b2845a2c12aad9ebf21`（已提交 RC.1 全部 26 条缺陷整改、`docs/RC1-*.md`、Worker/Updater 纯 ESM 构建、Dockerfile/Compose/CI 整改，提交前全量验证均 exit 0：contracts 180 paths/210 ops、typecheck/lint 0/0、worker/updater/web build PASS、22 单元 / 184 tests PASS、18 集成 / 100 tests PASS）。
+  - 原开发 Docker 容器健康运行（`openforum-postgres` 5434、`openforum-redis` 6381、`openforum-meilisearch` 7702、`openforum-mailpit` 1027/8027）；RC.2 临时隔离环境 `openforum_rc2_clean` 与 `_rc2_clean_verify` 已清理完毕，零残留影响原环境。
+- **已完成但尚未提交的工作树变更（RC.2 验收产物 + RC.2.1 待验证修复）**：
+  - **已修改（7 个文件，RC.2.1 修复尚未执行回归测试）**：
+    - `src/app/api/auth/context/route.ts`（`RC2-F005`：已有合法 CSRF Cookie 时复用，避免并发覆写导致 403 `CSRF_INVALID`）
+    - `src/modules/identity/registration.ts`（`RC2-F004`：必选条款查询兼容 `mandatory = true OR slug IN ('terms', 'privacy', 'guidelines')`）
+    - `src/modules/moderation/cases.ts`（`RC2-F001` 主题/评论 `approve` 回填 `outbound_links` 与 `/jump/{ref}`；`RC2-F008` 主题 `approve` 补发标签计数/`topic.published`/`content.matured`/`first_topic` 任务事件，评论 `approve` 补发 `comment.published`）
+    - `src/modules/site/repository.ts`（`RC2-F003`：`isProduction` 改为 `APP_ENV === "production"`）
+    - `src/ui/forum/TopicDetailClient.tsx`（`RC2-F007`：点赞/反对按钮补齐动态 `aria-label`）
+    - `src/ui/privacy/CookieConsentBanner.tsx`（`RC2-F005` 改用 `getCsrfToken()` 单例；`RC2-F006` 底部贴边 `fixed inset-x-0 bottom-0 z-40`）
+    - `tests/e2e/rc2-user-journeys.spec.ts`（RC.2 真用户 E2E 用例调整）
+  - **未跟踪（RC.2 验收报告与 11 张真实浏览器截图）**：
+    - `docs/RC2-DOCKER-ACCEPTANCE.md`
+    - `docs/RC2-E2E-REPORT.md`
+    - `docs/RC2-RELEASE-READINESS.md`
+    - `artifacts/rc2/`（`rc2-01`..`rc2-06`, `rc2-08`, `rc2-11`..`rc2-14` 共 11 张 `.png`）
+- **无损恢复第一步（额度重置后执行）**：
+  1. 先查 `swarm{action:"models"}` 确认 Gemini 额度恢复。
+  2. 执行全量回归验证上述 7 个已修改文件（注意排查 `cases.ts` 与测试夹具一致性）：
+     `pnpm verify:contracts && pnpm typecheck && pnpm lint && pnpm worker:build && pnpm updater:build && pnpm test && pnpm test:integration && pnpm build`
+  3. 视情况补跑针对 `RC2-F001/F005/F008` 的精准断言并核验 PG 业务表 / Mailpit / Meilisearch 零残留。
+  4. 在 `docs/RC2-E2E-REPORT.md` 与 `docs/RC2-RELEASE-READINESS.md` 末尾补记「RC.2.1 修复与复验状态」（诚实区分已本地回归 vs 待二次干净 Docker E2E / Staging 双管理员开奖闭环 vs `RC2-OPS-01..06` vs 外部真实凭据 `PENDING_REAL_CREDENTIALS`），同步更新 `TASKS.md` / `qa/provider-matrix.csv`。
+  5. 在 `fix/rc1-integration` 本地提交（**绝不合并 `main`、绝不 push**），发出不含 `@` 的 `[done]` 收官通知后输出最终全量汇报等待用户确认。
+
+
+## 2026-12-29 03:25 +08:00 · RC.2.1 全量复测收官完成（GO FOR STAGING）
+- **最终结论**：**具备进入 Staging 条件（GO FOR STAGING）**。RC.1 全部 **26 条缺陷**（commit `8f69823`）、RC.2/RC.2.1 全部 **9 项业务缺陷**（`RC2-F001..F009`，commits `0ee267c` / `b761153`）与 **6 项运维优化**（`RC2-OPS-01..06`）已全部闭环并通过干净隔离 Linux Docker 全栈复测。
+- **关键实测结果（全部 exit 0）**：
+  - 静态与构建：`verify:contracts`（180 paths/210 ops）、`typecheck`、`lint`、`worker:build`（197 文件）、`updater:build`（13 文件）、`next build`、`compose config --quiet`
+  - 单元与集成：23 单元 / **187 passed** + 19 集成 / **102 passed**（含新增 `tests/unit/rc2-fixes.test.ts` 与 `tests/integration/rc2-fixes.test.ts`，覆盖 `RC2-F001`/`F004`/`F005`/`F008`/`F009`/`OPS-01`/`OPS-02`）
+  - 全新隔离 Linux Docker（`openforum_rc2_1`）：`web: 466MB`、`worker: 1.17GB`（-300MB）、`updater: 1.17GB`（-300MB）；**7/7 容器全部 `Up (healthy)`**（含 `worker` 新增心跳探针）；宿主机带 RFC5322 显示名与 `MAILPIT_SMTP_PORT=11028` 执行 `pnpm site:claim` 直投 Mailpit；`worker` 容器内直接执行 `node dist/worker/src/cli/reconcile.js --no-freeze` 空库与业务态双次 `ok: true`；`web` 日志 **`0`** 条 `pg` 弃用告警。
+  - 灾备恢复（RC.2）：AES-256-GCM 加密备份与隔离 `rc2_restored` 恢复 **86/86 表一致 + 5/5 附件 SHA-256 一致**（RPO `36s` / RTO `1.941s`），防覆盖主库护栏与发奖前快照自动冻结保护生效。
+  - 真用户 20 项 Playwright E2E（零 Cookie 注入、零直改 DB 造终态）：**Chromium 16/16 块（全部 20 项）一次串联全绿（10.0m）** + **Firefox / WebKit 移动端 390px/320px 2/2 全绿（20.1s）**；Mailpit 实收 **17 封**真实业务邮件；14 张真实截图存证于 `artifacts/rc2/` 并全部经 `read_file` 复核。
+- **诚实分列**：
+  - 外部真实凭据（Google/GitHub OAuth、Google One Tap、Turnstile、正式 SMTP、S3/R2、授权镜像仓库、运营主体签署）继续保留 `PENDING_REAL_CREDENTIALS` / `PENDING_OPERATOR_SIGN_OFF`（见 `qa/provider-matrix.csv`），`TASKS.md` 中 `M8-03` 保持 `[ ]`。
+  - 真实到期自动开奖/递补由 `tests/integration/rc1-worker-e2e.test.ts` 独立真实 Worker 进程实测；CI 远端实跑待合并/推送授权后确认。
+  - 视觉复核记录 1 项非阻断观察：`rc2-11`/`rc2-13` 中自定义 16×16 测试 Logo 偶现回退 `alt`/占位图标，待 Staging 排查匿名态/窄屏静态缓存与 `uploads/[id]` 策略。
+- **保护与清理**：`main` 仍为 `d6b15746c0d38bec636dc7ee09631588b2e53417` 未动、未合并、未推送远端；`openforum_rc2_1` 及 `_rc2_1_clean_verify` 已彻底清理并移入回收站；原 `openforum-*` 4 容器与 3 命名卷完好健康运行。Gemini 额度剩余 **`80%`**，Claude 全程零启用。
