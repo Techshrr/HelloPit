@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check, Copy, Gift, Ticket } from "lucide-react";
 import type { GiveawayDto } from "@/contracts/giveaways";
 import type { ParticipationDto } from "@/contracts/roles";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
 import { Badge, Button, Textarea } from "@/ui/primitives";
+import { getEntryModeLabel } from "./labels";
 
 export interface GiveawayEntryCardProps {
   giveaway: GiveawayDto;
@@ -15,13 +17,6 @@ export interface GiveawayEntryCardProps {
   isAuthenticated: boolean;
   timezone?: string;
 }
-
-const MODE_LABELS: Record<string, string> = {
-  button: "免费点击报名",
-  comment: "任意有效评论",
-  phrase: "回复指定口令",
-  keyword: "回复包含关键词",
-};
 
 /**
  * 可复用活动卡片与评论同步报名表单（对应 design/preview.html #23 评论报名，docs/22）。
@@ -36,9 +31,11 @@ export function GiveawayEntryCard({
   isAuthenticated,
   timezone = "Asia/Shanghai",
 }: GiveawayEntryCardProps) {
+  const router = useRouter();
   const policy = giveaway.entryPolicy;
   const mode = policy?.mode ?? "button";
   const isOpen = giveaway.state === "open";
+  const [entryCount, setEntryCount] = React.useState<number>(giveaway.entryCount ?? 0);
   const [participation, setParticipation] = React.useState<ParticipationDto | null>(
     initialParticipation,
   );
@@ -83,6 +80,14 @@ export function GiveawayEntryCard({
     setReplyBody(policy.phrase);
   };
 
+  const syncEntryCount = React.useCallback(async () => {
+    const res = await apiRequest<GiveawayDto>(`/api/giveaways/${giveaway.id}`, { method: "GET" });
+    if (res.ok && typeof res.data.entryCount === "number") {
+      setEntryCount(res.data.entryCount);
+    }
+    router.refresh();
+  }, [giveaway.id, router]);
+
   const handleButtonEnter = async () => {
     setStatusMsg(null);
     if (!accepted) {
@@ -112,7 +117,8 @@ export function GiveawayEntryCard({
         ticket: res.data.ticket,
         canReenter: false,
       });
-      setStatusMsg({ tone: "ok", text: `报名成功！您的私有票号：${res.data.ticket}` });
+      await syncEntryCount();
+      setStatusMsg({ tone: "ok", text: "报名成功，已计入本次活动抽奖池。" });
     } finally {
       setBusy(false);
     }
@@ -173,6 +179,7 @@ export function GiveawayEntryCard({
       }
       if (res.data.participation) {
         setParticipation(res.data.participation);
+        await syncEntryCount();
         if (res.data.participation.state === "pending") {
           setStatusMsg({
             tone: "ok",
@@ -182,8 +189,8 @@ export function GiveawayEntryCard({
           setStatusMsg({
             tone: "ok",
             text: res.data.participation.sourceFloor
-              ? `已参与 · 第 ${res.data.participation.sourceFloor} 楼（私有票号：${res.data.participation.ticket ?? "已记录"}）`
-              : "已参与活动！",
+              ? `已发表第 ${res.data.participation.sourceFloor} 楼回复并成功报名。`
+              : "回复成功，已计入本次活动抽奖池。",
           });
         }
       }
@@ -204,6 +211,8 @@ export function GiveawayEntryCard({
         return;
       }
       setParticipation({ state: "withdrawn", canReenter: isOpen });
+      setAccepted(false);
+      await syncEntryCount();
       setStatusMsg({
         tone: "ok",
         text: "已退出报名并取消全部待审意图，您的已发布评论不会被删除。",
@@ -229,13 +238,16 @@ export function GiveawayEntryCard({
               {giveaway.official ? "官方活动" : "会员活动"}
             </Badge>
             <Badge tone={isOpen ? "good" : "neutral"}>
-              {MODE_LABELS[mode] ?? mode}
+              {getEntryModeLabel(mode)}
             </Badge>
           </div>
           <p className="mt-1 mb-0 text-[13px] text-[var(--muted)]">
             {(giveaway.prizes ?? []).map((p) => `${p.label} × ${p.quantity}`).join("、") || "奖品见详情"}
             {formattedClose ? ` · 截止 ${formattedClose}（${timezone}）` : ""}
-            {` · 已参与 ${giveaway.entryCount ?? 0} / ${giveaway.limit ?? 0}`}
+            {` · `}
+            <span className="of-num" data-testid="giveaway-card-entry-count">
+              已参与 {entryCount} / {giveaway.limit ?? 0}
+            </span>
           </p>
         </div>
         <Link

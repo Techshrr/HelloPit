@@ -22,6 +22,7 @@ import {
 } from "@/ui/primitives";
 import { AdminPageHeader } from "../AdminPageHeader";
 import { ReasonConfirmDialog } from "../ReasonConfirmDialog";
+import { getEntryModeLabel } from "@/ui/giveaways/labels";
 import {
   GIVEAWAY_STATE_LABELS,
   GIVEAWAY_STATE_TONES,
@@ -297,7 +298,7 @@ export function GiveawayDetailView({
               {detail.official ? <Badge tone="link">官方活动</Badge> : null}
               <Badge tone="neutral">规则 r{detail.rulesRevision}</Badge>
               <Badge tone="neutral">版本 v{detail.version}</Badge>
-              <Badge tone="neutral">模式 {detail.entryMode}</Badge>
+              <Badge tone="neutral">参与方式：{getEntryModeLabel(detail.entryMode)}</Badge>
             </div>
             <dl className="grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
               <div>
@@ -382,7 +383,11 @@ export function GiveawayDetailView({
                   {detail.snapshots.map((s) => (
                     <TableRow key={s.id}>
                       <TableCell numeric>r{s.revision}</TableCell>
-                      <TableCell><Badge tone={s.status === "active" ? "good" : "neutral"}>{s.status}</Badge></TableCell>
+                      <TableCell>
+                        <Badge tone={s.status === "active" ? "good" : "neutral"}>
+                          {s.status === "active" ? "当前生效" : s.status === "superseded" ? "已替代" : s.status === "invalidated" ? "已作废" : s.status}
+                        </Badge>
+                      </TableCell>
                       <TableCell numeric>{s.candidateCount}</TableCell>
                       <TableCell className="text-[12px] text-[var(--muted)]">{formatShortDate(s.cutoffAt)}</TableCell>
                       <TableCell className="text-[13px]">{s.reason ?? "—"}</TableCell>

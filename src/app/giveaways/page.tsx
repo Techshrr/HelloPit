@@ -5,6 +5,11 @@ import type { GiveawayState } from "@/contracts/giveaways";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { listPublicGiveaways } from "@/modules/giveaways";
 import { AppFrame } from "@/ui/layout/AppFrame";
+import {
+  getEntryModeLabel,
+  getGiveawayStateLabel,
+  getGiveawayStateTone,
+} from "@/ui/giveaways/labels";
 import { Badge, buttonClasses, EmptyState } from "@/ui/primitives";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 
@@ -14,26 +19,9 @@ export const metadata: Metadata = {
   title: "抽奖活动",
 };
 
-const STATE_LABELS: Record<string, { label: string; tone: "good" | "link" | "warn" | "neutral" }> = {
-  scheduled: { label: "即将开始", tone: "link" },
-  open: { label: "进行中", tone: "good" },
-  paused: { label: "已暂停", tone: "warn" },
-  frozen: { label: "待开奖", tone: "warn" },
-  drawn: { label: "已开奖", tone: "neutral" },
-  fulfilling: { label: "领奖中", tone: "link" },
-  closed: { label: "已结束", tone: "neutral" },
-};
-
-const MODE_LABELS: Record<string, string> = {
-  button: "点击报名",
-  comment: "有效评论",
-  phrase: "指定口令",
-  keyword: "关键词评论",
-};
-
 const FILTERS: ReadonlyArray<{ label: string; state?: GiveawayState }> = [
   { label: "全部" },
-  { label: "进行中", state: "open" },
+  { label: "报名中", state: "open" },
   { label: "即将开始", state: "scheduled" },
   { label: "待开奖", state: "frozen" },
   { label: "已结束", state: "closed" },
@@ -112,16 +100,12 @@ export default async function GiveawaysListPage({
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {list.items.map((item) => {
-              const badgeMeta = STATE_LABELS[item.state] ?? {
-                label: item.state,
-                tone: "neutral" as const,
-              };
-              const modeLabel = item.entryPolicy ? MODE_LABELS[item.entryPolicy.mode] : "点击报名";
+              const modeLabel = item.entryPolicy ? getEntryModeLabel(item.entryPolicy.mode) : "点击报名";
               return (
                 <article key={item.id} className="of-panel flex flex-col justify-between p-4">
                   <div>
                     <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                      <Badge tone={badgeMeta.tone}>{badgeMeta.label}</Badge>
+                      <Badge tone={getGiveawayStateTone(item.state)}>{getGiveawayStateLabel(item.state)}</Badge>
                       <Badge tone={item.official ? "accent" : "neutral"}>
                         {item.official ? "官方" : "会员"}
                       </Badge>

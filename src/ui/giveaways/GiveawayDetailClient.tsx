@@ -2,10 +2,18 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { GiveawayState } from "@/contracts/giveaways";
 import type { PublicGiveawayDetail } from "@/modules/giveaways/service";
 import type { ParticipationDto } from "@/contracts/roles";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
 import { Badge, Button, Dialog, Field, Input, Textarea } from "@/ui/primitives";
+import {
+  getAwardStatusLabel,
+  getEntryModeLabel,
+  getGiveawayStateLabel,
+  getGiveawayStateTone,
+} from "./labels";
 
 export interface GiveawayDetailClientProps {
   detail: PublicGiveawayDetail;
@@ -24,7 +32,9 @@ export interface GiveawayDetailClientProps {
 }
 
 /**
- * 活动详情客户端交互区（报名、退出、草稿提审、楼主授权回应）。
+ * 活动详情受控头部 + 客户端交互区（报名、退出、草稿提审、楼主授权回应）。
+ * - 顶部状态与参与计数均使用服务端权威数据，报名/退出后即时同步并刷新 RSC 缓存
+ * - 私有票号仅在本人参与状态卡片区展示一次，操作反馈不再重复拼接票号
  */
 export function GiveawayDetailClient({
   detail,
@@ -32,8 +42,10 @@ export function GiveawayDetailClient({
   currentUserId,
   results,
 }: GiveawayDetailClientProps) {
+  const router = useRouter();
   const [participation, setParticipation] = React.useState(initialParticipation);
-  const [state, setState] = React.useState(detail.state);
+  const [state, setState] = React.useState<GiveawayState>(detail.state);
+  const [entryCount, setEntryCount] = React.useState<number>(detail.entryCount ?? 0);
   const [version, setVersion] = React.useState(detail.version ?? 0);
   const [permDecision, setPermDecision] = React.useState(detail.topicPermission.decision);
   const [accepted, setAccepted] = React.useState(false);
@@ -49,12 +61,57 @@ export function GiveawayDetailClient({
   const [rulesRevision, setRulesRevision] = React.useState(detail.rulesRevision ?? 1);
 
   const hasCodePrize = (detail.prizes ?? []).some((p) => p.kind === "code");
-
   const isOwner = Boolean(currentUserId && currentUserId === detail.organizer.id);
   const isTopicAuthor = Boolean(
     currentUserId && detail.topic && currentUserId === detail.topic.authorId,
   );
   const mode = detail.entryPolicy?.mode ?? "button";
+
+  const formatTime = React.useCallback(
+    (iso?: string) => {
+      if (!iso) return "—";
+      try {
+        return new Intl.DateTimeFormat("zh-CN", {
+          timeZone: detail.timezone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(new Date(iso));
+      } catch {
+        return iso;
+      }
+    },
+    [detail.timezone],
+  );
+
+  const syncAuthoritativeState = React.useCallback(async () => {
+    const [detailRes, partRes] = await Promise.all([
+      apiRequest<PublicGiveawayDetail>(`/api/giveaways/${detail.id}`, {
+        method: "GET",
+      }),
+      currentUserId
+        ? apiRequest<ParticipationDto>(`/api/giveaways/${detail.id}/participation`, {
+            method: "GET",
+          })
+        : Promise.resolve(null),
+    ]);
+
+    if (detailRes.ok) {
+      setState(detailRes.data.state);
+      setEntryCount(detailRes.data.entryCount ?? 0);
+      if (typeof detailRes.data.version === "number") setVersion(detailRes.data.version);
+      if (typeof detailRes.data.rulesRevision === "number") {
+        setRulesRevision(detailRes.data.rulesRevision);
+      }
+    }
+    if (partRes && partRes.ok) {
+      setParticipation(partRes.data);
+    }
+    router.refresh();
+  }, [currentUserId, detail.id, router]);
 
   const handleEnterButton = async () => {
     setMsg(null);
@@ -69,7 +126,7 @@ export function GiveawayDetailClient({
         {
           method: "POST",
           body: {
-            rulesRevision: detail.rulesRevision ?? 1,
+            rulesRevision,
             accept: true,
             eligible: true,
           },
@@ -80,7 +137,8 @@ export function GiveawayDetailClient({
         return;
       }
       setParticipation({ state: "entered", ticket: res.data.ticket, canReenter: false });
-      setMsg({ tone: "ok", text: `报名成功！您的私有票号：${res.data.ticket}` });
+      await syncAuthoritativeState();
+      setMsg({ tone: "ok", text: "报名成功，已计入本次活动抽奖池。" });
     } finally {
       setBusy(false);
     }
@@ -98,6 +156,8 @@ export function GiveawayDetailClient({
         return;
       }
       setParticipation({ state: "withdrawn", canReenter: state === "open" });
+      setAccepted(false);
+      await syncAuthoritativeState();
       setMsg({ tone: "ok", text: "已退出报名并取消全部待审意图，不会删除已发布评论。" });
     } finally {
       setBusy(false);
@@ -143,6 +203,7 @@ export function GiveawayDetailClient({
         tone: "ok",
         text: `草稿已保存（新规则版本 v${res.data.rulesRevision}）。如关联他人主题，请等待楼主重新授权。`,
       });
+      router.refresh();
     } finally {
       setBusy(false);
     }
@@ -195,6 +256,7 @@ export function GiveawayDetailClient({
       setState("submitted");
       setVersion(res.data.version);
       setMsg({ tone: "ok", text: "已提交审核，等待无冲突管理员复核。" });
+      router.refresh();
     } finally {
       setBusy(false);
     }
@@ -209,7 +271,7 @@ export function GiveawayDetailClient({
         {
           method: "POST",
           body: {
-            rulesRevision: detail.rulesRevision ?? 1,
+            rulesRevision,
             accept,
           },
         },
@@ -230,13 +292,60 @@ export function GiveawayDetailClient({
 
   return (
     <div className="space-y-5">
+      {/* 顶部受控活动概览（报名/退出后同步权威人数与状态） */}
+      <header className="of-panel p-5">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <Badge tone={detail.official ? "accent" : "neutral"}>
+            {detail.official ? "官方活动" : "会员活动"}
+          </Badge>
+          <Badge tone={getGiveawayStateTone(state)}>
+            {getGiveawayStateLabel(state)}
+          </Badge>
+          <Badge tone="link">{getEntryModeLabel(mode)}</Badge>
+        </div>
+        <h1 className="m-0 text-[24px] font-bold text-[var(--text)] [overflow-wrap:anywhere]">
+          {titleText}
+        </h1>
+        <p className="mt-2 mb-0 text-[14px] text-[var(--muted)]">
+          发起人：{detail.organizer.displayName} ·{" "}
+          <span className="of-num" data-testid="giveaway-entry-count">
+            已参与 {entryCount} / {detail.limit ?? 0}
+          </span>
+          {detail.topic ? (
+            <>
+              {" · 关联主题："}
+              <Link
+                href={`/t/${encodeURIComponent(detail.topic.id)}`}
+                className="text-[var(--link)] hover:underline"
+              >
+                {detail.topic.title}
+              </Link>
+            </>
+          ) : null}
+        </p>
+        <dl className="mt-4 mb-0 grid gap-3 border-t border-[var(--border)] pt-3 text-[13px] sm:grid-cols-3">
+          <div>
+            <dt className="text-[var(--muted)]">开始时间</dt>
+            <dd className="m-0 of-num font-medium">{formatTime(detail.startsAt)}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--muted)]">截止时间（{detail.timezone}）</dt>
+            <dd className="m-0 of-num font-medium">{formatTime(detail.closesAt)}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--muted)]">预计开奖</dt>
+            <dd className="m-0 of-num font-medium">{formatTime(detail.drawAt)}</dd>
+          </div>
+        </dl>
+      </header>
+
       {/* 官方活动关联他人主题授权面板 */}
       {detail.topicPermission.required && isTopicAuthor ? (
         <section className="of-panel border-[var(--warn-border)] bg-[var(--warn-bg)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="m-0 text-[15px] font-semibold text-[var(--warn-text)]">
-                楼主关联授权请求（规则版本 v{detail.rulesRevision}）
+                楼主关联授权请求（规则版本 v{rulesRevision}）
               </h2>
               <p className="mt-1 mb-0 text-[13px] text-[var(--warn-text)]">
                 官方活动申请关联您的主题《{detail.topic?.title}》，当前授权状态：
@@ -268,7 +377,7 @@ export function GiveawayDetailClient({
           <div className="text-[14px]">
             <Badge tone="neutral">发起人操作</Badge>
             <span className="ml-2">
-              当前状态：{state === "draft" ? "草稿" : "已退回"}（规则版本 v{rulesRevision}）
+              当前状态：{getGiveawayStateLabel(state)}（规则版本 v{rulesRevision}）
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -354,23 +463,25 @@ export function GiveawayDetailClient({
         {participation && (participation.state === "entered" || participation.state === "pending") ? (
           <div className="mb-3 rounded-[6px] border border-[var(--mod-border)] bg-[var(--mod-bg)] p-3 text-[14px] text-[var(--mod-text)]">
             {participation.state === "pending" ? (
-              <p className="m-0">评论待审，暂未报名（不承诺留位）。</p>
+              <p className="m-0">评论待审，暂未入池（不承诺留位）。审核通过且在有效期内将自动计入。</p>
             ) : (
-              <p className="m-0">
-                您已成功参与 · 私有票号：<strong>{participation.ticket}</strong>
-                {participation.sourceFloor ? ` · 第 ${participation.sourceFloor} 楼` : ""}
+              <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>您已成功参与本次活动</span>
+                {participation.ticket ? (
+                  <span data-testid="my-private-ticket">
+                    · 私有票号（仅本人可见）：<strong className="of-num font-mono">{participation.ticket}</strong>
+                  </span>
+                ) : null}
+                {participation.sourceFloor ? <span>· 第 {participation.sourceFloor} 楼</span> : null}
                 {participation.sourceUrl ? (
-                  <>
-                    {" "}
-                    <Link href={participation.sourceUrl} className="underline">
-                      查看原回复
-                    </Link>
-                  </>
+                  <Link href={participation.sourceUrl} className="underline">
+                    查看原回复
+                  </Link>
                 ) : null}
               </p>
             )}
             {state === "open" ? (
-              <div className="mt-2">
+              <div className="mt-2.5">
                 <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void handleWithdraw()}>
                   退出报名
                 </Button>
@@ -381,14 +492,14 @@ export function GiveawayDetailClient({
           mode === "button" ? (
             currentUserId ? (
               <div className="space-y-3">
-                <label className="flex items-center gap-2 text-[14px]">
+                <label className="flex min-h-[36px] cursor-pointer items-center gap-2 text-[14px]">
                   <input
                     type="checkbox"
                     checked={accepted}
                     onChange={(e) => setAccepted(e.target.checked)}
                     className="h-4 w-4"
                   />
-                  <span>我已阅读本次活动规则（v{detail.rulesRevision}）并确认符合参与资格</span>
+                  <span>我已阅读本次活动规则（v{rulesRevision}）并确认符合参与资格</span>
                 </label>
                 <Button type="button" variant="primary" disabled={busy} onClick={() => void handleEnterButton()}>
                   {busy ? "报名中..." : "免费报名"}
@@ -402,7 +513,7 @@ export function GiveawayDetailClient({
           ) : (
             <div className="space-y-2 text-[14px]">
               <p className="m-0">
-                本活动采用<strong>评论同步报名</strong>，请在关联主题下发表合规回复并勾选参加抽奖。
+                本活动采用<strong>{getEntryModeLabel(mode)}</strong>，请在关联主题下发表合规回复并勾选参加抽奖。
               </p>
               {detail.topic ? (
                 <Link
@@ -416,7 +527,7 @@ export function GiveawayDetailClient({
           )
         ) : (
           <p className="m-0 text-[14px] text-[var(--muted)]">
-            当前活动状态为「{state}」，暂未开放报名。
+            当前活动状态为「{getGiveawayStateLabel(state)}」，暂未开放报名。
           </p>
         )}
 
@@ -453,7 +564,7 @@ export function GiveawayDetailClient({
                     原回复 #{r.floor}
                   </Link>
                 ) : (
-                  <Badge tone="neutral">{r.status}</Badge>
+                  <Badge tone="neutral">{getAwardStatusLabel(r.status)}</Badge>
                 )}
               </li>
             ))}

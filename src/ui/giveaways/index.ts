@@ -14,3 +14,4 @@ export {
   GiveawayDetailClient,
   type GiveawayDetailClientProps,
 } from "./GiveawayDetailClient";
+export * from "./labels";

@@ -69,23 +69,6 @@ export default async function GiveawayDetailPage({
       : Promise.resolve([]),
   ]);
 
-  const formatTime = (iso?: string) => {
-    if (!iso) return "—";
-    try {
-      return new Intl.DateTimeFormat("zh-CN", {
-        timeZone: detail.timezone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      }).format(new Date(iso));
-    } catch {
-      return iso;
-    }
-  };
-
   return (
     <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/giveaways">
       <main id="main-content" className="mx-auto max-w-[880px] px-4 py-6 space-y-5">
@@ -95,47 +78,6 @@ export default async function GiveawayDetailPage({
           </Link>
           <span className="text-[var(--muted)]">规则版本 v{detail.rulesRevision}</span>
         </div>
-
-        <header className="of-panel p-5">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <Badge tone={detail.official ? "accent" : "neutral"}>
-              {detail.official ? "官方活动" : "会员活动"}
-            </Badge>
-            <Badge tone={detail.state === "open" ? "good" : "neutral"}>
-              {detail.state}
-            </Badge>
-            <Badge tone="link">{detail.entryPolicy?.mode ?? "button"}</Badge>
-          </div>
-          <h1 className="m-0 text-[24px] font-bold text-[var(--text)]">{detail.title}</h1>
-          <p className="mt-2 mb-0 text-[14px] text-[var(--muted)]">
-            发起人：{detail.organizer.displayName} · 已参与 {detail.entryCount ?? 0} / {detail.limit ?? 0}
-            {detail.topic ? (
-              <>
-                {" · 关联主题："}
-                <Link
-                  href={`/t/${encodeURIComponent(detail.topic.id)}`}
-                  className="text-[var(--link)] hover:underline"
-                >
-                  {detail.topic.title}
-                </Link>
-              </>
-            ) : null}
-          </p>
-          <dl className="mt-4 mb-0 grid gap-3 border-t border-[var(--border)] pt-3 text-[13px] sm:grid-cols-3">
-            <div>
-              <dt className="text-[var(--muted)]">开始时间</dt>
-              <dd className="m-0 font-medium">{formatTime(detail.startsAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-[var(--muted)]">截止时间（{detail.timezone}）</dt>
-              <dd className="m-0 font-medium">{formatTime(detail.closesAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-[var(--muted)]">预计开奖</dt>
-              <dd className="m-0 font-medium">{formatTime(detail.drawAt)}</dd>
-            </div>
-          </dl>
-        </header>
 
         <GiveawayDetailClient
           detail={detail}

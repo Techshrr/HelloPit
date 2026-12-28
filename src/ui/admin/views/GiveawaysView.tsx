@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@/ui/primitives";
 import { AdminPageHeader } from "../AdminPageHeader";
+import { getEntryModeLabel } from "@/ui/giveaways/labels";
 import {
   ADMIN_PAGE_SIZE,
   GIVEAWAY_STATE_LABELS,
@@ -182,7 +183,7 @@ export function GiveawaysView() {
                     </div>
                   </TableCell>
                   <TableCell>@{g.ownerUsername}</TableCell>
-                  <TableCell>{g.entryMode}</TableCell>
+                  <TableCell>{getEntryModeLabel(g.entryMode)}</TableCell>
                   <TableCell>
                     <Badge tone={GIVEAWAY_STATE_TONES[g.state] ?? "neutral"}>
                       {GIVEAWAY_STATE_LABELS[g.state] ?? g.state}
