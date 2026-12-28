@@ -433,12 +433,12 @@ export function SiteHeader({
           </div>
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-            {/* 移动端搜索入口（极窄屏 <360px 优先保品牌与登录/注册，搜索位于页面/抽屉） */}
+            {/* 移动端搜索入口（<480px 优先保完整品牌名与登录/注册，搜索在抽屉顶部直达） */}
             <Link
               href="/search"
               aria-label="搜索"
               title="搜索"
-              className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface min-[360px]:inline-flex min-[850px]:hidden"
+              className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface min-[480px]:inline-flex min-[850px]:hidden"
             >
               <Search className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
             </Link>
@@ -470,13 +470,13 @@ export function SiteHeader({
               )}
             </button>
 
-            {/* 显示偏好设置 */}
+            {/* 显示偏好设置（<520px 收进移动抽屉，确保 320px/390px 站名完整显示） */}
             <button
               type="button"
               onClick={() => setModalOpen(true)}
               aria-label="打开显示偏好设置"
               title="显示偏好"
-              className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer min-[390px]:inline-flex"
+              className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer min-[520px]:inline-flex"
             >
               <SlidersHorizontal
                 className="h-[18px] w-[18px]"

@@ -350,7 +350,36 @@ jobs:
           sh ops/db/bootstrap-ci-db.sh --verify-post-migrate
           pnpm db:seed
 
-          HOSTNAME=127.0.0.1 PORT=3001 node .next/standalone/server.js > "$RUNNER_TEMP/web-journeys.log" 2>&1 &
+          # 仅向临时 standalone 运行副本写入明显标注为测试占位的 operator.json，绝不修改仓库模板
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(".next/standalone/legal/operator.json", JSON.stringify({
+              address: "CI Test Address (Not Real)",
+              ageRule: "18+",
+              contact: "ci-test@example.invalid",
+              copyrightContact: "ci-copyright@example.invalid",
+              copyrightProcess: "CI test notice workflow",
+              creditsUrl: "http://127.0.0.1:3001/credits",
+              description: "CI E2E isolated test instance",
+              disputes: "CI test venue",
+              effectiveDate: "2026-01-01",
+              operator: "CI Test Operator (Not Real)",
+              privacyContact: "ci-privacy@example.invalid",
+              processingBases: "CI consent and contract",
+              processors: "None in CI",
+              regions: "CI local only",
+              registrations: null,
+              retention: "Ephemeral CI run only",
+              rights: "Access, export, delete",
+              siteName: "OpenForum CI",
+              siteUrl: "http://127.0.0.1:3001",
+              storageList: "Ephemeral local storage",
+              transfers: "None",
+              version: "ci-1"
+            }, null, 2));
+          '
+
+          (cd .next/standalone && HOSTNAME=127.0.0.1 PORT=3001 node server.js) > "$RUNNER_TEMP/web-journeys.log" 2>&1 &
           WEB_PID=$!
           echo "JOURNEYS_WEB_PID=$WEB_PID" >> "$GITHUB_ENV"
 

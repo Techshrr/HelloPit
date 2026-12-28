@@ -244,12 +244,14 @@ export default async function TopicDetailPage({
           <dt>回复数</dt>
           <dd className="of-num m-0 font-medium text-[var(--text)]">{topic.replyCount}</dd>
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <dt>当前楼层区间</dt>
-          <dd className="of-num m-0 text-[var(--text)]">
-            #{topic.floorStart}–#{topic.floorEnd}
-          </dd>
-        </div>
+        {topic.floors.length > 0 ? (
+          <div className="flex items-center justify-between gap-2">
+            <dt>当前楼层区间</dt>
+            <dd className="of-num m-0 text-[var(--text)]">
+              #{topic.floorStart}–#{topic.floorEnd}
+            </dd>
+          </div>
+        ) : null}
       </dl>
 
       <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">

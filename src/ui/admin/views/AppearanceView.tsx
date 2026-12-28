@@ -253,6 +253,8 @@ export function AppearanceView() {
       setDialogError(res.message);
       return;
     }
+    setMode(null);
+    await load();
     toast.push({
       title:
         mode === "draft"
@@ -262,8 +264,6 @@ export function AppearanceView() {
             : `外观已回退至修订 r${revertRev}`,
       tone: "success",
     });
-    setMode(null);
-    await load();
   };
 
   const activePreviewLogo =
@@ -619,8 +619,15 @@ export function AppearanceView() {
                   <span>发布历史</span>
                 </h2>
                 <ul className="m-0 list-none divide-y divide-[var(--border)] p-0 text-[12px]">
-                  {history.slice(0, 6).map((item) => (
-                    <li key={item.revision} className="flex items-center justify-between gap-2 py-2">
+                  {history.slice(0, 6).map((item) => {
+                    const summaryParts: string[] = [];
+                    if (item.values.logoId) summaryParts.push(`Logo #${item.values.logoId}`);
+                    if (item.values.darkLogoId) summaryParts.push(`深色 #${item.values.darkLogoId}`);
+                    if (item.values.iconId) summaryParts.push(`图标 #${item.values.iconId}`);
+                    if (item.values.ogId) summaryParts.push(`OG #${item.values.ogId}`);
+                    const assetSummary = summaryParts.length > 0 ? summaryParts.join(" · ") : "默认文字标";
+                    return (
+                    <li key={item.revision} data-history-revision={item.revision} className="flex items-center justify-between gap-2 py-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="of-num font-semibold text-[var(--text)]">r{item.revision}</span>
@@ -628,6 +635,7 @@ export function AppearanceView() {
                             {STATE_LABELS[item.state] ?? item.state}
                           </Badge>
                         </div>
+                        <div className="truncate text-[var(--text)]/80">{assetSummary}</div>
                         <div className="truncate text-[var(--muted)]">
                           {formatAdminDateTime(item.updatedAt)}
                         </div>
@@ -648,7 +656,8 @@ export function AppearanceView() {
                         </Button>
                       ) : null}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </div>
             ) : null}

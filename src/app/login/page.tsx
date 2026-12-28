@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { sanitizeReturnTo } from "@/lib/http/security";
 import { readPublicRegistrationContext } from "@/modules/identity/registration";
+import { SiteBrand } from "@/ui/brand/SiteBrand";
+import { getPublicSiteBrand } from "@/ui/site-brand-data";
 import { LoginClient } from "./LoginClient";
 
 export const metadata: Metadata = {
@@ -22,9 +24,12 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ returnTo?: string; error?: string }>;
 }) {
-  const params = await searchParams;
+  const [params, brand, regCtx] = await Promise.all([
+    searchParams,
+    getPublicSiteBrand(),
+    readPublicRegistrationContext().catch(() => null),
+  ]);
   const returnTo = sanitizeReturnTo(params.returnTo, "/");
-  const regCtx = await readPublicRegistrationContext().catch(() => null);
   const oneTapEnabled = Boolean(
     regCtx?.features.google && regCtx?.features.oneTap && regCtx?.googleClientId,
   );
@@ -33,19 +38,31 @@ export default async function LoginPage({
     : null;
 
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh-64px)] w-full max-w-[440px] flex-col justify-center px-5 py-10">
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-sm">
-        <header className="mb-6 space-y-1">
-          <Link href="/" className="text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)]">
-            返回社区
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-text)]">登录</h1>
-          <p className="text-sm text-[var(--color-text-muted)]">使用邮箱或已绑定的第三方账号继续。</p>
+    <main className="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col justify-center px-5 py-10">
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <SiteBrand
+          name={brand.name}
+          shortName={brand.shortName}
+          logoUrl={brand.logoUrl}
+          darkLogoUrl={brand.darkLogoUrl}
+          iconUrl={brand.iconUrl}
+          brandVersion={brand.brandVersion}
+        />
+        <Link href="/" className="shrink-0 text-[13px] font-medium text-[var(--muted)] hover:text-[var(--text)] hover:underline">
+          返回社区
+        </Link>
+      </div>
+      <div className="of-panel p-6 shadow-xs">
+        <header className="mb-5 space-y-1">
+          <h1 className="m-0 text-[22px] font-semibold tracking-tight text-[var(--text)]">
+            登录 {brand.shortName || brand.name}
+          </h1>
+          <p className="m-0 text-[14px] text-[var(--muted)]">使用邮箱或已绑定的第三方账号继续。</p>
         </header>
         {errorMessage && (
           <div
             role="alert"
-            className="mb-4 rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+            className="mb-4 rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[14px] text-[var(--danger)]"
           >
             {errorMessage}
           </div>
