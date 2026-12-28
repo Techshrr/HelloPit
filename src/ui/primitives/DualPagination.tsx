@@ -66,6 +66,11 @@ export function DualPagination({
   const safePage = Math.min(safeTotal, Math.max(1, Math.trunc(page)));
   const jumpId = React.useId();
 
+  // 单页内容隐藏无效翻页控件与 1 / 1 占位
+  if (safeTotal <= 1) {
+    return null;
+  }
+
   if (variant === "top") {
     return (
       <nav

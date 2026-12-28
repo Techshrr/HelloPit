@@ -20,7 +20,10 @@ export function SiteFooter({
 }: SiteFooterProps) {
   const safeName = siteName.trim() || "OpenForum";
   return (
-    <footer className="mt-10 border-t border-[var(--border)] bg-[var(--surface)]/60">
+    <footer
+      className="mt-10 border-t border-[var(--border)] bg-[var(--surface)]/60"
+      style={{ paddingBottom: "var(--of-cookie-banner-offset, 0px)" }}
+    >
       <PluginSlot name="footer.before" registry={slotRegistry} />
       <div className="of-container flex flex-col items-center justify-between gap-3 py-6 text-[13px] text-[var(--muted)] sm:flex-row">
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 sm:justify-start">

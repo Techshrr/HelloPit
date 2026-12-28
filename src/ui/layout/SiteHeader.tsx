@@ -433,12 +433,12 @@ export function SiteHeader({
           </div>
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-            {/* 移动端搜索入口 */}
+            {/* 移动端搜索入口（极窄屏 <360px 优先保品牌与登录/注册，搜索位于页面/抽屉） */}
             <Link
               href="/search"
               aria-label="搜索"
               title="搜索"
-              className="of-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface min-[850px]:hidden"
+              className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface min-[360px]:inline-flex min-[850px]:hidden"
             >
               <Search className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
             </Link>
@@ -516,29 +516,28 @@ export function SiteHeader({
                 )}
               />
             ) : (
-              <>
+              <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
                 <Link
                   href="/login"
                   className={buttonClasses({
                     variant: "ghost",
                     size: "sm",
-                    className: "px-2.5 text-[var(--text)]",
+                    className: "px-2 sm:px-2.5 text-[var(--text)] whitespace-nowrap",
                   })}
                 >
                   登录
                 </Link>
-                <span className="hidden sm:inline-flex">
-                  <Link
-                    href="/register"
-                    className={buttonClasses({
-                      variant: "primary",
-                      size: "sm",
-                    })}
-                  >
-                    注册
-                  </Link>
-                </span>
-              </>
+                <Link
+                  href="/register"
+                  className={buttonClasses({
+                    variant: "primary",
+                    size: "sm",
+                    className: "px-2.5 sm:px-3 whitespace-nowrap",
+                  })}
+                >
+                  注册
+                </Link>
+              </div>
             )}
           </div>
         </div>

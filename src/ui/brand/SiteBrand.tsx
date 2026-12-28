@@ -44,26 +44,18 @@ export function SiteBrand({
   compact = false,
   className,
 }: SiteBrandProps) {
-  const [logoFailed, setLogoFailed] = React.useState(false);
-  const [darkLogoFailed, setDarkLogoFailed] = React.useState(false);
-  const [iconFailed, setIconFailed] = React.useState(false);
+  const [failedLogoUrl, setFailedLogoUrl] = React.useState<string | null>(null);
+  const [failedDarkLogoUrl, setFailedDarkLogoUrl] = React.useState<string | null>(null);
+  const [failedIconUrl, setFailedIconUrl] = React.useState<string | null>(null);
 
   const safeName = name.trim() || "OpenForum";
   const resolvedLogo = logoUrl ? appendVersion(logoUrl, brandVersion) : null;
   const resolvedDarkLogo = darkLogoUrl ? appendVersion(darkLogoUrl, brandVersion) : null;
   const resolvedIcon = iconUrl ? appendVersion(iconUrl, brandVersion) : null;
 
-  React.useEffect(() => {
-    setLogoFailed(false);
-  }, [resolvedLogo]);
-
-  React.useEffect(() => {
-    setDarkLogoFailed(false);
-  }, [resolvedDarkLogo]);
-
-  React.useEffect(() => {
-    setIconFailed(false);
-  }, [resolvedIcon]);
+  const logoFailed = Boolean(resolvedLogo && failedLogoUrl === resolvedLogo);
+  const darkLogoFailed = Boolean(resolvedDarkLogo && failedDarkLogoUrl === resolvedDarkLogo);
+  const iconFailed = Boolean(resolvedIcon && failedIconUrl === resolvedIcon);
 
   // 若显式指定深色且无专用深色标志，则仅渲染实时文字 + 默认几何标
   const hideLogoInDarkWithoutDedicated =
@@ -105,7 +97,7 @@ export function SiteBrand({
           alt=""
           width={32}
           height={32}
-          onError={() => setIconFailed(true)}
+          onError={() => setFailedIconUrl(resolvedIcon)}
           className={cn(
             "shrink-0 rounded-[7px] object-contain",
             compact ? "h-7 w-7" : "h-7 w-7 sm:h-8 sm:w-8",
@@ -138,7 +130,7 @@ export function SiteBrand({
         <img
           src={resolvedDarkLogo!}
           alt={safeName}
-          onError={() => setDarkLogoFailed(true)}
+          onError={() => setFailedDarkLogoUrl(resolvedDarkLogo)}
           className="h-7 max-h-[32px] max-w-[160px] object-contain sm:h-8"
         />
       ) : effectiveTheme === "light" && canShowLightLogo ? (
@@ -146,7 +138,7 @@ export function SiteBrand({
         <img
           src={resolvedLogo!}
           alt={safeName}
-          onError={() => setLogoFailed(true)}
+          onError={() => setFailedLogoUrl(resolvedLogo)}
           className="h-7 max-h-[32px] max-w-[160px] object-contain sm:h-8"
         />
       ) : (
@@ -156,7 +148,7 @@ export function SiteBrand({
             <img
               src={resolvedLogo!}
               alt={safeName}
-              onError={() => setLogoFailed(true)}
+              onError={() => setFailedLogoUrl(resolvedLogo)}
               className="h-7 max-h-[32px] max-w-[160px] object-contain sm:h-8 [html[data-theme=dark]_&]:hidden"
             />
           ) : null}
@@ -165,7 +157,7 @@ export function SiteBrand({
             <img
               src={resolvedDarkLogo!}
               alt={safeName}
-              onError={() => setDarkLogoFailed(true)}
+              onError={() => setFailedDarkLogoUrl(resolvedDarkLogo)}
               className="hidden h-7 max-h-[32px] max-w-[160px] object-contain sm:h-8 [html[data-theme=dark]_&]:block"
             />
           ) : (

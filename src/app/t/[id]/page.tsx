@@ -511,9 +511,11 @@ export default async function TopicDetailPage({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
             <h2 className="of-num m-0 text-[15px] font-semibold text-[var(--text)]">
               {onlyOp ? "只看楼主回复" : `全部回复（${topic.replyCount}）`}
-              <span className="ml-2 text-[12px] font-normal text-[var(--muted)]">
-                第 {topic.page} 页 · 楼层 #{topic.floorStart}–#{topic.floorEnd}
-              </span>
+              {topic.floors.length > 0 ? (
+                <span className="ml-2 text-[12px] font-normal text-[var(--muted)]">
+                  第 {topic.page} 页 · 楼层 #{topic.floorStart}–#{topic.floorEnd}
+                </span>
+              ) : null}
             </h2>
             <DualPagination
               page={topic.page}

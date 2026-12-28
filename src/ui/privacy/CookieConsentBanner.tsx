@@ -64,6 +64,29 @@ export function CookieConsentBanner({
     };
   }, [visible]);
 
+  const bannerRef = React.useRef<HTMLElement | null>(null);
+
+  React.useEffect(() => {
+    const root = document.documentElement;
+    if (!visible) {
+      root.style.setProperty("--of-cookie-banner-offset", "0px");
+      return;
+    }
+    const updateOffset = () => {
+      const h = bannerRef.current?.getBoundingClientRect().height ?? 0;
+      root.style.setProperty("--of-cookie-banner-offset", `${Math.ceil(h)}px`);
+    };
+    updateOffset();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateOffset) : null;
+    if (ro && bannerRef.current) ro.observe(bannerRef.current);
+    window.addEventListener("resize", updateOffset);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", updateOffset);
+      root.style.setProperty("--of-cookie-banner-offset", "0px");
+    };
+  }, [visible]);
+
   if (!visible) return null;
 
   async function saveChoices(choices: ServiceChoices) {
@@ -101,6 +124,7 @@ export function CookieConsentBanner({
 
   return (
     <aside
+      ref={bannerRef}
       role="region"
       aria-label="Cookie 与隐私偏好"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 p-3 shadow-lg backdrop-blur-sm sm:p-4"
@@ -122,7 +146,7 @@ export function CookieConsentBanner({
             type="button"
             disabled={saving}
             onClick={() => void saveChoices(DEFAULT_DENIED)}
-            className="inline-flex min-h-[38px] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--surface-2)] disabled:opacity-60"
+            className="of-press of-hover-surface inline-flex min-h-[38px] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[13px] font-medium text-[var(--text)] disabled:opacity-60 cursor-pointer"
           >
             全部拒绝
           </button>
@@ -136,7 +160,7 @@ export function CookieConsentBanner({
                 analytics: true,
               })
             }
-            className="inline-flex min-h-[38px] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--surface-2)] disabled:opacity-60"
+            className="of-press of-hover-surface inline-flex min-h-[38px] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[13px] font-medium text-[var(--text)] disabled:opacity-60 cursor-pointer"
           >
             全部允许
           </button>

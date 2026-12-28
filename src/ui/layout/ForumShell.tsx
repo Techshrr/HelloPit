@@ -234,6 +234,15 @@ export function ForumShell({
               </button>
             </div>
             <nav aria-label="移动端分区列表">
+              <div className="mb-3 space-y-0.5 border-b border-[var(--border)] pb-3">
+                <Link
+                  href="/search"
+                  onClick={closeDrawer}
+                  className="of-press of-hover-surface flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5 text-[var(--text)]"
+                >
+                  <span>搜索主题与标签</span>
+                </Link>
+              </div>
               {renderCategoryLinks(closeDrawer)}
 
               <p className="mt-5 mb-2 px-3 text-[12px] font-medium text-[var(--muted)]">
