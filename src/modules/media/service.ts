@@ -270,7 +270,15 @@ async function isLinkVisibleToViewer(
   }
 
   if (link.kind === "brand") {
-    return true;
+    const res = await db.query<{ state: string }>(
+      `SELECT "state" FROM "settings" WHERE "id" = $1 AND "config_key" = 'brand'`,
+      [link.resource_id],
+    );
+    const row = res.rows[0];
+    if (!row) return false;
+    if (row.state === "published") return true;
+    // 草稿与历史归档修订仅管理员/所有者可见，访客与普通成员统一 404
+    return viewer.role === "admin" || viewer.role === "owner";
   }
 
   return false;
@@ -340,10 +348,12 @@ export async function authorizeAndReadAsset(params: {
       const visible = await isLinkVisibleToViewer(db, link, params.viewer);
       if (visible) {
         allowed = true;
-        // 判断匿名是否可见（仅影响响应 Cache-Control 策略，仍保持 private/revalidate 安全）
+        // 遍历至确认匿名可见性，避免管理员先命中草稿/归档引用时误判 isPublic=false
         const guestVisible = await isLinkVisibleToViewer(db, link, { id: null, role: "guest" });
-        if (guestVisible) isPublic = true;
-        break;
+        if (guestVisible) {
+          isPublic = true;
+          break;
+        }
       }
     }
     if (!allowed) {

@@ -36,11 +36,11 @@ export const GET = withApiHandler(
         "Content-Type": asset.mime,
         "Content-Length": String(asset.buffer.byteLength),
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
+        "Cache-Control": asset.isPublic ? "public, max-age=60, must-revalidate" : "private, no-store",
         "X-Request-Id": requestId,
         ETag: `"${asset.digest}"`,
       },
     });
   },
-  { routeName: "uploads.get", noStore: true },
+  { routeName: "uploads.get", noStore: false },
 );

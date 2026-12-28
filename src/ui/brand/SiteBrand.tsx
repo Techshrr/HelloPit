@@ -53,6 +53,18 @@ export function SiteBrand({
   const resolvedDarkLogo = darkLogoUrl ? appendVersion(darkLogoUrl, brandVersion) : null;
   const resolvedIcon = iconUrl ? appendVersion(iconUrl, brandVersion) : null;
 
+  React.useEffect(() => {
+    setLogoFailed(false);
+  }, [resolvedLogo]);
+
+  React.useEffect(() => {
+    setDarkLogoFailed(false);
+  }, [resolvedDarkLogo]);
+
+  React.useEffect(() => {
+    setIconFailed(false);
+  }, [resolvedIcon]);
+
   // 若显式指定深色且无专用深色标志，则仅渲染实时文字 + 默认几何标
   const hideLogoInDarkWithoutDedicated =
     effectiveTheme === "dark" && !resolvedDarkLogo;

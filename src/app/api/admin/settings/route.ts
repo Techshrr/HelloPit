@@ -21,10 +21,12 @@ export const GET = withApiHandler(
       section: url.searchParams.get("section") ?? "site",
     });
 
-    const service = new SiteSettingsService(new PgSiteRepository(getAppPool()));
-    const [record, effective] = await Promise.all([
+    const repo = new PgSiteRepository(getAppPool());
+    const service = new SiteSettingsService(repo);
+    const [record, effective, historyRows] = await Promise.all([
       service.getSectionForAdmin(query.section),
       service.getEffectiveSection(query.section),
+      repo.listPublishedHistory(query.section, 10),
     ]);
 
     return apiOk(
@@ -32,6 +34,12 @@ export const GET = withApiHandler(
         ...record,
         publishedVersion: effective.version,
         publishedRevision: effective.revision,
+        history: historyRows.map((row) => ({
+          revision: row.revision,
+          state: row.state,
+          updatedAt: row.updatedAt,
+          values: row.value,
+        })),
       },
       requestId,
       {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Pool, PoolClient } from "pg";
-import type { SettingsSection } from "@/contracts/settings";
+import type { AllSettings, SettingsMode, SettingsSection } from "@/contracts/settings";
 import { AppError } from "@/lib/http/errors";
 import { validateLegalPublicationReadiness, type EnabledServiceDisclosures } from "@/modules/legal/service";
 import { MANDATORY_LEGAL_SLUGS, OperatorConfigSchema } from "@/modules/legal/templates";
@@ -70,6 +70,13 @@ export interface SiteRepositoryTx {
   }): Promise<SettingRow | null>;
   insertAudit(entry: SiteAuditWriteInput): Promise<void>;
   insertOutbox(entry: SiteOutboxWriteInput): Promise<void>;
+  /** 可选：同步 brand 分区 4 个槽位（logo/dark_logo/icon/og）的 asset_links 与资源状态。 */
+  syncBrandAssetLinks?(input: {
+    settingsId: string;
+    values: AllSettings["brand"];
+    actorId: string | null;
+    mode: SettingsMode;
+  }): Promise<void>;
   /** 可选：发布 site.public=true 前校验法律主体与必选已发布法律文档。 */
   assertLegalReadinessForPublic?(): Promise<void>;
 }
@@ -263,6 +270,102 @@ class PgSiteRepositoryTx implements SiteRepositoryTx {
         JSON.stringify(entry.payload),
       ],
     );
+  }
+
+  public async syncBrandAssetLinks(input: {
+    settingsId: string;
+    values: AllSettings["brand"];
+    actorId: string | null;
+    mode: SettingsMode;
+  }): Promise<void> {
+    // 仅清理当前 settings 修订行的旧关联，绝不删除历史已归档版本的引用
+    await this.client.query(
+      `DELETE FROM "asset_links"
+       WHERE "kind" = 'brand' AND "resource_id" = $1`,
+      [input.settingsId],
+    );
+
+    const slots: Array<{ slot: string; assetId: string | null }> = [
+      { slot: "logo", assetId: input.values.logoId ?? null },
+      { slot: "dark_logo", assetId: input.values.darkLogoId ?? null },
+      { slot: "icon", assetId: input.values.iconId ?? null },
+      { slot: "og", assetId: input.values.ogId ?? null },
+    ];
+
+    const nonEmptySlots = slots.filter(
+      (s): s is { slot: string; assetId: string } =>
+        typeof s.assetId === "string" && s.assetId.trim().length > 0,
+    );
+    if (nonEmptySlots.length === 0) return;
+
+    const uniqueIds = [...new Set(nonEmptySlots.map((s) => s.assetId.trim()))].sort((a, b) =>
+      BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0,
+    );
+
+    const assetRes = await this.client.query<{
+      id: string;
+      owner_id: string;
+      object_key: string;
+      status: string;
+      was_brand: boolean;
+    }>(
+      `SELECT
+         a."id"::text,
+         a."owner_id"::text,
+         a."object_key",
+         a."status",
+         EXISTS (
+           SELECT 1 FROM "asset_links" al
+           WHERE al."asset_id" = a."id" AND al."kind" = 'brand'
+         ) AS was_brand
+       FROM "assets" a
+       WHERE a."id" = ANY($1::bigint[])
+       ORDER BY a."id" ASC
+       FOR UPDATE`,
+      [uniqueIds],
+    );
+
+    const assetMap = new Map(assetRes.rows.map((r) => [r.id, r]));
+    const promoteToReady = input.mode === "publish" || input.mode === "revert";
+
+    for (const id of uniqueIds) {
+      const asset = assetMap.get(id);
+      if (!asset) {
+        throw new AppError("VALIDATION_ERROR", {
+          message: `品牌素材 ID ${id} 不存在或已被清理`,
+          details: { assetId: id },
+        });
+      }
+      const isOwnedByActor = Boolean(input.actorId && asset.owner_id === input.actorId);
+      const isBrandObject = asset.object_key.startsWith("brand/");
+      if (!isOwnedByActor && !isBrandObject && !asset.was_brand) {
+        throw new AppError("FORBIDDEN", {
+          message: `无权将非品牌私有素材（ID ${id}）绑定为站点品牌资源`,
+          details: { assetId: id },
+        });
+      }
+      if (asset.status !== "quarantined" && asset.status !== "ready") {
+        throw new AppError("VALIDATION_ERROR", {
+          message: `品牌素材 ID ${id} 当前状态不可用`,
+          details: { assetId: id, status: asset.status },
+        });
+      }
+      if (promoteToReady && asset.status === "quarantined") {
+        await this.client.query(
+          `UPDATE "assets" SET "status" = 'ready', "updated_at" = now() WHERE "id" = $1`,
+          [id],
+        );
+      }
+    }
+
+    for (const { slot, assetId } of nonEmptySlots) {
+      await this.client.query(
+        `INSERT INTO "asset_links" ("asset_id", "kind", "resource_id", "slot")
+         VALUES ($1, 'brand', $2, $3)
+         ON CONFLICT ("asset_id", "kind", "resource_id", "slot") DO NOTHING`,
+        [assetId.trim(), input.settingsId, slot],
+      );
+    }
   }
 
   public async assertLegalReadinessForPublic(): Promise<void> {

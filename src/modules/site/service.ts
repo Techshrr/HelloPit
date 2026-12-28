@@ -249,6 +249,14 @@ export class SiteSettingsService {
           revision: nextRevision,
           version: nextRevision,
         });
+        if (cmd.section === "brand" && tx.syncBrandAssetLinks) {
+          await tx.syncBrandAssetLinks({
+            settingsId: inserted.id,
+            values: validatedTarget as AllSettings["brand"],
+            actorId: cmd.actorId,
+            mode: "revert",
+          });
+        }
 
         const diffPreview = buildSettingsDiff(
           baselineValues,
@@ -323,6 +331,14 @@ export class SiteSettingsService {
             version: nextRevision,
           });
         }
+        if (cmd.section === "brand" && tx.syncBrandAssetLinks) {
+          await tx.syncBrandAssetLinks({
+            settingsId: saved.id,
+            values: validatedValues as AllSettings["brand"],
+            actorId: cmd.actorId,
+            mode: "draft",
+          });
+        }
 
         await tx.insertAudit({
           actorId: cmd.actorId,
@@ -367,6 +383,14 @@ export class SiteSettingsService {
         revision: nextRevision,
         version: nextRevision,
       });
+      if (cmd.section === "brand" && tx.syncBrandAssetLinks) {
+        await tx.syncBrandAssetLinks({
+          settingsId: published.id,
+          values: validatedValues as AllSettings["brand"],
+          actorId: cmd.actorId,
+          mode: "publish",
+        });
+      }
 
       await tx.insertAudit({
         actorId: cmd.actorId,
