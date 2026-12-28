@@ -9,13 +9,18 @@ import { AdminPageHeader } from "../AdminPageHeader";
 import { formatAdminDateTime } from "../format";
 import { hasAdminRole, type AdminRole } from "../nav";
 
+type MetricGroupKey = "todo" | "activity" | "system";
+
 interface MetricCardDef {
   id: string;
+  group: MetricGroupKey;
   label: string;
   href: string;
   value: number | string | null;
+  available: boolean;
+  alertCount?: number;
+  alertTone?: "warn" | "danger";
   hint: string;
-  tone?: "neutral" | "warn" | "danger" | "good" | "link";
   minRole: AdminRole;
 }
 
@@ -44,6 +49,12 @@ interface OverviewPayload {
   } | null;
 }
 
+const GROUP_META: ReadonlyArray<{ key: MetricGroupKey; title: string; desc: string }> = [
+  { key: "todo", title: "待处理", desc: "需要及时裁决、复核或履约的社区队列" },
+  { key: "activity", title: "社区动态", desc: "近 24 小时及 7 日内活跃与互动趋势" },
+  { key: "system", title: "系统运行", desc: "邮件投递、后台任务队列与备份状态" },
+];
+
 export function OverviewView({ role }: { role: AdminRole }) {
   const [data, setData] = React.useState<OverviewPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -62,7 +73,6 @@ export function OverviewView({ role }: { role: AdminRole }) {
       return;
     }
 
-    // 若 /api/admin/overview 尚未上线，回退读取已就绪的 Wave 5A 队列计数，同时保留明确提示
     const [qRes, aRes, gRes] = await Promise.all([
       apiRequest<{ total?: number }>("/api/admin/moderation/queue?page=1", { method: "GET" }),
       hasAdminRole(role, "admin")
@@ -81,7 +91,7 @@ export function OverviewView({ role }: { role: AdminRole }) {
       setData({});
       setError({
         status: res.status,
-        message: "聚合仪表盘接口（/api/admin/overview）尚未就绪，以下已展示实时队列汇总。",
+        message: "聚合仪表盘接口（/api/admin/overview）暂不可用，以下已展示可用的实时队列汇总。",
         requestId: res.requestId,
       });
     } else {
@@ -106,125 +116,190 @@ export function OverviewView({ role }: { role: AdminRole }) {
 
   const cards = React.useMemo<MetricCardDef[]>(() => {
     const d = data ?? {};
+    const pendingVal =
+      typeof d.pendingModerationCount === "number" ? d.pendingModerationCount : queueCount;
+    const reportsVal = typeof d.openReportsCount === "number" ? d.openReportsCount : null;
+    const appealsVal =
+      typeof d.communityOps?.falsePositiveAppealsCount === "number"
+        ? d.communityOps.falsePositiveAppealsCount
+        : appealCount;
+    const awardsVal =
+      typeof d.communityOps?.unfulfilledAwardsCount === "number"
+        ? d.communityOps.unfulfilledAwardsCount
+        : null;
+    const topicsVal = typeof d.todayNewTopics === "number" ? d.todayNewTopics : null;
+    const active7dVal = typeof d.activeUsers7d === "number" ? d.activeUsers7d : null;
+    const entriesVal =
+      typeof d.communityOps?.validEntriesCount === "number"
+        ? d.communityOps.validEntriesCount
+        : giveawayCount;
+    const checkinsVal =
+      typeof d.communityOps?.todayCheckins === "number" ? d.communityOps.todayCheckins : null;
+    const bouncedVal =
+      typeof d.adminOps?.bouncedMailCount === "number" ? d.adminOps.bouncedMailCount : null;
+    const deadVal =
+      typeof d.adminOps?.deadJobCount === "number" ? d.adminOps.deadJobCount : null;
     const backupMinutes = d.adminOps?.backupAgeMinutes;
-    const backupDisplay =
-      backupMinutes !== undefined && backupMinutes !== null
-        ? backupMinutes >= 60
-          ? `${(backupMinutes / 60).toFixed(1)}h`
-          : `${backupMinutes}m`
-        : "—";
+    const backupAvailable = backupMinutes !== undefined && backupMinutes !== null;
+    const backupDisplay = backupAvailable
+      ? backupMinutes >= 60
+        ? `${(backupMinutes / 60).toFixed(1)}h`
+        : `${backupMinutes}m`
+      : null;
+
     const all: MetricCardDef[] = [
+      // 待处理
       {
         id: "pending-cases",
+        group: "todo",
         label: "待审案件",
         href: "/admin/moderation?status=pending_review",
-        value: d.pendingModerationCount ?? queueCount ?? "—",
-        hint: d.oldestPendingAt ? `最久：${formatAdminDateTime(d.oldestPendingAt, d.timezone)}` : "点击进入审核队列",
-        tone: "warn",
+        value: pendingVal,
+        available: pendingVal !== null,
+        alertCount: pendingVal ?? 0,
+        alertTone: "warn",
+        hint: d.oldestPendingAt ? `最久：${formatAdminDateTime(d.oldestPendingAt, d.timezone)}` : "进入内容审核队列",
         minRole: "moderator",
       },
       {
         id: "open-reports",
+        group: "todo",
         label: "未决举报",
         href: "/admin/reports?status=reported",
-        value: d.openReportsCount ?? "—",
+        value: reportsVal,
+        available: reportsVal !== null,
+        alertCount: reportsVal ?? 0,
+        alertTone: "danger",
         hint: "按风险与原因筛选处置",
-        tone: "danger",
         minRole: "moderator",
       },
       {
         id: "open-appeals",
+        group: "todo",
         label: "待复核申诉",
         href: "/admin/appeals?status=submitted",
-        value: d.communityOps?.falsePositiveAppealsCount ?? appealCount ?? "—",
+        value: appealsVal,
+        available: appealsVal !== null,
+        alertCount: appealsVal ?? 0,
+        alertTone: "warn",
         hint: "原裁决者须自动回避",
-        tone: "link",
-        minRole: "admin",
-      },
-      {
-        id: "today-topics",
-        label: "今日新增主题",
-        href: "/admin/moderation",
-        value: d.todayNewTopics ?? "—",
-        hint: d.todayNewComments !== undefined ? `今日回复 ${d.todayNewComments}` : "辖区实时统计",
-        tone: "neutral",
-        minRole: "moderator",
-      },
-      {
-        id: "active-7d",
-        label: "近 7 日活跃",
-        href: hasAdminRole(role, "admin") ? "/admin/users" : "/admin/moderation",
-        value: d.activeUsers7d ?? "—",
-        hint: "活跃发帖与互动成员",
-        tone: "good",
-        minRole: "moderator",
-      },
-      {
-        id: "valid-entries",
-        label: "有效活动参与",
-        href: "/admin/giveaways",
-        value: d.communityOps?.validEntriesCount ?? giveawayCount ?? "—",
-        hint: "抽奖规则与库存核验",
-        tone: "link",
-        minRole: "admin",
-      },
-      {
-        id: "actual-checkins",
-        label: "今日实签人数",
-        href: "/admin/growth",
-        value: d.communityOps?.todayCheckins ?? "—",
-        hint: "不含补签与异常撤销",
-        tone: "good",
         minRole: "admin",
       },
       {
         id: "unfulfilled-awards",
+        group: "todo",
         label: "待履约奖品",
         href: "/admin/giveaways?state=fulfilling",
-        value: d.communityOps?.unfulfilledAwardsCount ?? "—",
+        value: awardsVal,
+        available: awardsVal !== null,
+        alertCount: awardsVal ?? 0,
+        alertTone: "warn",
         hint: "实物与数字码履约进度",
-        tone: "warn",
+        minRole: "admin",
+      },
+
+      // 社区动态
+      {
+        id: "today-topics",
+        group: "activity",
+        label: "今日新增主题",
+        href: "/admin/moderation",
+        value: topicsVal,
+        available: topicsVal !== null,
+        hint: d.todayNewComments !== undefined ? `今日回复 ${d.todayNewComments} 条` : "辖区实时统计",
+        minRole: "moderator",
+      },
+      {
+        id: "active-7d",
+        group: "activity",
+        label: "近 7 日活跃",
+        href: hasAdminRole(role, "admin") ? "/admin/users" : "/admin/moderation",
+        value: active7dVal,
+        available: active7dVal !== null,
+        hint: "活跃发帖与互动成员",
+        minRole: "moderator",
+      },
+      {
+        id: "actual-checkins",
+        group: "activity",
+        label: "今日实签人数",
+        href: "/admin/growth",
+        value: checkinsVal,
+        available: checkinsVal !== null,
+        hint: "不含补签与异常撤销",
         minRole: "admin",
       },
       {
+        id: "valid-entries",
+        group: "activity",
+        label: "有效活动参与",
+        href: "/admin/giveaways",
+        value: entriesVal,
+        available: entriesVal !== null,
+        hint: "抽奖规则与库存核验",
+        minRole: "admin",
+      },
+
+      // 系统运行
+      {
         id: "bounced-mails",
+        group: "system",
         label: "退信/失败邮件",
         href: "/admin/mail?status=failed",
-        value: d.adminOps?.bouncedMailCount ?? "—",
+        value: bouncedVal,
+        available: bouncedVal !== null,
+        alertCount: bouncedVal ?? 0,
+        alertTone: "danger",
         hint: "查看脱敏投递日志",
-        tone: "danger",
         minRole: "admin",
       },
       {
         id: "dead-jobs",
+        group: "system",
         label: "死信任务积压",
         href: "/admin/jobs?status=dead",
-        value: d.adminOps?.deadJobCount ?? "—",
+        value: deadVal,
+        available: deadVal !== null,
+        alertCount: deadVal ?? 0,
+        alertTone: "danger",
         hint: "管理员只读，所有者可重放",
-        tone: "danger",
         minRole: "admin",
       },
       {
         id: "backup-age",
-        label: "备份间隔",
+        group: "system",
+        label: "最近备份间隔",
         href: "/admin/storage",
         value: backupDisplay,
-        hint: d.adminOps?.lastBackupRef ? `最近备份：${d.adminOps.lastBackupRef}` : "存储与备份状态检查",
-        tone: "neutral",
+        available: backupAvailable,
+        alertCount: backupAvailable && backupMinutes > 24 * 60 ? 1 : 0,
+        alertTone: "warn",
+        hint: d.adminOps?.lastBackupRef
+          ? `最近备份：${d.adminOps.lastBackupRef}`
+          : "暂无已记录的备份快照",
         minRole: "owner",
       },
     ];
     return all.filter((c) => hasAdminRole(role, c.minRole));
   }, [appealCount, data, giveawayCount, queueCount, role]);
 
+  const grouped = React.useMemo(
+    () =>
+      GROUP_META.map((g) => ({
+        ...g,
+        items: cards.filter((c) => c.group === g.key),
+      })).filter((g) => g.items.length > 0),
+    [cards],
+  );
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <AdminPageHeader
         title="运营概览"
         description={
           role === "moderator"
-            ? "仅显示您当前在任辖区内的审核、举报与申诉指标。点击卡片可下钻至对应筛选队列。"
-            : "汇总社区治理、活动运营与系统健康状态。每项指标均可下钻到对应筛选队列。"
+            ? "仅显示您当前在任辖区内的审核、举报与活跃指标。点击指标卡可直接进入对应筛选队列。"
+            : "按待处理、社区动态与系统运行汇总全站状态。零值保持中性色，仅存在实际积压或异常时提示警示。"
         }
         actions={
           <Button variant="secondary" size="sm" onClick={() => void load()} loading={loading}>
@@ -259,72 +334,113 @@ export function OverviewView({ role }: { role: AdminRole }) {
       ) : null}
 
       {loading && !data ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="of-panel p-5 space-y-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="of-panel space-y-2 p-5">
               <Skeleton className="h-4 w-24" />
               <Skeleton className="h-8 w-16" />
               <Skeleton className="h-3.5 w-36" />
             </div>
           ))}
         </div>
-      ) : cards.length === 0 ? (
+      ) : grouped.length === 0 ? (
         <div className="of-panel">
           <EmptyState title="暂无可展示指标" description="当前角色没有匹配的概览数据。" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {cards.map((card) => (
-            <Link
-              key={card.id}
-              href={card.href}
-              className="of-panel of-hover-surface group flex flex-col justify-between gap-3 p-5 no-underline"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[14px] font-medium text-[var(--muted)]">
-                  {card.label}
-                </span>
-                <Badge tone={card.tone ?? "neutral"}>下钻</Badge>
+        <div className="space-y-6">
+          {grouped.map((group) => (
+            <section key={group.key} aria-labelledby={`overview-group-${group.key}`} className="space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2
+                  id={`overview-group-${group.key}`}
+                  className="m-0 text-[15px] font-semibold text-[var(--text)]"
+                >
+                  {group.title}
+                </h2>
+                <span className="text-[12px] text-[var(--muted)]">{group.desc}</span>
               </div>
-              <div className="of-num text-[28px] font-semibold leading-9 text-[var(--text)]">
-                {card.value}
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                {group.items.map((card) => {
+                  const hasAlert = Boolean(card.available && card.alertCount && card.alertCount > 0);
+                  const valueClass = !card.available
+                    ? "text-[16px] font-medium text-[var(--muted)]"
+                    : hasAlert
+                      ? card.alertTone === "danger"
+                        ? "text-[28px] font-semibold text-[var(--danger)]"
+                        : "text-[28px] font-semibold text-[var(--warn-text)]"
+                      : "text-[28px] font-semibold text-[var(--text)]";
+
+                  return (
+                    <Link
+                      key={card.id}
+                      href={card.href}
+                      className={`of-panel of-hover-surface group flex flex-col justify-between gap-2.5 p-4 no-underline focus-visible:outline-2 focus-visible:outline-[var(--focus)] focus-visible:outline-offset-2 ${
+                        hasAlert
+                          ? card.alertTone === "danger"
+                            ? "border-[var(--danger-border)]"
+                            : "border-[var(--warn-border)]"
+                          : ""
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-medium text-[var(--muted)]">
+                          {card.label}
+                        </span>
+                        {hasAlert ? (
+                          <Badge tone={card.alertTone === "danger" ? "danger" : "warn"}>
+                            {card.alertTone === "danger" ? "需关注" : "待处理"}
+                          </Badge>
+                        ) : !card.available ? (
+                          <span className="text-[12px] text-[var(--muted)]">暂不可用</span>
+                        ) : null}
+                      </div>
+
+                      <div className={`of-num leading-9 ${valueClass}`}>
+                        {card.available ? card.value : "—"}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--muted)]">
+                        <span className="truncate">{card.hint}</span>
+                        <ArrowRight
+                          className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5"
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
-              <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--muted)]">
-                <span className="truncate">{card.hint}</span>
-                <ArrowRight
-                  className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5"
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-              </div>
-            </Link>
+            </section>
           ))}
         </div>
       )}
 
       <section className="of-panel p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">
-            快捷工作入口
+          <h2 className="m-0 text-[15px] font-semibold text-[var(--text)]">
+            常用入口
           </h2>
           {data?.todayDay ? (
-            <span className="text-[12px] text-[var(--muted)]">
-              统计日期：{data.todayDay}（{data.timezone ?? "UTC"}）
+            <span className="of-num text-[12px] text-[var(--muted)]">
+              统计日期：{data.todayDay}（{data.timezone ?? "Asia/Shanghai"}）
             </span>
           ) : null}
         </div>
-        <div className="mt-4 flex flex-wrap gap-2.5">
+        <div className="mt-3.5 flex flex-wrap gap-2">
           <Link
             href="/admin/moderation"
             className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] text-[var(--text)] of-hover-surface"
           >
-            处理内容审核
+            内容审核
           </Link>
           <Link
             href="/admin/reports"
             className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] text-[var(--text)] of-hover-surface"
           >
-            处理举报队列
+            举报队列
           </Link>
           {hasAdminRole(role, "admin") ? (
             <>
@@ -332,19 +448,19 @@ export function OverviewView({ role }: { role: AdminRole }) {
                 href="/admin/appeals"
                 className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] text-[var(--text)] of-hover-surface"
               >
-                复核申诉
+                申诉复核
               </Link>
               <Link
                 href="/admin/users"
                 className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] text-[var(--text)] of-hover-surface"
               >
-                检索用户
+                用户管理
               </Link>
               <Link
                 href="/admin/giveaways"
                 className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] text-[var(--text)] of-hover-surface"
               >
-                审核活动
+                抽奖活动
               </Link>
               <Link
                 href="/admin/settings"
@@ -359,7 +475,7 @@ export function OverviewView({ role }: { role: AdminRole }) {
               href="/admin/moderators"
               className="inline-flex h-9 items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] text-[var(--text)] of-hover-surface"
             >
-              管理版主任期
+              版主任命
             </Link>
           ) : null}
         </div>

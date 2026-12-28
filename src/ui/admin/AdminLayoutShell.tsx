@@ -32,12 +32,13 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
-import { AdminShell, type AdminNavItem } from "@/ui/layout/AdminShell";
+import { AdminShell, type AdminNavGroup } from "@/ui/layout/AdminShell";
 import { SiteHeader, type HeaderUser } from "@/ui/layout/SiteHeader";
 import { SiteFooter } from "@/ui/layout/SiteFooter";
 import { Badge } from "@/ui/primitives";
 import type { SiteBrandProps } from "@/ui/brand/SiteBrand";
 import {
+  ADMIN_NAV_GROUPS,
   getNavItemsForRole,
   resolveActiveNavId,
   type AdminIconName,
@@ -123,14 +124,20 @@ export function AdminLayoutShell({ brand, user, role, children }: AdminLayoutShe
   const activeId = resolveActiveNavId(pathname, role);
   const entries = React.useMemo(() => getNavItemsForRole(role), [role]);
 
-  const navItems = React.useMemo<AdminNavItem[]>(
+  const navGroups = React.useMemo<AdminNavGroup[]>(
     () =>
-      entries.map((entry) => ({
-        id: entry.id,
-        label: entry.label,
-        href: entry.href,
-        icon: renderNavIcon(entry.icon),
-      })),
+      ADMIN_NAV_GROUPS.map((group) => ({
+        key: group.key,
+        label: group.label,
+        items: entries
+          .filter((entry) => entry.group === group.key)
+          .map((entry) => ({
+            id: entry.id,
+            label: entry.label,
+            href: entry.href,
+            icon: renderNavIcon(entry.icon),
+          })),
+      })).filter((g) => g.items.length > 0),
     [entries],
   );
 
@@ -176,7 +183,7 @@ export function AdminLayoutShell({ brand, user, role, children }: AdminLayoutShe
       <div className="flex-1">
         <AdminShell
           title="管理后台"
-          navItems={navItems}
+          navGroups={navGroups}
           activeId={activeId}
         >
           {children}

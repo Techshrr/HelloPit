@@ -38,6 +38,44 @@ const PERM_LABELS: Record<string, string> = {
   mute: "分区禁言",
 };
 
+const CASE_KIND_ZH: Record<string, string> = {
+  risk_topic: "主题待审核",
+  risk_comment: "评论待审核",
+  turnstile_topic: "人机复核主题",
+  turnstile_comment: "人机复核评论",
+  report_topic: "主题举报",
+  report_comment: "评论举报",
+  report_user: "用户举报",
+  report_giveaway: "抽奖举报",
+  invite_review: "候补邀请审核",
+  topic_request: "楼主管理申请",
+};
+
+const CASE_STATUS_ZH: Record<string, string> = {
+  open: "待处理",
+  claimed: "处理中",
+  resolved: "已结案",
+  dismissed: "已驳回",
+  appealed: "申诉复核中",
+  submitted: "待审批",
+  accepted: "已通过",
+  rejected: "已拒绝",
+  ok: "成功",
+  denied: "已拒绝",
+  error: "异常",
+};
+
+function labelKind(kind?: string, fallback?: string): string {
+  if (fallback) return fallback;
+  if (!kind) return "治理事项";
+  return CASE_KIND_ZH[kind] ?? "治理事项";
+}
+
+function labelStatus(status: string, fallback?: string): string {
+  if (fallback) return fallback;
+  return CASE_STATUS_ZH[status] ?? status;
+}
+
 interface CaseDetailView {
   id: string;
   kind: string;
@@ -202,14 +240,14 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-emerald-600" strokeWidth={1.8} aria-hidden="true" />
-              <h1 className="text-[20px] font-semibold text-[var(--text)]">版主工作台</h1>
+              <ShieldCheck className="h-5 w-5 text-[var(--good)]" strokeWidth={1.8} aria-hidden="true" />
+              <h1 className="m-0 text-[20px] font-semibold text-[var(--text)]">版主工作台</h1>
               <Badge tone="good">
-                {data.identity === "owner" ? "所有者" : data.identity === "admin" ? "管理员" : "版主"}
+                {data.identity === "owner" ? "站点所有者" : data.identity === "admin" ? "管理员" : "分区版主"}
               </Badge>
             </div>
             {activeScope ? (
-              <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--muted)]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--muted)]">
                 <span>辖区：{activeScope.categoryName}</span>
                 <span>·</span>
                 <span>
@@ -223,7 +261,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                 ) : null}
               </div>
             ) : (
-              <p className="text-[13px] text-[var(--muted)]">当前无有效辖区。</p>
+              <p className="m-0 text-[13px] text-[var(--muted)]">当前无有效辖区。</p>
             )}
           </div>
 
@@ -274,12 +312,12 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                 }}
                 className={`of-press inline-flex min-h-[38px] items-center gap-2 rounded-[var(--radius-control)] border px-3 text-[14px] cursor-pointer ${
                   active
-                    ? "border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent-text)]"
-                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] of-hover-surface"
+                    ? "border-[var(--accent)] bg-[var(--soft)] font-semibold text-[var(--text)]"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
                 }`}
               >
                 <span>{t.label}</span>
-                <span className="of-num rounded-[4px] bg-[var(--soft)] px-1.5 py-0.5 text-[12px] text-[var(--muted)]">
+                <span className="of-num rounded-[4px] bg-[var(--bg)] px-1.5 py-0.5 text-[12px] text-[var(--muted)]">
                   {data.counts[t.key]}
                 </span>
               </button>
@@ -289,12 +327,12 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
       </section>
 
       {error ? (
-        <div role="alert" className="rounded-[var(--radius-card)] border border-red-300 bg-red-50 px-4 py-3 text-[14px] text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+        <div role="alert" className="rounded-[var(--radius-panel)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[14px] text-[var(--danger)]">
           {error}
         </div>
       ) : null}
       {notice ? (
-        <div role="status" className="rounded-[var(--radius-card)] border border-emerald-300 bg-emerald-50 px-4 py-3 text-[14px] text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+        <div role="status" className="rounded-[var(--radius-panel)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-4 py-3 text-[14px] text-[var(--mod-text)]">
           {notice}
         </div>
       ) : null}
@@ -307,71 +345,107 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
               <EmptyState title="辖区内暂时没有待办" description="切换其他标签或稍后刷新查看最新队列。" />
             </div>
           ) : (
-            data.items.map((item) => (
-              <div key={`${item.itemType}-${item.id}`} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-[15px] text-[var(--text)]">{item.title}</span>
-                    {item.categoryName ? <Badge tone="neutral">{item.categoryName}</Badge> : null}
-                    <Badge tone={item.status === "claimed" ? "warn" : "neutral"}>{item.status}</Badge>
+            data.items.map((item) => {
+              const isSelected =
+                (item.itemType === "case" && selectedCase?.id === item.id) ||
+                (item.itemType === "topic_request" && selectedRequest?.id === item.id);
+              return (
+                <div
+                  key={`${item.itemType}-${item.id}`}
+                  className={`flex flex-wrap items-start justify-between gap-3 p-4 transition-colors ${
+                    isSelected ? "bg-[var(--soft)]/60" : ""
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={item.kind?.startsWith("report_") ? "danger" : "link"}>
+                        {labelKind(item.kind, item.kindLabel)}
+                      </Badge>
+                      {item.categoryName ? <Badge tone="neutral">{item.categoryName}</Badge> : null}
+                      <Badge tone={item.status === "claimed" ? "warn" : item.status === "appealed" ? "danger" : "neutral"}>
+                        {labelStatus(item.status, item.statusLabel)}
+                      </Badge>
+                    </div>
+                    <div className="text-[15px] font-medium text-[var(--text)] [overflow-wrap:anywhere]">
+                      {item.title}
+                    </div>
+                    <p className="m-0 text-[13px] leading-5 text-[var(--muted)] line-clamp-2 [overflow-wrap:anywhere]">
+                      {item.subtitle}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--muted)]">
+                      <span className="of-num">{formatDate(item.createdAt)}</span>
+                      {item.nextActionHint ? (
+                        <>
+                          <span>·</span>
+                          <span>{item.nextActionHint}</span>
+                        </>
+                      ) : null}
+                    </div>
                   </div>
-                  <p className="text-[13px] text-[var(--muted)] line-clamp-2">{item.subtitle}</p>
-                  <p className="text-[12px] text-[var(--muted)]">{formatDate(item.createdAt)}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {item.itemType === "case" ? (
-                    <Button size="sm" variant="secondary" onClick={() => void openCase(item.id)}>
-                      查看案件
-                    </Button>
-                  ) : item.itemType === "topic_request" ? (
-                    <>
-                      <Link href={item.link} className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline">
-                        原帖 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setSelectedCase(null);
-                          setSelectedRequest(item);
-                          setReason("");
-                        }}
-                      >
-                        审批
+                  <div className="flex shrink-0 items-center gap-2">
+                    {item.itemType === "case" ? (
+                      <Button size="sm" variant={isSelected ? "primary" : "secondary"} onClick={() => void openCase(item.id)}>
+                        查看案件
                       </Button>
-                    </>
-                  ) : null}
+                    ) : item.itemType === "topic_request" ? (
+                      <>
+                        <Link href={item.link} className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline">
+                          原帖 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Link>
+                        <Button
+                          size="sm"
+                          variant={isSelected ? "primary" : "secondary"}
+                          onClick={() => {
+                            setSelectedCase(null);
+                            setSelectedRequest(item);
+                            setReason("");
+                          }}
+                        >
+                          审批
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </section>
 
         {/* 右侧操作侧栏 */}
-        <aside className="of-panel h-fit p-5 space-y-4">
+        <aside className="of-panel h-fit space-y-4 p-5">
           {selectedCase ? (
             <>
-              <div className="space-y-1">
-                <h2 className="text-[16px] font-semibold text-[var(--text)]">案件 #{selectedCase.id}</h2>
-                <p className="text-[13px] text-[var(--muted)]">
-                  类型：{selectedCase.kind} · 状态：{selectedCase.status}
-                </p>
-                <p className="text-[13px] text-[var(--muted)]">
-                  举报次数：{selectedCase.reportSummary.totalCount}（有效 {selectedCase.reportSummary.eligibleCount}）
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">
+                    {labelKind(selectedCase.kind)}
+                  </h2>
+                  <Badge tone={selectedCase.status === "claimed" ? "warn" : "neutral"}>
+                    {labelStatus(selectedCase.status)}
+                  </Badge>
+                </div>
+                {selectedCase.topicTitle ? (
+                  <p className="m-0 text-[14px] font-medium text-[var(--text)] [overflow-wrap:anywhere]">
+                    《{selectedCase.topicTitle}》
+                  </p>
+                ) : null}
+                <p className="m-0 text-[13px] text-[var(--muted)] of-num">
+                  编号 #{selectedCase.id} · 举报 {selectedCase.reportSummary.totalCount} 次（有效 {selectedCase.reportSummary.eligibleCount} 次）
                 </p>
                 {selectedCase.topicId ? (
                   <Link
                     href={`/t/${selectedCase.topicId}${selectedCase.commentFloor ? `#floor-${selectedCase.commentFloor}` : ""}`}
                     className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"
                   >
-                    返回原帖{selectedCase.commentFloor ? ` #${selectedCase.commentFloor} 楼` : ""}
+                    查看原帖{selectedCase.commentFloor ? ` #${selectedCase.commentFloor} 楼` : ""}
                   </Link>
                 ) : null}
               </div>
 
               {selectedCase.needsRecusal ? (
-                <div className="rounded-[var(--radius-control)] border border-amber-300 bg-amber-50 p-3 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200 flex gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="flex gap-2 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3 text-[13px] text-[var(--warn-text)]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{selectedCase.recusalReason ?? "存在利益冲突，请移交其他无冲突人员处理。"}</span>
                 </div>
               ) : null}
@@ -406,7 +480,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                 {!selectedCase.needsRecusal ? (
                   <>
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => void handleCaseAction("claim")}>
-                      领取 15m
+                      领取 15 分钟
                     </Button>
                     <Button size="sm" disabled={busy} onClick={() => void handleCaseAction("confirm")}>
                       确认违规
@@ -422,7 +496,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
               </div>
 
               {!selectedCase.needsRecusal && selectedCase.categoryId ? (
-                <div className="border-t border-[var(--border)] pt-3 space-y-2">
+                <div className="space-y-2 border-t border-[var(--border)] pt-3">
                   <div className="text-[13px] font-medium text-[var(--text)]">分区处置（仅限本分类）</div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Select
@@ -449,9 +523,14 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
             </>
           ) : selectedRequest ? (
             <>
-              <h2 className="text-[16px] font-semibold text-[var(--text)]">审批楼主申请</h2>
-              <p className="text-[14px] text-[var(--text)]">{selectedRequest.title}</p>
-              <p className="text-[13px] text-[var(--muted)]">{selectedRequest.subtitle}</p>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">审批楼主申请</h2>
+                  <Badge tone="link">{labelKind(selectedRequest.kind, selectedRequest.kindLabel)}</Badge>
+                </div>
+                <p className="m-0 text-[14px] font-medium text-[var(--text)]">{selectedRequest.title}</p>
+                <p className="m-0 text-[13px] text-[var(--muted)]">{selectedRequest.subtitle}</p>
+              </div>
               <div className="space-y-2">
                 <label htmlFor="req-reason" className="block text-[13px] font-medium text-[var(--text)]">
                   审批意见（5–500 字）
@@ -474,7 +553,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
               </div>
             </>
           ) : (
-            <p className="text-[13px] text-[var(--muted)]">从左侧选择案件或申请以查看详情与可执行动作。</p>
+            <p className="m-0 text-[13px] text-[var(--muted)]">从左侧选择案件或申请以查看详情与可执行动作。</p>
           )}
         </aside>
       </div>
