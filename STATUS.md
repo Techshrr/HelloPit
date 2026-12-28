@@ -227,3 +227,17 @@
 - 额度：Gemini 周额度剩余 **`6%`**（重置时间 `2026-12-30T15:58:14Z`，距 **4%** 红线仅剩 2%；Claude 模型永久禁用）。
 - 剩余 4 项：`M8-02`（三引擎 Playwright 浏览器与设计回归 Q052）、`M8-05`（新增模块 E2E + X038 / Q069）、`M8-03`（外部真实凭据联调 Q053）、`M8-04`（最终发布评审与移交 Q054）。
 - 备注：本地 Playwright `1.66.1` 及 Chromium/Firefox/WebKit 均已安装就绪。
+
+
+## 2026-12-28 17:03 +08:00 · 规范暂停断点（周额度剩余 5%，逼近 4% 保护红线）
+- **暂停原因**：Gemini 周额度已降至 **`5%`**（重置时间 `2026-12-30T15:58:14Z` / 北京时间 `2026-12-30 23:58:14`），距“周额度低于 4% 规范暂停”红线仅剩 1%，不足以安全完成 Wave 8 三引擎 Playwright 浏览器 E2E、真实截图视觉复核与 10 项全项目终审。Claude 模型全程未启用。
+- **当前干净基线**：目录 `d:\Project\www.hellopit.com` · 分支 `main` · HEAD 见本次提交（无远端，工作树 clean）· 隔离 Docker 4 容器 healthy，PG 业务表与 Meilisearch 零残留。
+- **已完成且已独立验收提交（73 / 77 工作包）**：
+  - M0–M7 全量（72/77）+ M8-01 全栈连续构建与全量回归（20 单元 / 171 用例 + 16 集成 / 89 用例 + `verify:contracts` 180 路径/210 操作 + `typecheck`/`lint` 0/0 + `build` + `worker:build`）。
+  - `qa/cases.csv`、`qa/extended.csv`、`qa/roles-draw.csv` 已回填至 M7 + M8-01；`qa/provider-matrix.csv` 已严格区分本地实测 `PASS` 与 `PENDING_REAL_CREDENTIALS` / `PENDING_OPERATOR_SIGN_OFF`。
+- **剩余 4 项（全部在 Wave 8）**：
+  1. `M8-02`（Q052）：Playwright 三引擎（Chromium/Firefox/WebKit，本地 `1.66.1` 已预装）× 5 视口（320/390/768/1024/1440）、明暗模式、键盘可达、长文、弱网、零控制台/网络错误、改名「山野同行」+ 40 字无图标全触点检查及截图存入 `artifacts/<date>/` 并逐张 `read_file` 视觉复核。
+  2. `M8-05`（Q069 / X038）：新增模块 E2E 回归，含键盘与 320px 下长域名 `/jump`、签到月历、领奖页无整页横滚验证。
+  3. `M8-03`（Q053）：如用户提供真实 Google/GitHub/One Tap/SMTP/Turnstile/S3-R2/镜像仓库凭据则执行实测，否则按规范保持 `PENDING_REAL_CREDENTIALS` 分列报告（绝不以模拟冒充真联调）。
+  4. `M8-04`（Q054）：独立 10 项全项目终审（对照 `legacy-map.csv` 66 条、77 工作包、85 表、210 API、41 邮件、24 界面场景）与最终移交报告。
+- **无损恢复第一步**：周额度重置后回复“继续执行”，直接派发 `e2e-runner`（`gemini-helium-high`）编写 `playwright.config.ts` 与 `tests/e2e/**` 执行 M8-02 + M8-05，再由 `verifier`（`gemini-4-neon-xhigh`）逐图审阅并完成 M8-04 终审交付。
