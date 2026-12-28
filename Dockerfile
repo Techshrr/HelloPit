@@ -11,6 +11,10 @@ FROM base AS deps
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
+FROM base AS prod-deps
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --prod --frozen-lockfile
+
 FROM deps AS builder
 COPY . .
 RUN pnpm build && pnpm worker:build && pnpm updater:build
@@ -37,8 +41,9 @@ ENV BACKUP_DIR="/data/backups"
 CMD ["node", "server.js"]
 
 FROM runtime-base AS worker
-COPY --from=builder --chown=openforum:openforum /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=openforum:openforum /app/node_modules ./node_modules
 COPY --from=builder --chown=openforum:openforum /app/dist/worker ./dist/worker
+COPY --from=builder --chown=openforum:openforum /app/contracts/settings.json ./contracts/settings.json
 COPY --from=builder --chown=openforum:openforum /app/mail ./mail
 COPY --from=builder --chown=openforum:openforum /app/legal ./legal
 COPY --from=builder --chown=openforum:openforum /app/assets ./assets
@@ -48,7 +53,7 @@ USER openforum
 CMD ["node", "dist/worker/src/worker/main.js"]
 
 FROM runtime-base AS updater
-COPY --from=builder --chown=openforum:openforum /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=openforum:openforum /app/node_modules ./node_modules
 COPY --from=builder --chown=openforum:openforum /app/dist/updater ./dist/updater
 COPY --from=builder --chown=openforum:openforum /app/drizzle ./drizzle
 COPY --from=builder --chown=openforum:openforum /app/ops/db ./ops/db

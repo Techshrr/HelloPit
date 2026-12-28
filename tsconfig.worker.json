@@ -13,10 +13,13 @@
   },
   "include": [
     "src/worker/**/*.ts",
+    "src/cli/**/*.ts",
     "src/lib/**/*.ts",
     "src/db/**/*.ts",
     "src/contracts/**/*.ts",
-    "src/modules/**/*.ts"
+    "src/modules/**/*.ts",
+    "updater/manifest.ts",
+    "updater/hmac.ts"
   ],
   "exclude": [
     "node_modules",

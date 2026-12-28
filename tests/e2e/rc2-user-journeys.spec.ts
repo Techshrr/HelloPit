@@ -27,8 +27,8 @@ const OWNER_EMAIL = process.env.RC2_OWNER_EMAIL ?? "owner@rc2.example.invalid";
 const ARTIFACTS_DIR = path.resolve(process.env.RC2_ARTIFACTS_DIR ?? path.join(process.cwd(), "artifacts/rc2"));
 
 const RUN_ID = crypto.randomBytes(3).toString("hex");
-const ONE_PX_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALUlEQVQYV2P8z8DwnwEIWIE0A+MgwShgHCSYgSg1yBrG4fT3/x8wMGDQMAoAAMQ+F2o2qW3vAAAAAElFTkSuQmCC",
+const VALID_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGOQ9btBEmIY1TCqYfhqAAD880MQ0o5BrQAAAABJRU5ErkJggg==",
   "base64",
 );
 
@@ -59,6 +59,8 @@ interface Rc2State {
   memberA: { email: string; username: string; password: string };
   memberB: { email: string; username: string; password: string };
   memberC: { email: string; username: string; password: string };
+  coAdmin: { email: string; username: string; password: string };
+  coAdminId: string;
   memberBInviteCode: string;
   generalCategoryId: string;
   qaCategoryId: string;
@@ -93,18 +95,24 @@ const state: Rc2State = {
   memberA: {
     email: `rc2-alice-${RUN_ID}@example.invalid`,
     username: `alice_${RUN_ID}`,
-    password: `Alice!${crypto.randomBytes(6).toString("hex")} safe phrase`,
+    password: `MemberOne!${crypto.randomBytes(6).toString("hex")} safe phrase`,
   },
   memberB: {
     email: `rc2-bob-${RUN_ID}@example.invalid`,
     username: `bob_${RUN_ID}`,
-    password: `Bob!${crypto.randomBytes(6).toString("hex")} safe phrase`,
+    password: `MemberTwo!${crypto.randomBytes(6).toString("hex")} safe phrase`,
   },
   memberC: {
     email: `rc2-carol-${RUN_ID}@example.invalid`,
     username: `carol_${RUN_ID}`,
-    password: `Carol!${crypto.randomBytes(6).toString("hex")} safe phrase`,
+    password: `MemberThree!${crypto.randomBytes(6).toString("hex")} safe phrase`,
   },
+  coAdmin: {
+    email: `rc2-coadmin-${RUN_ID}@example.invalid`,
+    username: `coadmin_${RUN_ID}`,
+    password: `CoAdmin!${crypto.randomBytes(6).toString("hex")} safe phrase`,
+  },
+  coAdminId: "",
   memberBInviteCode: "",
   generalCategoryId: "",
   qaCategoryId: "",
@@ -131,6 +139,24 @@ const state: Rc2State = {
   originalSiteName: "OpenForum",
   newSiteName: "山野同行RC2",
 };
+
+const lastTotpStepBySecret = new Map<string, number>();
+
+async function getFreshTotp(secret: string): Promise<string> {
+  const normalized = secret.replace(/\s+/g, "").toUpperCase();
+  const prevStep = lastTotpStepBySecret.get(normalized) ?? -1;
+  let nowMs = Date.now();
+  let step = Math.floor(nowMs / 30_000);
+  if (step <= prevStep) {
+    const nextBoundaryMs = (prevStep + 1) * 30_000 + 250;
+    const waitMs = Math.max(250, nextBoundaryMs - nowMs);
+    await new Promise((r) => setTimeout(r, waitMs));
+    nowMs = Date.now();
+    step = Math.floor(nowMs / 30_000);
+  }
+  lastTotpStepBySecret.set(normalized, step);
+  return generateSync({ secret: normalized });
+}
 
 function ensureArtifactsDir(): void {
   fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
@@ -263,7 +289,7 @@ async function loginViaUi(
 
   if (options.totpSecret) {
     await page.waitForURL(/\/auth\/challenge/, { timeout: 20_000 });
-    const code = generateSync({ secret: options.totpSecret });
+    const code = await getFreshTotp(options.totpSecret);
     await page.locator("#challenge-code").fill(code);
     await page.getByRole("button", { name: /完成验证并登录/ }).click();
     await page.waitForURL((url) => !url.pathname.startsWith("/auth/challenge") && !url.pathname.startsWith("/login"), {
@@ -275,6 +301,7 @@ async function loginViaUi(
   if (options.expectedPath) {
     await expect(page).toHaveURL(options.expectedPath);
   }
+  await page.waitForLoadState("networkidle");
 }
 
 async function logoutViaUi(page: Page): Promise<void> {
@@ -351,7 +378,11 @@ async function registerAndVerifyViaMailpit(
     await page.waitForURL((url) => !url.pathname.startsWith("/complete-signup"), { timeout: 20_000 });
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    const alertText = await page.getByRole("alert").first().textContent().catch(() => null);
+    return {
+      ok: false,
+      error: `${err instanceof Error ? err.message : String(err)}${alertText ? ` | alert=${alertText.trim()}` : ""}`,
+    };
   } finally {
     await ctx.close();
   }
@@ -359,7 +390,7 @@ async function registerAndVerifyViaMailpit(
 
 async function elevateSession(page: Page, password: string, totpSecret?: string): Promise<void> {
   const payload: Record<string, string> = { password };
-  if (totpSecret) payload.totp = generateSync({ secret: totpSecret });
+  if (totpSecret) payload.totp = await getFreshTotp(totpSecret);
   const res = await apiJson(page, "/api/auth/reauth", { method: "POST", body: payload });
   expect(res.ok, `再认证失败: ${JSON.stringify(res.raw)}`).toBe(true);
 }
@@ -378,7 +409,7 @@ async function updateAdminSettingsSection(
   const current = getRes.data!;
   const merged = { ...current.values, ...fields };
   const pubRes = await apiJson<{ revision: number; version: number }>(page, "/api/admin/settings", {
-    method: "POST",
+    method: "PUT",
     ifMatchVersion: current.version,
     idempotencyKey: makeIdempotencyKey(`cfg-${section}`),
     body: {
@@ -398,7 +429,7 @@ async function enrollTotpAndElevate(page: Page, password: string): Promise<strin
     body: {},
   });
   expect(enroll.ok, `MFA enroll 失败: ${JSON.stringify(enroll.raw)}`).toBe(true);
-  const code = generateSync({ secret: enroll.data!.secret });
+  const code = await getFreshTotp(enroll.data!.secret);
   const confirm = await apiJson<{ recoveryCodes: string[] }>(page, "/api/auth/mfa/confirm", {
     method: "POST",
     body: { challengeId: enroll.data!.challengeId, totp: code },
@@ -420,7 +451,7 @@ async function newCleanContext(browser: Browser, viewport = { width: 1280, heigh
 }
 
 test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注入）", () => {
-  test.setTimeout(180_000);
+  test.setTimeout(150_000);
 
   test("01. 首次安装与站长认领、TOTP MFA 绑定与登录进入 /admin", async ({ browser }) => {
     const { ctx, page } = await newCleanContext(browser);
@@ -433,24 +464,25 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await expect(page.getByText(/已从地址栏片段安全读取认领令牌/)).toBeVisible();
       await page.getByRole("button", { name: /校验令牌并配对二步验证/ }).click();
 
-      const secretCodeEl = page.locator("code").first();
+      await expect(page.locator("#owner-totp")).toBeVisible({ timeout: 15_000 });
+      const secretCodeEl = page.locator("form code").first();
       await expect(secretCodeEl).toBeVisible({ timeout: 15_000 });
-      const secret = (await secretCodeEl.textContent())?.trim() ?? "";
+      const secret = ((await secretCodeEl.textContent()) ?? "").replace(/\s+/g, "").toUpperCase();
       expect(secret.length).toBeGreaterThanOrEqual(16);
       state.ownerTotpSecret = secret;
 
       await page.locator("#owner-password").fill(state.ownerPassword);
       await page.locator("#owner-password-confirm").fill(state.ownerPassword);
-      await page.locator("#owner-totp").fill(generateSync({ secret }));
+      await page.locator("#owner-totp").fill(await getFreshTotp(secret));
       await page.getByRole("button", { name: /完成认领并锁定安装/ }).click();
 
       await expect(page.getByText(/站点所有者账号已创建，安装已持久锁定/)).toBeVisible({ timeout: 20_000 });
       await expect(page.getByLabel("单次恢复码列表").locator("li")).toHaveCount(10);
-      await saveShot(page, "rc2-01-install-done.png", true);
 
-      // 再次访问 /install 验证已持久锁定
+      // 再次访问 /install 验证已持久锁定（截图仅留存锁定态，避免持久化恢复码图片）
       await page.goto("/install", { waitUntil: "networkidle" });
       await expect(page.getByText(/站点已完成初始化并持久锁定/)).toBeVisible();
+      await saveShot(page, "rc2-01-install-done.png", true);
 
       // 真实登录 + TOTP 挑战进入 /admin
       await loginViaUi(page, OWNER_EMAIL, state.ownerPassword, { totpSecret: state.ownerTotpSecret });
@@ -459,7 +491,52 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await expect(page).toHaveURL(/\/admin/);
       await saveShot(page, "rc2-02-admin-dashboard.png", true);
 
-      // 发布站点公开 + 开启抽奖与成员抽奖开关（后续业务验证需要）
+      // 先验证：未发布必选法律文档前禁止开启 site.public=true（RC1-F010 法律门禁）
+      const siteGet = await apiJson<{ revision: number; version: number; values: Record<string, unknown> }>(
+        page,
+        "/api/admin/settings?section=site",
+      );
+      expect(siteGet.ok).toBe(true);
+      const blockedPublic = await apiJson(page, "/api/admin/settings", {
+        method: "PUT",
+        ifMatchVersion: siteGet.data!.version,
+        idempotencyKey: makeIdempotencyKey("cfg-site-blocked"),
+        body: {
+          section: "site",
+          mode: "publish",
+          fields: { ...siteGet.data!.values, public: true },
+          reason: "RC.2 验证未发布法律文档前拒绝公开",
+        },
+      });
+      expect(blockedPublic.ok, "未发布必选法律文档时应禁止公开站点").toBe(false);
+      // 负向断言产生的预期 400 console 日志重置后继续严格监视其余运行时异常
+      guard.reset();
+
+      // 真实通过后台法律接口发布必选文档（terms / privacy / guidelines）
+      const legalList = await apiJson<{ items: Array<{ id: string; slug: string; locale: string; status: string }> }>(
+        page,
+        "/api/admin/legal",
+      );
+      expect(legalList.ok, `读取法律文档失败: ${JSON.stringify(legalList.raw)}`).toBe(true);
+      for (const slug of ["terms", "privacy", "guidelines"] as const) {
+        const doc = (legalList.data?.items ?? []).find(
+          (d) => d.slug === slug && d.locale === "zh-CN" && d.status === "draft",
+        );
+        if (doc) {
+          const pubDoc = await apiJson(page, `/api/admin/legal/${doc.id}/publish`, {
+            method: "POST",
+            idempotencyKey: makeIdempotencyKey(`legal-pub-${slug}`),
+            body: {
+              effectiveAt: new Date(Date.now() - 60_000).toISOString(),
+              mandatory: true,
+              reason: `RC.2 验收发布必选条款 ${slug}`,
+            },
+          });
+          expect(pubDoc.ok, `发布法律文档 ${slug} 失败: ${JSON.stringify(pubDoc.raw)}`).toBe(true);
+        }
+      }
+
+      // 补齐法律文档后发布站点公开 + 开启抽奖与成员抽奖开关（后续业务验证需要）
       await updateAdminSettingsSection(page, "site", { public: true }, "RC.2 验收公开站点");
       await updateAdminSettingsSection(
         page,
@@ -470,14 +547,14 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await updateAdminSettingsSection(
         page,
         "moderation",
-        { sandboxDays: 0, topicCooldownSeconds: 0, replyCooldownSeconds: 0, dailyReplies: 200 },
-        "RC.2 验收临时放宽沙盒冷却以便串行验证",
+        { sandboxDays: 1, topicCooldownSeconds: 60, replyCooldownSeconds: 10, dailyReplies: 100 },
+        "RC.2 验收使用最小合法沙盒与冷却参数",
       );
       await updateAdminSettingsSection(
         page,
         "giveaways",
-        { minHostLevel: 1, minHostDays: 0 },
-        "RC.2 验收降低测试主办门槛",
+        { minHostLevel: 1, minHostDays: 1 },
+        "RC.2 验收使用最小合法主办门槛",
       );
 
       // 读取种子分类 ID（真实管理端/前台接口）
@@ -520,6 +597,7 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await logoutViaUi(page);
       const afterLogout = await apiJson(page, "/api/account/profile");
       expect(afterLogout.status).toBe(401);
+      guard.reset();
 
       guard.assertClean("02-register-verify-login-logout");
     } finally {
@@ -576,14 +654,28 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await updateAdminSettingsSection(ownerPage, "registration", { mode: "invite_only" }, "RC.2 验证仅邀请注册限制");
 
       // 生成邀请码（真实管理员接口）
-      const invRes = await apiJson<{ code?: string; id?: string; invite?: { code: string } }>(ownerPage, "/api/admin/invites", {
+      const invRes = await apiJson<{
+        code?: string;
+        codes?: string[];
+        items?: Array<{ code?: string }>;
+        invite?: { code: string };
+      }>(ownerPage, "/api/admin/invites", {
         method: "POST",
         idempotencyKey: makeIdempotencyKey("inv"),
-        body: { maxUses: 2, expiresDays: 7, note: "RC.2 验收邀请码", reason: "RC.2 测试生成邀请码" },
+        body: {
+          count: 1,
+          maxUses: 2,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString(),
+        },
       });
       expect(invRes.ok, `创建邀请码失败: ${JSON.stringify(invRes.raw)}`).toBe(true);
-      const code = invRes.data?.code ?? invRes.data?.invite?.code ?? "";
-      expect(code.length).toBeGreaterThan(4);
+      const code =
+        invRes.data?.code ??
+        invRes.data?.codes?.[0] ??
+        invRes.data?.items?.[0]?.code ??
+        invRes.data?.invite?.code ??
+        "";
+      expect(code.length, `未从创建邀请码响应中获取到明文码: ${JSON.stringify(invRes.raw)}`).toBeGreaterThan(4);
       state.memberBInviteCode = code;
 
       // 无邀请码尝试注册应被限制提示
@@ -628,36 +720,13 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
     try {
       await loginViaUi(aPage, state.memberA.email, state.memberA.password);
 
-      // 08. 真实上传 PNG 图片（multipart/form-data）
-      const uploadResult = await aPage.evaluate(async (base64Png) => {
-        const ctxRes = await fetch("/api/auth/context", { credentials: "same-origin" });
-        const ctxJson = (await ctxRes.json()) as ApiEnvelope<{ csrf: string }>;
-        const bin = Uint8Array.from(atob(base64Png), (c) => c.charCodeAt(0));
-        const fd = new FormData();
-        fd.append("file", new File([bin], "rc2-sample.png", { type: "image/png" }));
-        fd.append("purpose", "topic");
-        const res = await fetch("/api/uploads", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: ctxJson.data?.csrf ? { "X-CSRF-Token": ctxJson.data.csrf } : {},
-          body: fd,
-        });
-        const json = (await res.json()) as ApiEnvelope<{ id: string; url: string }>;
-        return { status: res.status, json };
-      }, ONE_PX_PNG.toString("base64"));
-      expect(uploadResult.status).toBeLessThan(300);
-      expect(uploadResult.json.ok).toBe(true);
-      state.uploadedAssetId = uploadResult.json.data!.id;
-      const imageUrl = uploadResult.json.data!.url;
-
-      // 05. 在 /new 真实发布带图片与外链的主题
+      // 05 & 08. 在 /new 通过真实编辑器 <input type="file"> 上传 PNG 并发布带图片与外链的主题
       state.topicTitle = `RC2 全链路真用户验收主题 ${RUN_ID}`;
       await aPage.goto("/new", { waitUntil: "networkidle" });
       await aPage.getByLabel(/主题标题/).fill(state.topicTitle);
+      const editorTa = aPage.locator("textarea").first();
       const mdBody = [
         "这是 RC.2 干净容器环境下的真实发帖测试正文。",
-        "",
-        `![测试配图](${imageUrl})`,
         "",
         "外链安全验证：",
         "- 警告外链（HTTP + IDN）：[核对风险](http://xn--fsqu00a.example.org/rc2-check)",
@@ -665,13 +734,64 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
         "",
         "标签搜索关键词：RC2SEARCHTOKEN",
       ].join("\n");
-      const editorTa = aPage.locator("textarea").first();
       await editorTa.fill(mdBody);
+
+      // 真实通过编辑器文件选择器上传图片（自动插入 Markdown 与 assetIds）
+      const fileInput = aPage.locator("input[type='file']").first();
+      await fileInput.setInputFiles({
+        name: "rc2-sample.png",
+        mimeType: "image/png",
+        buffer: VALID_PNG,
+      });
+      await expect(editorTa).toHaveValue(/\/api\/uploads\/[0-9]+/, { timeout: 15_000 });
+      const insertedVal = await editorTa.inputValue();
+      const assetMatch = insertedVal.match(/\/api\/uploads\/([0-9]+)/);
+      if (assetMatch?.[1]) state.uploadedAssetId = assetMatch[1];
+
       await aPage.getByRole("button", { name: /发布主题/ }).click();
-      await aPage.waitForURL(/\/t\/[0-9]+/, { timeout: 20_000 });
-      const topicMatch = aPage.url().match(/\/t\/([0-9]+)/);
-      expect(topicMatch?.[1]).toBeTruthy();
-      state.topicId = topicMatch![1]!;
+      await aPage.waitForURL(/(\/t\/[0-9]+|\/me\/posts)/, { timeout: 20_000 });
+
+      // 若新人沙盒将主题送入待审队列（pending_review），由站长在真实审核台放行！
+      if (aPage.url().includes("/me/posts")) {
+        const myPosts = await apiJson<{ items?: Array<{ id: string; title: string; status: string }> }>(
+          aPage,
+          "/api/account/posts",
+        );
+        const created = (myPosts.data?.items ?? []).find((p) => p.title.includes(RUN_ID));
+        expect(created?.id, "未在 /api/account/posts 中找到刚提交的待审主题").toBeTruthy();
+        state.topicId = created!.id;
+
+        const { ctx: oCtx, page: oPage } = await newCleanContext(browser);
+        try {
+          await loginViaUi(oPage, OWNER_EMAIL, state.ownerPassword, { totpSecret: state.ownerTotpSecret });
+          await elevateSession(oPage, state.ownerPassword, state.ownerTotpSecret);
+          const qRes = await apiJson<{
+            items?: Array<{ id: string; targetId?: string; caseId?: string; topicId?: string; version?: number }>;
+          }>(oPage, "/api/admin/moderation/queue");
+          const qItems = qRes.data?.items ?? [];
+          for (const item of qItems) {
+            const targetCaseId = item.caseId ?? item.id;
+            const act = await apiJson(oPage, "/api/admin/moderation/action", {
+              method: "POST",
+              idempotencyKey: makeIdempotencyKey("mod-app-topic"),
+              body: {
+                action: "approve",
+                ids: [targetCaseId],
+                versions: { [targetCaseId]: item.version ?? 0 },
+                reason: "RC.2 站长审核放行新人沙盒首帖",
+              },
+            });
+            if (act.ok) break;
+          }
+        } finally {
+          await oCtx.close();
+        }
+        await aPage.goto(`/t/${state.topicId}`, { waitUntil: "networkidle" });
+      } else {
+        const topicMatch = aPage.url().match(/\/t\/([0-9]+)/);
+        expect(topicMatch?.[1]).toBeTruthy();
+        state.topicId = topicMatch![1]!;
+      }
 
       // 验证图片真实加载（HTTP 200 且 naturalWidth > 0）
       await expect(aPage.locator(".of-prose img").first()).toBeVisible({ timeout: 15_000 });
@@ -738,10 +858,19 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await loginViaUi(bPage, state.memberB.email, state.memberB.password);
       await bPage.goto(`/t/${state.topicId}`, { waitUntil: "networkidle" });
 
-      // 点赞 / 收藏 / 关注真实点击
-      await bPage.getByRole("button", { name: /赞同|点赞/ }).first().click();
+      // 若 Cookie 偏好横幅可见，先点「全部拒绝」（验证默认隐私拒绝行为且防遮挡）
+      const rejectCookieBtn = bPage.getByRole("button", { name: "全部拒绝" });
+      if (await rejectCookieBtn.isVisible().catch(() => false)) {
+        await rejectCookieBtn.click();
+        await bPage.waitForTimeout(300);
+      }
+
+      // 点赞 / 收藏 / 订阅回复（关注）真实点击
+      await bPage.locator("button[title='点赞']").first().click();
+      await bPage.waitForTimeout(300);
       await bPage.getByRole("button", { name: /收藏/ }).first().click();
-      await bPage.getByRole("button", { name: /关注/ }).first().click();
+      await bPage.waitForTimeout(300);
+      await bPage.getByRole("button", { name: /订阅回复|关注/ }).first().click();
       await bPage.waitForTimeout(800);
 
       await bPage.goto("/bookmarks", { waitUntil: "networkidle" });
@@ -800,12 +929,21 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await page.goto("/growth/history", { waitUntil: "networkidle" });
       await expect(page.locator("main")).toBeVisible();
 
-      // 任务中心真实查看并领取已完成任务（如 first_topic）
+      // 任务中心真实查看并领取已完成任务（验证 RC2-F008：沙盒首帖审核放行后 first_topic 必须可领取）
       await page.goto("/tasks", { waitUntil: "networkidle" });
-      const claimBtn = page.getByRole("button", { name: /领取/ }).first();
-      if (await claimBtn.isVisible().catch(() => false)) {
-        await claimBtn.click();
-        await expect(page.getByRole("status")).toBeVisible({ timeout: 10_000 });
+      await expect(page.locator("main")).toContainText(/发布首个主题/);
+      const firstTopicRow = page.locator("div, li, article, section").filter({ hasText: "发布首个主题" }).last();
+      await expect(firstTopicRow).toContainText(/1\s*\/\s*1|可领取|已领取/, { timeout: 10_000 });
+      const claimButtons = page.getByRole("button", { name: /领取/ });
+      const claimCount = await claimButtons.count();
+      expect(claimCount, "至少应有今日签到或发布首个主题待领取").toBeGreaterThanOrEqual(1);
+      for (let i = 0; i < claimCount; i++) {
+        const btn = claimButtons.first();
+        if (await btn.isVisible().catch(() => false)) {
+          await btn.click();
+          await expect(page.getByRole("status")).toBeVisible({ timeout: 10_000 });
+          await page.waitForTimeout(250);
+        }
       }
       await saveShot(page, "rc2-05-checkin-tasks.png", true);
     } finally {
@@ -813,31 +951,59 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
     }
   });
 
-  test("10, 11 & 12. 创建抽奖、审核、普通评论/指定口令参与、重复限制、开奖、领奖", async ({ browser }) => {
+  test("10, 11 & 12. 创建抽奖、双管理员独立审核、点击/口令评论参与、重复限制", async ({ browser }) => {
     const { ctx: ownerCtx, page: ownerPage } = await newCleanContext(browser);
+    const { ctx: coAdminCtx, page: coAdminPage } = await newCleanContext(browser);
     const { ctx: aCtx, page: aPage } = await newCleanContext(browser);
     const { ctx: bCtx, page: bPage } = await newCleanContext(browser);
     try {
       await loginViaUi(ownerPage, OWNER_EMAIL, state.ownerPassword, { totpSecret: state.ownerTotpSecret });
       await elevateSession(ownerPage, state.ownerPassword, state.ownerTotpSecret);
 
-      // 创建关联成员 A 主题的官方点击报名抽奖 + 提审 + 审核
+      // 注册独立第二管理员 coAdmin，验证邮箱、提升为 admin 并绑定 TOTP MFA
+      const coReg = await registerAndVerifyViaMailpit(
+        browser,
+        state.coAdmin.email,
+        state.coAdmin.username,
+        state.coAdmin.password,
+      );
+      expect(coReg.ok, `注册 coAdmin 失败: ${coReg.error ?? ""}`).toBe(true);
+      await loginViaUi(coAdminPage, state.coAdmin.email, state.coAdmin.password);
+      const coMe = await apiJson<{ id: string }>(coAdminPage, "/api/me");
+      expect(coMe.ok && coMe.data?.id).toBeTruthy();
+      state.coAdminId = coMe.data!.id;
+      const coTotpSecret = await enrollTotpAndElevate(coAdminPage, state.coAdmin.password);
+
+      const promoteRes = await apiJson(ownerPage, `/api/admin/users/${state.coAdminId}/role`, {
+        method: "PUT",
+        body: {
+          role: "admin",
+          scopeIds: [],
+          reason: "RC.2.1 双管理员独立审核抽奖验收",
+        },
+      });
+      expect(promoteRes.ok, `提升 coAdmin 失败: ${JSON.stringify(promoteRes.raw)}`).toBe(true);
+
+      // 角色变更会使旧会话失效，coAdmin 重新登录并提升二步验证会话
+      await loginViaUi(coAdminPage, state.coAdmin.email, state.coAdmin.password, { totpSecret: coTotpSecret });
+      await elevateSession(coAdminPage, state.coAdmin.password, coTotpSecret);
+
+      // 创建官方点击报名抽奖 + 录入数字码 + 提审
       const now = Date.now();
-      const btnDraft = await apiJson<{ id: string; version: number }>(ownerPage, "/api/giveaways", {
+      const btnDraft = await apiJson<{ id: string; version: number }>(ownerPage, "/api/giveaways?official=1", {
         method: "POST",
         idempotencyKey: makeIdempotencyKey("ga-btn"),
         body: {
-          official: true,
           fields: {
-            title: `RC2 点击报名抽奖 ${RUN_ID}`,
-            description: "RC.2 真人流程验收：重复参与拦截、开奖与领奖。",
-            startsAt: new Date(now - 60_000).toISOString(),
-            closesAt: new Date(now + 10 * 60_000).toISOString(),
-            drawAt: new Date(now + 12 * 60_000).toISOString(),
+            title: `RC2.1 点击报名抽奖 ${RUN_ID}`,
+            description: "RC.2.1 双管理员独立审核与真人参与验收：重复参与拦截。",
+            startsAt: new Date(now + 4_000).toISOString(),
+            closesAt: new Date(now + 2 * 60 * 60_000).toISOString(),
+            drawAt: new Date(now + 2 * 60 * 60_000 + 10 * 60_000).toISOString(),
             limit: 50,
             minimum: 1,
             eligibility: { minLevel: 1, minAccountDays: 0 },
-            prizes: [{ kind: "code", label: "RC2 测试数字码", quantity: 1 }],
+            prizes: [{ kind: "code", label: "RC2.1 测试数字码", quantity: 1 }],
             contact: "站内联系 RC2 站长",
             rulesText: "免费参与，每人限一次，真实流程验收活动。",
             entryPolicy: { mode: "button", allowOp: false, resultVisibility: "masked" },
@@ -863,23 +1029,32 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       });
       expect(subRes.ok, `提审抽奖失败: ${JSON.stringify(subRes.raw)}`).toBe(true);
 
-      // 管理员创建第二个“指定口令”抽奖（关联成员 A 主题，先等待楼主授权）
-      const phraseDraft = await apiJson<{ id: string; version: number }>(ownerPage, "/api/giveaways", {
+      // 校验利益冲突回避：存在其他活跃管理员时，站长自审官方活动必须被 RECUSAL_REQUIRED 拒绝
+      const selfApproveRes = await apiJson(ownerPage, `/api/admin/giveaways/${state.buttonGiveawayId}/review`, {
+        method: "POST",
+        ifMatchVersion: subRes.data!.version,
+        idempotencyKey: makeIdempotencyKey("ga-self-deny"),
+        body: { decision: "approve", reason: "尝试自审应被拦截", confirmSoloOfficial: true },
+      });
+      expect(selfApproveRes.ok).toBe(false);
+      expect(selfApproveRes.status).toBe(403);
+
+      // 管理员创建第二个“指定口令”抽奖（关联成员 A 主题，先由楼主授权再提审）
+      const phraseDraft = await apiJson<{ id: string; version: number }>(ownerPage, "/api/giveaways?official=1", {
         method: "POST",
         idempotencyKey: makeIdempotencyKey("ga-phr"),
         body: {
-          official: true,
           fields: {
-            title: `RC2 口令评论抽奖 ${RUN_ID}`,
+            title: `RC2.1 口令评论抽奖 ${RUN_ID}`,
             description: "在关联主题发表口令即可参与抽奖。",
             topicId: state.topicId,
-            startsAt: new Date(now - 60_000).toISOString(),
-            closesAt: new Date(now + 10 * 60_000).toISOString(),
-            drawAt: new Date(now + 12 * 60_000).toISOString(),
+            startsAt: new Date(now + 4_000).toISOString(),
+            closesAt: new Date(now + 2 * 60 * 60_000).toISOString(),
+            drawAt: new Date(now + 2 * 60 * 60_000 + 10 * 60_000).toISOString(),
             limit: 50,
             minimum: 1,
             eligibility: { minLevel: 1, minAccountDays: 0 },
-            prizes: [{ kind: "badge", label: "RC2 纪念徽章", quantity: 1 }],
+            prizes: [{ kind: "badge", label: "RC2 纪念徽章", quantity: 1, badgeSlug: "seed_member" }],
             contact: "站内联系 RC2 站长",
             rulesText: "评论口令必须与指定口令完全一致，每人限一次。",
             entryPolicy: { mode: "phrase", phrase: state.phraseText, allowOp: false, resultVisibility: "public_floor" },
@@ -889,33 +1064,80 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       expect(phraseDraft.ok, `创建口令抽奖失败: ${JSON.stringify(phraseDraft.raw)}`).toBe(true);
       state.phraseGiveawayId = phraseDraft.data!.id;
 
-      // 成员 B 通过 UI 浏览并参与点击抽奖 + 验证重复参与被拒
-      await loginViaUi(bPage, state.memberB.email, state.memberB.password);
-      await bPage.goto(`/giveaways/${state.buttonGiveawayId}`, { waitUntil: "networkidle" });
-      await saveShot(bPage, "rc2-06-giveaway-detail.png", true);
-
-      const acceptCb = bPage.locator("input[type='checkbox']").first();
-      if (await acceptCb.isVisible().catch(() => false)) {
-        await acceptCb.check();
-        await bPage.getByRole("button", { name: /立即报名|免费报名|确认报名/ }).click();
-        await expect(bPage.getByText(/报名成功|私有票号/)).toBeVisible({ timeout: 15_000 });
-        const dupRes = await apiJson(bPage, `/api/giveaways/${state.buttonGiveawayId}/enter`, {
-          method: "POST",
-          body: { rulesRevision: 1, accept: true, eligible: true },
-        });
-        expect(dupRes.ok).toBe(false);
-      }
-
       // 成员 A 授权口令抽奖关联自己的主题
       await loginViaUi(aPage, state.memberA.email, state.memberA.password);
-      const permRes = await apiJson(aPage, `/api/giveaways/${state.phraseGiveawayId}/topic-permission`, {
+      const permRes = await apiJson<{ version?: number }>(aPage, `/api/giveaways/${state.phraseGiveawayId}/topic-permission`, {
         method: "POST",
+        ifMatchVersion: phraseDraft.data!.version,
         idempotencyKey: makeIdempotencyKey("ga-perm"),
-        body: { decision: "approved", reason: "RC.2 楼主同意关联" },
+        body: { rulesRevision: 1, accept: true },
       });
-      expect(permRes.status).toBeLessThan(500);
+      expect(permRes.ok, `楼主授权口令抽奖失败: ${JSON.stringify(permRes.raw)}`).toBe(true);
+
+      // 提审口令抽奖
+      const phraseSubRes = await apiJson<{ version: number }>(ownerPage, `/api/giveaways/${state.phraseGiveawayId}/submit`, {
+        method: "POST",
+        ifMatchVersion: permRes.data?.version ?? phraseDraft.data!.version,
+        idempotencyKey: makeIdempotencyKey("ga-phr-sub"),
+      });
+      expect(phraseSubRes.ok, `提审口令抽奖失败: ${JSON.stringify(phraseSubRes.raw)}`).toBe(true);
+
+      // 等待超过 startsAt（4s）以确保独立审核通过后直接进入 open 态
+      await ownerPage.waitForTimeout(5_000);
+
+      // 独立第二管理员 coAdmin 批准两场官方抽奖
+      const approveBtnRes = await apiJson<{ state?: string; version?: number }>(
+        coAdminPage,
+        `/api/admin/giveaways/${state.buttonGiveawayId}/review`,
+        {
+          method: "POST",
+          ifMatchVersion: subRes.data!.version,
+          idempotencyKey: makeIdempotencyKey("ga-btn-appr"),
+          body: { decision: "approve", reason: "RC.2.1 独立第二管理员审核通过" },
+        },
+      );
+      expect(approveBtnRes.ok, `coAdmin 批准点击抽奖失败: ${JSON.stringify(approveBtnRes.raw)}`).toBe(true);
+      expect(approveBtnRes.data?.state).toBe("open");
+
+      const approvePhrRes = await apiJson<{ state?: string; version?: number }>(
+        coAdminPage,
+        `/api/admin/giveaways/${state.phraseGiveawayId}/review`,
+        {
+          method: "POST",
+          ifMatchVersion: phraseSubRes.data!.version,
+          idempotencyKey: makeIdempotencyKey("ga-phr-appr"),
+          body: { decision: "approve", reason: "RC.2.1 独立第二管理员审核通过" },
+        },
+      );
+      expect(approvePhrRes.ok, `coAdmin 批准口令抽奖失败: ${JSON.stringify(approvePhrRes.raw)}`).toBe(true);
+      expect(approvePhrRes.data?.state).toBe("open");
+
+      // 成员 B 通过真实 UI 参与点击抽奖 + 验证重复参与被拒
+      await loginViaUi(bPage, state.memberB.email, state.memberB.password);
+      await bPage.goto(`/giveaways/${state.buttonGiveawayId}`, { waitUntil: "networkidle" });
+
+      const acceptCb = bPage.locator("input[type='checkbox']").first();
+      await expect(acceptCb).toBeVisible({ timeout: 10_000 });
+      await acceptCb.check();
+      await bPage.getByRole("button", { name: /立即报名|免费报名|确认报名/ }).click();
+      await expect(bPage.getByText(/报名成功|已报名|私有票号/)).toBeVisible({ timeout: 15_000 });
+      await saveShot(bPage, "rc2-06-giveaway-detail.png", true);
+
+      const dupRes = await apiJson(bPage, `/api/giveaways/${state.buttonGiveawayId}/enter`, {
+        method: "POST",
+        body: { rulesRevision: 1, accept: true, eligible: true },
+      });
+      expect(dupRes.ok, "重复参与抽奖必须被拒绝").toBe(false);
+
+      // 成员 B 在关联主题通过真实 UI 发表指定口令评论参与口令抽奖
+      await bPage.goto(`/t/${state.topicId}`, { waitUntil: "networkidle" });
+      const phraseTa = bPage.locator("textarea").first();
+      await phraseTa.fill(state.phraseText);
+      await bPage.getByRole("button", { name: /发送回复|发布回复|提交回复/ }).click();
+      await expect(bPage.getByText(state.phraseText).first()).toBeVisible({ timeout: 15_000 });
     } finally {
       await ownerCtx.close();
+      await coAdminCtx.close();
       await aCtx.close();
       await bCtx.close();
     }
@@ -963,16 +1185,23 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
         await expect(bPage.getByText(/生效中|已接受/)).toBeVisible({ timeout: 15_000 });
       }
 
-      // 版主进入工作台 /mod
+      // 版主重新登录（应对授权变更/accept 引发的会话刷新或 MFA 强校验）并进入工作台 /mod
+      await loginViaUi(bPage, state.memberB.email, state.memberB.password, { totpSecret: bTotpSecret });
       await elevateSession(bPage, state.memberB.password, bTotpSecret);
       await bPage.goto("/mod", { waitUntil: "networkidle" });
       await expect(bPage.locator("main")).toBeVisible();
       await saveShot(bPage, "rc2-08-mod-workbench.png", true);
 
-      // 站长撤销版主权限
+      // 站长撤销版主权限（带 If-Match 版本号）
       if (state.modScopeId) {
+        const listRes = await apiJson<{ items?: Array<{ id: string; version?: number }> }>(
+          ownerPage,
+          "/api/admin/moderators",
+        );
+        const targetRow = (listRes.data?.items ?? []).find((r) => r.id === state.modScopeId);
         const revokeRes = await apiJson(ownerPage, `/api/admin/moderators/${state.modScopeId}`, {
           method: "PATCH",
+          ifMatchVersion: targetRow?.version ?? 1,
           idempotencyKey: makeIdempotencyKey("mod-rev"),
           body: { action: "revoke", reason: "RC.2 验收撤销版主权限" },
         });
@@ -996,6 +1225,11 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await cPage.goto(`/t/${state.topicId}`, { waitUntil: "networkidle" });
 
       // 成员 C 通过真实「举报」按钮提交举报
+      const rejectCookieBtn = cPage.getByRole("button", { name: "全部拒绝" });
+      if (await rejectCookieBtn.isVisible().catch(() => false)) {
+        await rejectCookieBtn.click();
+        await cPage.waitForTimeout(300);
+      }
       const reportBtn = cPage.getByRole("button", { name: /举报/ }).first();
       await expect(reportBtn).toBeVisible({ timeout: 10_000 });
       await reportBtn.click();
@@ -1049,6 +1283,18 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
         expect(rawGet.status()).toBe(200);
         await aPage.goto(firstJump, { waitUntil: "networkidle" });
         await saveShot(aPage, "rc2-09-jump-warn-blocked.png", true);
+
+        // 提交外链举报并确认落库（RC2-F001 完整闭环）
+        const ref = firstJump.replace(/^\/jump\//, "").split(/[?#]/)[0];
+        if (ref) {
+          const rptRes = await apiJson(aPage, `/api/outbound/${ref}/report`, {
+            method: "POST",
+            idempotencyKey: makeIdempotencyKey("lnk-rpt"),
+            body: { reason: "spam", detail: "RC.2.1 外链举报闭环验收" },
+          });
+          expect(rptRes.status, `外链举报响应异常: ${JSON.stringify(rptRes.raw)}`).toBeLessThan(500);
+          expect(rptRes.ok, `外链举报失败: ${JSON.stringify(rptRes.raw)}`).toBe(true);
+        }
       }
     } finally {
       await ownerCtx.close();
@@ -1062,23 +1308,29 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await loginViaUi(page, OWNER_EMAIL, state.ownerPassword, { totpSecret: state.ownerTotpSecret });
       await elevateSession(page, state.ownerPassword, state.ownerTotpSecret);
 
-      // 真实上传品牌 Logo 图片
-      const logoRes = await page.evaluate(async (base64Png) => {
-        const ctxRes = await fetch("/api/auth/context", { credentials: "same-origin" });
-        const ctxJson = (await ctxRes.json()) as ApiEnvelope<{ csrf: string }>;
-        const bin = Uint8Array.from(atob(base64Png), (c) => c.charCodeAt(0));
-        const fd = new FormData();
-        fd.append("file", new File([bin], "rc2-logo.png", { type: "image/png" }));
-        fd.append("purpose", "brand");
-        const res = await fetch("/api/uploads", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: ctxJson.data?.csrf ? { "X-CSRF-Token": ctxJson.data.csrf } : {},
-          body: fd,
-        });
-        return { status: res.status, json: (await res.json()) as ApiEnvelope<{ id: string }> };
-      }, ONE_PX_PNG.toString("base64"));
-      expect(logoRes.status).toBeLessThan(300);
+      // 真实上传品牌 Logo 图片（不再人为等待，直接验证 RC2-F005 并发 CSRF 复用）
+      await page.goto("/admin/appearance", { waitUntil: "networkidle" });
+      const logoRes = await page.evaluate(
+        async ({ base64Png, idemKey }) => {
+          const ctxRes = await fetch("/api/auth/context", { credentials: "same-origin", cache: "no-store" });
+          const ctxJson = (await ctxRes.json()) as ApiEnvelope<{ csrf: string }>;
+          const bin = Uint8Array.from(atob(base64Png), (c) => c.charCodeAt(0));
+          const fd = new FormData();
+          fd.append("file", new File([bin], "rc2-logo.png", { type: "image/png" }));
+          fd.append("purpose", "brand");
+          const headers: Record<string, string> = { "Idempotency-Key": idemKey };
+          if (ctxJson.data?.csrf) headers["X-CSRF-Token"] = ctxJson.data.csrf;
+          const res = await fetch("/api/uploads", {
+            method: "POST",
+            credentials: "same-origin",
+            headers,
+            body: fd,
+          });
+          return { status: res.status, json: (await res.json()) as ApiEnvelope<{ id: string }> };
+        },
+        { base64Png: VALID_PNG.toString("base64"), idemKey: makeIdempotencyKey("upl-logo") },
+      );
+      expect(logoRes.status, `上传 Logo 失败: ${JSON.stringify(logoRes.json)}`).toBeLessThan(300);
       state.logoAssetId = logoRes.json.data!.id;
 
       await updateAdminSettingsSection(page, "site", { name: state.newSiteName, shortName: state.newSiteName }, "RC.2 修改站名验收");

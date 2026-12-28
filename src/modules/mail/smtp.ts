@@ -221,7 +221,16 @@ function isHostInAllowlist(host: string, allowlist: readonly string[]): boolean 
 function isDevMailpitTarget(host: string, port: number, appEnv: string): boolean {
   if (appEnv === "production") return false;
   const h = host.toLowerCase();
-  return (h === "127.0.0.1" || h === "localhost" || h === "mailpit") && (port === 1025 || port === 1027);
+  if (h !== "127.0.0.1" && h !== "localhost" && h !== "mailpit") return false;
+  if (port === 1025 || port === 1027) return true;
+  const envMailpitPortRaw = process.env.MAILPIT_SMTP_PORT?.trim();
+  if (envMailpitPortRaw && /^\d+$/.test(envMailpitPortRaw)) {
+    const envPort = Number.parseInt(envMailpitPortRaw, 10);
+    if (envPort >= 1 && envPort <= 65535 && port === envPort) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -390,8 +399,11 @@ export function parseBootstrapSmtpConfig(options: {
   }
 
   const port = parsed.port ? Number(parsed.port) : defaultPort;
-  const fromEmail = (options.fromEmail ?? process.env.BOOTSTRAP_FROM ?? "noreply@openforum.local").trim();
-  const fromName = (options.fromName ?? "OpenForum").trim();
+  const rawFrom = (options.fromEmail ?? process.env.BOOTSTRAP_FROM ?? "noreply@openforum.local").trim();
+  const rfc5322Match = rawFrom.match(/^(?:"?([^"<]+?)"?\s*)?<([^<>\s]+@[^<>\s]+)>$/);
+  const fromEmail = rfc5322Match ? rfc5322Match[2]!.trim() : rawFrom;
+  const parsedFromName = rfc5322Match?.[1]?.trim();
+  const fromName = (options.fromName ?? parsedFromName ?? "OpenForum").trim();
 
   return {
     host: parsed.hostname,

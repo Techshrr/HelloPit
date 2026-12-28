@@ -302,7 +302,7 @@ class PgSiteRepositoryTx implements SiteRepositoryTx {
     const readiness = validateLegalPublicationReadiness({
       operator: parsedOperator,
       enabledServices,
-      isProduction: process.env.NODE_ENV === "production",
+      isProduction: (process.env.APP_ENV ?? "").trim().toLowerCase() === "production",
     });
 
     const pubDocsRes = await this.client.query<{ slug: string }>(

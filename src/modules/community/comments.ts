@@ -564,14 +564,18 @@ export async function publishPendingComment(params: {
       now,
     });
 
-    // 审核通过后补发互动通知与可选邮件
-    const [cmAuthorRes, parentAuthorRes, pubCommunityCfg] = await Promise.all([
-      client.query<{ display_name: string }>(`SELECT "display_name" FROM "users" WHERE "id" = $1`, [cm.author_id]),
-      cm.parent_id
-        ? client.query<{ author_id: string }>(`SELECT "author_id"::text FROM "comments" WHERE "id" = $1`, [cm.parent_id])
-        : Promise.resolve({ rows: [] as Array<{ author_id: string }> }),
-      getEffectiveRuntimeSection("community"),
-    ]);
+    // 审核通过后补发互动通知与可选邮件（避免同一 PoolClient 并发 query 触发 pg 弃用告警，RC2-OPS-06）
+    const cmAuthorRes = await client.query<{ display_name: string }>(
+      `SELECT "display_name" FROM "users" WHERE "id" = $1`,
+      [cm.author_id],
+    );
+    const parentAuthorRes = cm.parent_id
+      ? await client.query<{ author_id: string }>(
+          `SELECT "author_id"::text FROM "comments" WHERE "id" = $1`,
+          [cm.parent_id],
+        )
+      : { rows: [] as Array<{ author_id: string }> };
+    const pubCommunityCfg = await getEffectiveRuntimeSection("community");
     const pubPageSize = pubCommunityCfg.repliesPerPage ?? REPLIES_PER_PAGE;
     await dispatchCommentNotifications(client, {
       topicId,

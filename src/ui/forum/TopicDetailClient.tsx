@@ -287,6 +287,7 @@ export function ReactionActionBar({
           type="button"
           disabled={busy === "vote" || isSelf}
           aria-pressed={vote === "like"}
+          aria-label={isSelf ? "不能给自己点赞" : vote === "like" ? `取消点赞，当前 ${likes}` : `点赞，当前 ${likes}`}
           title={isSelf ? "不能给自己点赞" : vote === "like" ? "取消点赞" : "点赞"}
           onClick={() => handleVote("like")}
           className={cn(
@@ -305,6 +306,7 @@ export function ReactionActionBar({
           type="button"
           disabled={busy === "vote" || isSelf}
           aria-pressed={vote === "dislike"}
+          aria-label={isSelf ? "不能给自己反对" : vote === "dislike" ? "取消反对" : "反对"}
           title={isSelf ? "不能给自己反对" : vote === "dislike" ? "取消反对" : "反对"}
           onClick={() => handleVote("dislike")}
           className={cn(

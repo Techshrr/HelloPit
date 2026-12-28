@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { Pool } from "pg";
 import { closeAllPools } from "../db/client";
 import { parseEnv } from "../lib/env";
@@ -265,9 +268,21 @@ async function main(): Promise<void> {
 
   consumer.start();
 
+  const heartbeatFile =
+    process.env.WORKER_HEARTBEAT_FILE?.trim() || path.join(os.tmpdir(), "openforum-worker-heartbeat");
+  const writeHeartbeat = () => {
+    try {
+      fs.writeFileSync(heartbeatFile, String(Date.now()), "utf8");
+    } catch {
+      // 只读环境忽略心跳文件写入失败
+    }
+  };
+  writeHeartbeat();
+
   const heartbeat = setInterval(() => {
+    writeHeartbeat();
     logger.debug("worker.heartbeat", { status: "running" });
-  }, 60_000);
+  }, 30_000);
   heartbeat.unref?.();
 
   let shuttingDown = false;

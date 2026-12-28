@@ -13,6 +13,12 @@ import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings
 import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import { enqueueNotification } from "@/modules/notifications/service";
 import { clearAcceptanceIfMatches } from "@/modules/community/topics";
+import {
+  applyOutboundJumpMap,
+  createOutboundLinks,
+  renderMarkdown,
+} from "@/modules/community/render";
+import { recordTaskEvent } from "@/modules/tasks/service";
 import { settlePendingCommentEntryOnPublish } from "@/modules/giveaways/comment-entry-hook";
 import {
   applyInviteCoordinationPenalty,
@@ -1402,25 +1408,65 @@ export async function executeModerationAction(params: {
             );
             nextFloor = bump.rows[0]!.last_floor;
           }
-          const updatedCm = await client.query<{ version: string }>(
+          const updatedCm = await client.query<{ version: string; body_html: string }>(
             `UPDATE "comments"
              SET "status" = 'published', "floor" = $2, "published_at" = COALESCE("published_at", $3),
                  "version" = "version" + 1, "updated_at" = $3
              WHERE "id" = $1
-             RETURNING "version"::text`,
+             RETURNING "version"::text, "body_html"`,
             [c.id, nextFloor, now],
           );
+          const approvedCmVersion = Number(updatedCm.rows[0]!.version);
+          // 同步回填待审回复中的外链 /jump/{ref}（RC2-F001）
+          if (c.status === "pending_review" || updatedCm.rows[0]!.body_html.includes("data-outbound-token")) {
+            const renderedCm = await renderMarkdown(c.body_md, {
+              appUrl: process.env.APP_URL ?? "http://127.0.0.1:3000",
+              isPreview: false,
+            });
+            if (renderedCm.outboundLinks.length > 0) {
+              const existingCmLinks = await client.query<{ cnt: string }>(
+                `SELECT count(*)::text AS cnt FROM "outbound_links"
+                 WHERE "source_type" = 'comment' AND "source_id" = $1 AND "state" = 'active'`,
+                [c.id],
+              );
+              if (Number(existingCmLinks.rows[0]?.cnt ?? "0") === 0) {
+                const jumpMap = await createOutboundLinks(client, {
+                  sourceType: "comment",
+                  sourceId: c.id,
+                  sourceVersion: approvedCmVersion,
+                  links: renderedCm.outboundLinks,
+                });
+                const finalCmHtml = applyOutboundJumpMap(renderedCm.html, jumpMap);
+                await client.query(`UPDATE "comments" SET "body_html" = $2 WHERE "id" = $1`, [
+                  c.id,
+                  finalCmHtml,
+                ]);
+              }
+            }
+          }
           // 同步结算该待审评论可能关联的评论抽奖报名意图（R019/R021）
           if (c.status === "pending_review") {
             await settlePendingCommentEntryOnPublish(client, {
               topicId: c.topic_id,
               commentId: c.id,
-              commentVersion: Number(updatedCm.rows[0]!.version),
+              commentVersion: approvedCmVersion,
               commentAuthorId: c.author_id,
               bodyMd: c.body_md,
               assignedFloor: Number(nextFloor),
               now,
             });
+            await client.query(
+              `INSERT INTO "outbox" ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+               VALUES ($1, 'comment.published', $2, $3, $4::jsonb, 'pending', 0, $5)
+               ON CONFLICT ("event_key") DO NOTHING`,
+              [
+                `comment.published:${c.id}:v${approvedCmVersion}`,
+                c.id,
+                approvedCmVersion,
+                JSON.stringify({ commentId: c.id, topicId: c.topic_id, authorId: c.author_id }),
+                now,
+              ],
+            );
           }
         } else if (params.action === "reject" || params.action === "hide") {
           await client.query(
@@ -1586,10 +1632,13 @@ export async function executeModerationAction(params: {
         id: string;
         author_id: string;
         category_id: string;
+        kind: string;
+        body_md: string;
+        body_html: string;
         status: string;
         version: string;
       }>(
-        `SELECT "id"::text, "author_id"::text, "category_id"::text, "status", "version"::text
+        `SELECT "id"::text, "author_id"::text, "category_id"::text, "kind", "body_md", "body_html", "status", "version"::text
          FROM "topics" WHERE "id" = $1 FOR UPDATE`,
         [id],
       );
@@ -1618,10 +1667,109 @@ export async function executeModerationAction(params: {
       );
 
       if (params.action === "approve") {
-        await client.query(
-          `UPDATE "topics" SET "status" = 'published', "published_at" = COALESCE("published_at", $2), "last_bump_at" = COALESCE("last_bump_at", $2), "version" = "version" + 1, "updated_at" = $2 WHERE "id" = $1`,
+        const wasPendingReview = topic.status === "pending_review";
+        const approvedRes = await client.query<{ version: string }>(
+          `UPDATE "topics"
+           SET "status" = 'published',
+               "published_at" = COALESCE("published_at", $2),
+               "last_bump_at" = COALESCE("last_bump_at", $2),
+               "version" = "version" + 1,
+               "updated_at" = $2
+           WHERE "id" = $1
+           RETURNING "version"::text`,
           [topic.id, now],
         );
+        const approvedVersion = Number(approvedRes.rows[0]!.version);
+
+        // RC2-F001：沙盒待审主题审核放行时回填 outbound_links 与 /jump/{ref}
+        if (wasPendingReview || topic.body_html.includes("data-outbound-token")) {
+          const renderedTopic = await renderMarkdown(topic.body_md, {
+            appUrl: process.env.APP_URL ?? "http://127.0.0.1:3000",
+            isPreview: false,
+          });
+          if (renderedTopic.outboundLinks.length > 0) {
+            const existingLinks = await client.query<{ cnt: string }>(
+              `SELECT count(*)::text AS cnt FROM "outbound_links"
+               WHERE "source_type" = 'topic' AND "source_id" = $1 AND "state" = 'active'`,
+              [topic.id],
+            );
+            if (Number(existingLinks.rows[0]?.cnt ?? "0") === 0) {
+              const jumpMap = await createOutboundLinks(client, {
+                sourceType: "topic",
+                sourceId: topic.id,
+                sourceVersion: approvedVersion,
+                links: renderedTopic.outboundLinks,
+              });
+              const finalHtml = applyOutboundJumpMap(renderedTopic.html, jumpMap);
+              await client.query(`UPDATE "topics" SET "body_html" = $2 WHERE "id" = $1`, [
+                topic.id,
+                finalHtml,
+              ]);
+            }
+          }
+        }
+
+        // 审核放行后补发标签计数、搜索同步、成长延时成熟事件与 first_topic 任务（RC2-F008）
+        if (wasPendingReview) {
+          await client.query(
+            `UPDATE "tags" SET "usage" = "usage" + 1
+             WHERE "id" IN (SELECT "tag_id" FROM "topic_tags" WHERE "topic_id" = $1)`,
+            [topic.id],
+          );
+          await client.query(
+            `INSERT INTO "outbox"
+               ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+             VALUES ($1, 'topic.published', $2, $3, $4::jsonb, 'pending', 0, $5)
+             ON CONFLICT ("event_key") DO NOTHING`,
+            [
+              `topic.published:${topic.id}:v${approvedVersion}`,
+              topic.id,
+              approvedVersion,
+              JSON.stringify({
+                topicId: topic.id,
+                authorId: topic.author_id,
+                categoryId: topic.category_id,
+                kind: topic.kind,
+              }),
+              now,
+            ],
+          );
+
+          const growthCfg = await getEffectiveRuntimeSection("growth");
+          const matureAt = new Date(now.getTime() + (growthCfg.events.matureHours ?? 24) * 3600_000);
+          await client.query(
+            `INSERT INTO "outbox"
+               ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+             VALUES ($1, 'content.matured', $2, 1, $3::jsonb, 'pending', 0, $4)
+             ON CONFLICT ("event_key") DO NOTHING`,
+            [
+              `content.matured:topic:${topic.id}`,
+              topic.author_id,
+              JSON.stringify({
+                userId: topic.author_id,
+                sourceKey: `topic:${topic.id}`,
+                rawXp: growthCfg.events.topic.xp,
+                reason: "主题公开满期成长奖励",
+              }),
+              matureAt,
+            ],
+          );
+
+          await client.query("SAVEPOINT sp_approve_first_topic");
+          try {
+            await recordTaskEvent(client, {
+              userId: topic.author_id,
+              event: "first_topic",
+              eventKey: `first_topic:${topic.id}`,
+              delta: 1,
+              now,
+            });
+            await client.query("RELEASE SAVEPOINT sp_approve_first_topic");
+          } catch {
+            await client.query("ROLLBACK TO SAVEPOINT sp_approve_first_topic").catch(() => {});
+            await client.query("RELEASE SAVEPOINT sp_approve_first_topic").catch(() => {});
+          }
+        }
       } else if (params.action === "reject" || params.action === "hide") {
         await client.query(
           `UPDATE "topics" SET "status" = 'hidden', "version" = "version" + 1, "updated_at" = $2 WHERE "id" = $1`,

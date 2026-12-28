@@ -160,42 +160,43 @@ export async function runContentRiskPipeline(
   const since30d = new Date(params.now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const since5m = new Date(params.now.getTime() - 5 * 60 * 1000);
 
-  const [fpRes, spamRes, burstRes] = await Promise.all([
-    params.client.query<{
-      fingerprint: string;
-      resource_id: string;
-      author_id: string | null;
-    }>(
-      `SELECT rs."fingerprint", rs."resource_id"::text,
-              CASE
-                WHEN rs."kind" = 'topic' THEN t."author_id"::text
-                WHEN rs."kind" = 'comment' THEN cm."author_id"::text
-                ELSE NULL
-              END AS author_id
-       FROM "risk_signals" rs
-       LEFT JOIN "topics" t ON rs."kind" = 'topic' AND t."id" = rs."resource_id"
-       LEFT JOIN "comments" cm ON rs."kind" = 'comment' AND cm."id" = rs."resource_id"
-       WHERE rs."fingerprint" IS NOT NULL
-         AND rs."created_at" >= $1
-       ORDER BY rs."created_at" DESC
-       LIMIT 200`,
-      [since24h],
-    ),
-    params.client.query<{ cnt: string }>(
-      `SELECT count(*)::text AS cnt
-       FROM "cases" cs
-       LEFT JOIN "topics" t ON cs."kind" IN ('report_topic', 'risk_topic', 'turnstile_topic') AND t."id" = cs."resource_id"
-       LEFT JOIN "comments" cm ON cs."kind" IN ('report_comment', 'risk_comment', 'turnstile_comment') AND cm."id" = cs."resource_id"
-       WHERE cs."decision" = 'confirm'
-         AND cs."decided_at" >= $1
-         AND (
-           (cs."kind" IN ('report_topic', 'risk_topic', 'turnstile_topic') AND t."author_id" = $2)
-           OR (cs."kind" IN ('report_comment', 'risk_comment', 'turnstile_comment') AND cm."author_id" = $2)
-         )`,
-      [since30d, params.userId],
-    ),
+  // 避免同一 PoolClient 并发 query 触发 pg 弃用告警（RC2-OPS-06）
+  const fpRes = await params.client.query<{
+    fingerprint: string;
+    resource_id: string;
+    author_id: string | null;
+  }>(
+    `SELECT rs."fingerprint", rs."resource_id"::text,
+            CASE
+              WHEN rs."kind" = 'topic' THEN t."author_id"::text
+              WHEN rs."kind" = 'comment' THEN cm."author_id"::text
+              ELSE NULL
+            END AS author_id
+     FROM "risk_signals" rs
+     LEFT JOIN "topics" t ON rs."kind" = 'topic' AND t."id" = rs."resource_id"
+     LEFT JOIN "comments" cm ON rs."kind" = 'comment' AND cm."id" = rs."resource_id"
+     WHERE rs."fingerprint" IS NOT NULL
+       AND rs."created_at" >= $1
+     ORDER BY rs."created_at" DESC
+     LIMIT 200`,
+    [since24h],
+  );
+  const spamRes = await params.client.query<{ cnt: string }>(
+    `SELECT count(*)::text AS cnt
+     FROM "cases" cs
+     LEFT JOIN "topics" t ON cs."kind" IN ('report_topic', 'risk_topic', 'turnstile_topic') AND t."id" = cs."resource_id"
+     LEFT JOIN "comments" cm ON cs."kind" IN ('report_comment', 'risk_comment', 'turnstile_comment') AND cm."id" = cs."resource_id"
+     WHERE cs."decision" = 'confirm'
+       AND cs."decided_at" >= $1
+       AND (
+         (cs."kind" IN ('report_topic', 'risk_topic', 'turnstile_topic') AND t."author_id" = $2)
+         OR (cs."kind" IN ('report_comment', 'risk_comment', 'turnstile_comment') AND cm."author_id" = $2)
+       )`,
+    [since30d, params.userId],
+  );
+  const burstRes =
     params.kind === "comment"
-      ? params.client.query<{ cnt: string }>(
+      ? await params.client.query<{ cnt: string }>(
           `SELECT count(DISTINCT t."category_id")::text AS cnt
            FROM "comments" cm
            INNER JOIN "topics" t ON t."id" = cm."topic_id"
@@ -204,8 +205,7 @@ export async function runContentRiskPipeline(
              AND length(cm."body_md") >= 100`,
           [params.userId, since5m],
         )
-      : Promise.resolve({ rows: [{ cnt: "0" }] }),
-  ]);
+      : { rows: [{ cnt: "0" }] };
 
   const recentFingerprints = fpRes.rows
     .filter((r): r is { fingerprint: string; resource_id: string; author_id: string } =>

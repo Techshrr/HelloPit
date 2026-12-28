@@ -4,12 +4,15 @@ import {
   CSRF_COOKIE_MAX_AGE_SECONDS,
   appendSetCookies,
   buildNamedSetCookieHeader,
+  csrfSubjectForContext,
   ensureBrowserId,
   getCurrentSessionFromRequest,
   issueCsrfToken,
+  readCsrfCookie,
   resolveAppUrl,
   resolveAuthCookieNames,
 } from "@/modules/identity/http-helpers";
+import { verifyCsrfToken } from "@/lib/http/security";
 import { readPublicRegistrationContext } from "@/modules/identity/registration";
 
 export const runtime = "nodejs";
@@ -21,7 +24,28 @@ export const GET = withApiHandler(
     const names = resolveAuthCookieNames(appUrl);
     const session = await getCurrentSessionFromRequest(request, appUrl);
     const { browserId, browserHash, isNew } = ensureBrowserId(request, names);
-    const csrf = issueCsrfToken(session, browserHash);
+    const existingCsrf = readCsrfCookie(request, names);
+    const csrfSecret =
+      process.env.CSRF_SECRET?.trim() ||
+      process.env.SESSION_PEPPER?.trim() ||
+      process.env.APP_ENCRYPTION_KEY?.trim() ||
+      "";
+    const subject = csrfSubjectForContext(session, browserHash);
+    let canReuseExisting = false;
+    if (existingCsrf && csrfSecret) {
+      try {
+        verifyCsrfToken({
+          secret: csrfSecret,
+          headerToken: existingCsrf,
+          cookieToken: existingCsrf,
+          subject,
+        });
+        canReuseExisting = true;
+      } catch {
+        canReuseExisting = false;
+      }
+    }
+    const csrf = canReuseExisting ? existingCsrf! : issueCsrfToken(session, browserHash);
 
     const regCtx = await readPublicRegistrationContext();
     const methods: Array<"password" | "google" | "github" | "onetap"> = ["password"];
@@ -51,16 +75,18 @@ export const GET = withApiHandler(
         }),
       );
     }
-    cookies.push(
-      buildNamedSetCookieHeader({
-        name: names.csrf,
-        value: csrf,
-        maxAgeSeconds: CSRF_COOKIE_MAX_AGE_SECONDS,
-        secure: names.secure,
-        httpOnly: true,
-        sameSite: "lax",
-      }),
-    );
+    if (!canReuseExisting) {
+      cookies.push(
+        buildNamedSetCookieHeader({
+          name: names.csrf,
+          value: csrf,
+          maxAgeSeconds: CSRF_COOKIE_MAX_AGE_SECONDS,
+          secure: names.secure,
+          httpOnly: true,
+          sameSite: "lax",
+        }),
+      );
+    }
 
     const headers = new Headers();
     appendSetCookies(headers, cookies);

@@ -937,25 +937,24 @@ export async function getWalletSnapshot(
   try {
     const walletId = await ensureUserWallet(client, userId);
     const { startUtc, endUtc } = getLocalDayBoundsUtc(new Date(), timezone);
-    const [walletRes, userRes, dailyRes] = await Promise.all([
-      client.query<{ balance: string; frozen: string }>(
-        `SELECT "balance"::text, "frozen"::text FROM "wallets" WHERE "id" = $1`,
-        [walletId],
-      ),
-      client.query<{ sandbox_until: Date }>(
-        `SELECT "sandbox_until" FROM "users" WHERE "id" = $1`,
-        [userId],
-      ),
-      client.query<{ count: string }>(
-        `SELECT COUNT(*)::text AS count
-         FROM "transfers"
-         WHERE "from_id" = $1
-           AND "kind" = 'tip'
-           AND "created_at" >= $2
-           AND "created_at" < $3`,
-        [walletId, startUtc, endUtc],
-      ),
-    ]);
+    // 避免同一 PoolClient 并发 query 触发 pg 弃用告警（RC2-OPS-06）
+    const walletRes = await client.query<{ balance: string; frozen: string }>(
+      `SELECT "balance"::text, "frozen"::text FROM "wallets" WHERE "id" = $1`,
+      [walletId],
+    );
+    const userRes = await client.query<{ sandbox_until: Date }>(
+      `SELECT "sandbox_until" FROM "users" WHERE "id" = $1`,
+      [userId],
+    );
+    const dailyRes = await client.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count
+       FROM "transfers"
+       WHERE "from_id" = $1
+         AND "kind" = 'tip'
+         AND "created_at" >= $2
+         AND "created_at" < $3`,
+      [walletId, startUtc, endUtc],
+    );
     const balance = BigInt(walletRes.rows[0]?.balance ?? "0");
     const frozen = BigInt(walletRes.rows[0]?.frozen ?? "0");
     const available = balance > frozen ? balance - frozen : 0n;

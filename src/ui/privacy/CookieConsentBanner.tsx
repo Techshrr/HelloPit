@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import type { ServiceChoices } from "@/contracts/account";
+import { getCsrfToken } from "@/ui/forum/api-client";
 
 const DEFAULT_DENIED: ServiceChoices = {
   identityPrompt: false,
@@ -51,11 +52,10 @@ export function CookieConsentBanner({
   React.useEffect(() => {
     if (!visible) return;
     let active = true;
-    fetch("/api/auth/context", { credentials: "same-origin", cache: "no-store" })
-      .then((r) => r.json() as Promise<{ ok?: boolean; data?: { csrf?: string } }>)
-      .then((json) => {
-        if (active && json.ok && json.data?.csrf) {
-          setCsrf(json.data.csrf);
+    getCsrfToken()
+      .then((token) => {
+        if (active && token) {
+          setCsrf(token);
         }
       })
       .catch(() => undefined);
@@ -70,21 +70,8 @@ export function CookieConsentBanner({
     setSaving(true);
     setError(null);
     try {
-      let token = csrf;
-      if (!token) {
-        const ctxRes = await fetch("/api/auth/context", {
-          credentials: "same-origin",
-          cache: "no-store",
-        });
-        const ctxJson = (await ctxRes.json().catch(() => null)) as {
-          ok?: boolean;
-          data?: { csrf?: string };
-        } | null;
-        if (ctxJson?.ok && ctxJson.data?.csrf) {
-          token = ctxJson.data.csrf;
-          setCsrf(token);
-        }
-      }
+      const token = csrf || (await getCsrfToken().catch(() => ""));
+      if (token && !csrf) setCsrf(token);
       const res = await fetch("/api/preferences", {
         method: "PUT",
         credentials: "same-origin",
@@ -116,9 +103,9 @@ export function CookieConsentBanner({
     <aside
       role="region"
       aria-label="Cookie 与隐私偏好"
-      className="fixed right-4 bottom-4 left-4 z-50 mx-auto max-w-[680px] rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 p-3 shadow-lg backdrop-blur-sm sm:p-4"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mx-auto flex max-w-[1060px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1 text-[13px] leading-5 text-[var(--text)]">
           <p className="m-0 font-medium">我们仅在必要时使用 Cookie</p>
           <p className="m-0 text-[var(--muted)]">

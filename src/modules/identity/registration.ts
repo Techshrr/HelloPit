@@ -272,7 +272,7 @@ export async function loadLockedRegistrationPolicy(
   }>(
     `SELECT "id"::text, "slug", "locale", "revision"::text
      FROM "legal_documents"
-     WHERE "mandatory" = true
+     WHERE ("mandatory" = true OR "slug" IN ('terms', 'privacy', 'guidelines'))
        AND "status" = 'published'
        AND "locale" = $1
      ORDER BY "slug" ASC, "revision" DESC
@@ -296,7 +296,7 @@ export async function loadLockedRegistrationPolicy(
     }>(
       `SELECT "id"::text, "slug", "locale", "revision"::text
        FROM "legal_documents"
-       WHERE "mandatory" = true
+       WHERE ("mandatory" = true OR "slug" IN ('terms', 'privacy', 'guidelines'))
          AND "status" = 'published'
        ORDER BY "slug" ASC, "revision" DESC
        FOR SHARE`,

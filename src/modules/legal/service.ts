@@ -277,7 +277,11 @@ export function isMajorLegalChange(params: {
   if (!MANDATORY_LEGAL_SLUGS.has(params.slug)) {
     return false;
   }
-  if (params.previousChecksum && params.previousChecksum === params.nextChecksum) {
+  // 首次发布必选条款必须强制标记为 mandatory，防止注册页取不到必选政策（RC2-F004）
+  if (params.previousChecksum === null) {
+    return true;
+  }
+  if (params.previousChecksum === params.nextChecksum) {
     return false;
   }
   return Boolean(params.explicitMandatory ?? true);
