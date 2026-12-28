@@ -112,7 +112,7 @@ export function SiteBrand({
         "min-w-0 font-bold tracking-[-0.02em] text-[var(--text)] [overflow-wrap:anywhere]",
         compact
           ? "text-[16px] leading-5 line-clamp-1"
-          : "text-[17px] leading-5 line-clamp-2 sm:text-[19px] sm:leading-6",
+          : "text-[16px] leading-5 line-clamp-1 sm:text-[19px] sm:leading-6 sm:line-clamp-2",
       )}
     >
       {shortName && compact ? shortName : safeName}

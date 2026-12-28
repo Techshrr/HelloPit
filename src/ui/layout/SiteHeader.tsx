@@ -400,7 +400,7 @@ export function SiteHeader({
               href="/search"
               aria-label="搜索"
               title="搜索"
-              className="of-press inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface min-[850px]:hidden"
+              className="of-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface min-[850px]:hidden"
             >
               <Search className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
             </Link>
@@ -411,7 +411,7 @@ export function SiteHeader({
                 href="/new"
                 aria-label="发布主题"
                 title="发布主题"
-                className="of-press inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] text-[var(--text)] of-hover-surface min-[850px]:hidden"
+                className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text)] of-hover-surface min-[420px]:inline-flex min-[850px]:hidden"
               >
                 <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
               </Link>
@@ -423,7 +423,7 @@ export function SiteHeader({
               onClick={toggleQuickTheme}
               aria-label={effectiveTheme === "dark" ? "切换为浅色主题" : "切换为深色主题"}
               title={effectiveTheme === "dark" ? "切换为浅色" : "切换为深色"}
-              className="of-press inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer"
+              className="of-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer"
             >
               {effectiveTheme === "dark" ? (
                 <Sun className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
@@ -438,7 +438,7 @@ export function SiteHeader({
               onClick={() => setModalOpen(true)}
               aria-label="打开显示偏好设置"
               title="显示偏好"
-              className="of-press inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer"
+              className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer min-[390px]:inline-flex"
             >
               <SlidersHorizontal
                 className="h-[18px] w-[18px]"
@@ -489,16 +489,17 @@ export function SiteHeader({
                 >
                   登录
                 </Link>
-                <Link
-                  href="/register"
-                  className={buttonClasses({
-                    variant: "primary",
-                    size: "sm",
-                    className: "hidden sm:inline-flex",
-                  })}
-                >
-                  注册
-                </Link>
+                <span className="hidden sm:inline-flex">
+                  <Link
+                    href="/register"
+                    className={buttonClasses({
+                      variant: "primary",
+                      size: "sm",
+                    })}
+                  >
+                    注册
+                  </Link>
+                </span>
               </>
             )}
           </div>

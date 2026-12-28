@@ -241,3 +241,23 @@
   3. `M8-03`（Q053）：如用户提供真实 Google/GitHub/One Tap/SMTP/Turnstile/S3-R2/镜像仓库凭据则执行实测，否则按规范保持 `PENDING_REAL_CREDENTIALS` 分列报告（绝不以模拟冒充真联调）。
   4. `M8-04`（Q054）：独立 10 项全项目终审（对照 `legacy-map.csv` 66 条、77 工作包、85 表、210 API、41 邮件、24 界面场景）与最终移交报告。
 - **无损恢复第一步**：周额度重置后回复“继续执行”，直接派发 `e2e-runner`（`gemini-helium-high`）编写 `playwright.config.ts` 与 `tests/e2e/**` 执行 M8-02 + M8-05，再由 `verifier`（`gemini-4-neon-xhigh`）逐图审阅并完成 M8-04 终审交付。
+
+
+## 2026-12-28 17:49 +08:00 · Wave 8 收官完成（76 / 77 本地可验工作包全部 PASS；M8-03 外部真实联调诚实分列）
+- **最终状态**：`M0–M7` 全量 + `M8-01`、`M8-02`、`M8-04`、`M8-05` 全部通过独立验收并签收（**76 / 77 工作包 `[x]`**）；仅 `M8-03`（`Q053` 真实 Google/GitHub/One Tap/生产 SMTP/Turnstile/S3-R2/授权镜像仓库/运营方主体签署）因无外部真实凭据按规范保留 `[ ]` 并如实登记于 `qa/provider-matrix.csv`（绝不以本地替身冒充真联调）。
+- **本轮实测捕获并闭环修复的真实生产级缺陷（6 项）**：
+  1. `P0` `Button.tsx` 导出 `buttonClasses()` 致 Next.js 16 SSR Client Reference 500 → 抽离无 `"use client"` 的 `src/ui/primitives/button-styles.ts` 并更新 `credits`/`maintenance`/`not-found`/`error` 直接导入，实测 standalone SSR chunk 零残留。
+  2. `P0` Windows `.next/standalone` 漏追踪 `sharp` `libvips` DLL 致 `/api/og/topic/[id]` 500 → `next.config.ts` 增加 `outputFileTracingIncludes`，实测 `libvips-42.dll` (19.2 MB) / `libvips-cpp-8.18.8.dll` (334 KB) 均已入包。
+  3. `P0` `.gitignore` 未锚定根目录误伤 4 条正式源码路由（`src/app/api/growth/history/route.ts`、`src/app/growth/history/page.tsx`、`src/app/api/uploads/{route,[id]/route}.ts`）→ 锚定 `/data/`、`/backups/`、`/uploads/`、`/tmp/`、`/history/`，实测 `src/` 零误伤且根目录 `/history/` 与 `.env` 严格忽略。
+  4. `P1` 320px 移动端顶栏横向溢出 32px 且未登录「注册」挤窄品牌 → `SiteHeader.tsx` 窄屏断点 + 外层 `<span className="hidden sm:inline-flex">`，`SiteBrand.tsx` 移动端 `line-clamp-1`。
+  5. `P1` `.of-prose` 表格边框/间距与 `pre` 右侧复制按钮遮挡 → 补齐 `globals.css` 表格网格线/横滚/标题间距与 `pre` `padding-right: 60px`，`layout.tsx` 补齐 `metadataBase`。
+  6. `P1` `tests/integration/m6-privacy-outbound.test.ts` `afterAll` 漏清 `outbox (link.reported)` → 补全 `aggregate_id` / `payload->>'caseId'` / `payload->>'linkId'` 清理条件并清理残留行。
+- **最终验收证据（均 exit 0）**：
+  - `pnpm verify:contracts`：PASS（180 paths / 210 operations / 210 unique operationIds, 16 settings sections, 0 conflicts, 0 `z.any()`）
+  - `pnpm typecheck` & `pnpm lint`：0 error / 0 warning
+  - `pnpm vitest run --no-file-parallelism`：**36 files / 260 tests passed**（含 `qa/outbound-cases.json` 16/16、`m6-privacy-outbound` 6/6 复跑通过）
+  - `pnpm build` & `pnpm worker:build`：PASS（Next.js 16.5.3 standalone + Worker TS）
+  - `pnpm exec playwright test`（Chromium 161 / Firefox 162 / WebKit 27.2，生产 standalone）：**29 passed / 4 skipped / 0 failed**（零 console error / 零 pageerror / 零 `>=500` 响应 / 原 `metadataBase` 告警清零）
+  - 真实浏览器截图：`artifacts/2026-12-28/*.png` 共 14 张全部经主控与 `verifier` 逐张 `read_file` 视觉复核通过
+  - PG 86 表全查：全部业务表为 `0`（`outbox=0`, `idempotency=0`, `users=0`, `topics=0`, `comments=0`, `releases=0`, `giveaways=0`），`settings` 保持 `site.name=OpenForum`、`site.public=false`、`features.giveaways=false`（`revision=1`），4 隔离容器均健康运行于 `127.0.0.1`。
+- **模型合规**：全程恢复后仅使用 Gemini 模型，Claude 模型零启用。

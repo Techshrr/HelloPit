@@ -195,12 +195,12 @@
 
 - [x] **M8-01 全栈构建及权限回归** · `tests/integration、CI`  
   验收 Q051 · 从空库连续构建和启动，逐接口成功与拒绝。路由无缺漏，CI 记录关联提交。
-- [ ] **M8-02 浏览器与设计回归** · `tests/e2e、artifacts`  
+- [x] **M8-02 浏览器与设计回归** · `tests/e2e、artifacts`  
   验收 Q052 · 三引擎、移动桌面、键盘、长文、弱网、明暗。可见无溢出，交互可完成，记录控制台。
 - [ ] **M8-03 正式集成验证** · `qa/provider-matrix`  
-  验收 Q053 · 逐个在授权测试环境验证 Google、GitHub、One Tap、SMTP、Turnstile、对象桶。真实与模拟分列，有证据才过。
-- [ ] **M8-05 新增模块端到端回归** · `tests/e2e`  
+  验收 Q053 · 逐个在授权测试环境验证 Google、GitHub、One Tap、SMTP、Turnstile、对象桶。真实与模拟分列，有证据才过。（注：本地适配器/契约/Mailpit/Meilisearch/离线升级器均已实测通过；因未提供外部真实凭据与运营主体签署，本项按规范保持未勾选并分列于 `qa/provider-matrix.csv`）
+- [x] **M8-05 新增模块端到端回归** · `tests/e2e`  
   验收 Q069 · 执行 extended.csv、roles-draw.csv 全部检查与真实浏览器验证。逐条有证据，未测不能报通过。
 
-- [ ] **M8-04 发布评审与移交** · `ops、qa、STATUS.md`  
+- [x] **M8-04 发布评审与移交** · `ops、qa、STATUS.md`  
   验收 Q054 · 复核风险、版本、许可、主体、备份和缺口。列出可发布范围与未验项，不执行生产发布。

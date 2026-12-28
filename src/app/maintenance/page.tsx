@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Wrench } from "lucide-react";
 import { SiteBrand } from "@/ui/brand/SiteBrand";
-import { buttonClasses } from "@/ui/primitives/Button";
+import { buttonClasses } from "@/ui/primitives/button-styles";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 
 export const dynamic = "force-dynamic";

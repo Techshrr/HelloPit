@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppFrame } from "@/ui/layout/AppFrame";
-import { buttonClasses } from "@/ui/primitives/Button";
+import { buttonClasses } from "@/ui/primitives/button-styles";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui/primitives/Table";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 

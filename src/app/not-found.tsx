@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { SearchX } from "lucide-react";
 import { SiteBrand } from "@/ui/brand/SiteBrand";
-import { buttonClasses } from "@/ui/primitives/Button";
+import { buttonClasses } from "@/ui/primitives/button-styles";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 
 export default async function NotFoundPage() {

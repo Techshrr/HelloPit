@@ -11,10 +11,10 @@ coverage/
 .env.*
 !.env.example
 
-# 本地数据与备份
-data/
-backups/
-uploads/
+# 本地数据与备份（锚定根目录，严禁误伤 src/app/**/uploads 或 src/app/**/history）
+/data/
+/backups/
+/uploads/
 *.sqlite
 *.sqlite3
 *.dump
@@ -26,7 +26,7 @@ npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-tmp/
+/tmp/
 
 # 测试产物
 playwright-report/
@@ -34,7 +34,7 @@ test-results/
 blob-report/
 
 # 本地规范归档（不纳入公开版本库）
-history/
+/history/
 
 # 操作系统与编辑器
 .DS_Store

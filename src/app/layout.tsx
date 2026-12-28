@@ -9,8 +9,16 @@ import "./globals.css";
 export async function generateMetadata(): Promise<Metadata> {
   const brand = await getPublicSiteBrand();
   const v = brand.brandVersion;
+  let metadataBase: URL | undefined;
+  try {
+    const rawOrigin = process.env.APP_URL?.trim() || "http://127.0.0.1:3000";
+    metadataBase = new URL(rawOrigin);
+  } catch {
+    metadataBase = undefined;
+  }
 
   return {
+    metadataBase,
     title: {
       default: brand.name,
       template: `%s · ${brand.name}`,

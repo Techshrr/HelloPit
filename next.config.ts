@@ -15,6 +15,12 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   serverExternalPackages: ["pg", "ioredis", "sharp", "nodemailer"],
+  outputFileTracingIncludes: {
+    "/*": [
+      "./node_modules/@img/sharp-*/lib/**/*",
+      "./node_modules/.pnpm/@img+sharp-*/node_modules/@img/sharp-*/lib/**/*",
+    ],
+  },
   async headers() {
     return [
       {

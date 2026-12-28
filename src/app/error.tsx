@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { CircleAlert } from "lucide-react";
-import { Button, buttonClasses } from "@/ui/primitives/Button";
+import { Button } from "@/ui/primitives/Button";
+import { buttonClasses } from "@/ui/primitives/button-styles";
 
 export default function GlobalErrorPage({
   error,

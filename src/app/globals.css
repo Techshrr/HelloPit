@@ -468,6 +468,63 @@ pre,
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   padding: 12px 14px;
+  padding-right: 60px;
+}
+
+/* 正文表格：清晰网格线、紧凑表头与横向滚动保护 */
+.of-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  display: block;
+  overflow-x: auto;
+}
+
+.of-prose th,
+.of-prose td {
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.of-prose th {
+  background-color: var(--soft);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* 正文标题层级与节间距 */
+.of-prose h2,
+.of-prose h3,
+.of-prose h4 {
+  margin-top: 20px;
+  margin-bottom: 8px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.of-prose h2 {
+  font-size: 18px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.of-prose h3 {
+  font-size: 16px;
+}
+
+.of-prose p {
+  margin: 8px 0;
+}
+
+.of-prose ul,
+.of-prose ol {
+  margin: 8px 0;
+  padding-left: 22px;
 }
 
 /* 减少动效模式：保留温和透明度与颜色过渡，移除一切位移和缩放 */

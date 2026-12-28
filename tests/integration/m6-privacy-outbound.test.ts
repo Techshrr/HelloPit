@@ -148,7 +148,7 @@ describe("M6 · 法律隐私、导出注销墓碑与外链跳转 PG 集成测试
     if (pool) {
       // 精确清理全部测试数据
       if (caseIds.length > 0) {
-        await pool.query(`DELETE FROM "outbox" WHERE "kind" = 'link.reported' AND "aggregate_id" = ANY($1::text[])`, [caseIds]).catch(() => undefined);
+        await pool.query(`DELETE FROM "outbox" WHERE "kind" = 'link.reported' AND ("aggregate_id" = ANY($1::text[]) OR ("payload"->>'caseId') = ANY($1::text[]))`, [caseIds]).catch(() => undefined);
         await pool.query(`DELETE FROM "reports" WHERE "case_id" = ANY($1::bigint[])`, [caseIds]).catch(() => undefined);
         await pool.query(`DELETE FROM "cases" WHERE "id" = ANY($1::bigint[])`, [caseIds]).catch(() => undefined);
       }
@@ -158,15 +158,24 @@ describe("M6 · 法律隐私、导出注销墓碑与外链跳转 PG 集成测试
           [outboundIds],
         ).catch(() => ({ rows: [] as { id: string }[] }));
         if (linkedCases.rows.length > 0) {
+          const linkedIds = linkedCases.rows.map((r) => r.id);
           await pool.query(
-            `DELETE FROM "outbox" WHERE "kind" = 'link.reported' AND "aggregate_id" = ANY($1::text[])`,
-            [linkedCases.rows.map((r) => r.id)],
+            `DELETE FROM "outbox" WHERE "kind" = 'link.reported' AND ("aggregate_id" = ANY($1::text[]) OR ("payload"->>'caseId') = ANY($1::text[]))`,
+            [linkedIds],
           ).catch(() => undefined);
         }
+        await pool.query(
+          `DELETE FROM "outbox" WHERE "kind" = 'link.reported' AND ("payload"->>'linkId') = ANY($1::text[])`,
+          [outboundIds],
+        ).catch(() => undefined);
         await pool.query(`DELETE FROM "cases" WHERE "kind" = 'outbound' AND "resource_id" = ANY($1::bigint[])`, [outboundIds]).catch(() => undefined);
         await pool.query(`DELETE FROM "outbound_links" WHERE "id" = ANY($1::bigint[])`, [outboundIds]).catch(() => undefined);
       }
       if (outboundRefs.length > 0) {
+        await pool.query(
+          `DELETE FROM "outbox" WHERE "kind" = 'link.reported' AND ("payload"->>'linkId') IN (SELECT "id"::text FROM "outbound_links" WHERE "ref" = ANY($1::text[]))`,
+          [outboundRefs],
+        ).catch(() => undefined);
         await pool.query(`DELETE FROM "outbound_links" WHERE "ref" = ANY($1::text[])`, [outboundRefs]).catch(() => undefined);
       }
       if (ruleHosts.length > 0) {
