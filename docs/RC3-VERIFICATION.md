@@ -16,7 +16,9 @@
 | `a8ff9f2` | RC.3.2 | 新增共享中文字典 `src/ui/giveaways/labels.ts`、详情/卡片权威参与计数同步、私有票号去重仅展示一次 |
 | `96c3f39` | RC.3.3 | 版主工作台全中文 + 辖区可见标题/安全纯文本摘要 + 修复未定义 CSS 变量、后台总览三分组中性零值、后台侧栏按业务分组折叠 |
 | `48caebf` | RC.3.4 | 单页隐藏无效翻页与 `1 / 1`、空回复隐藏虚假 `#1–#30`、320/390px 顶栏登录注册直达、Cookie 横幅动态底距留白防遮挡、React 19 派生状态清理 |
-| *(收官提交)* | RC.3.5 | 补充空回复右侧栏楼层区间隐藏、极窄屏顶栏精简、`AppearanceView` 历史素材摘要与加载序修正、`/login` 品牌统一、`.github/workflows/ci.yml` 临时测试占位主体、RC.3 专项 E2E 套件、12 张新截图与本报告 |
+| `e582490` | RC.3.5 | 补充空回复右侧栏楼层区间隐藏、极窄屏顶栏精简、`AppearanceView` 历史素材摘要与加载序修正、`/login` 品牌统一、`.github/workflows/ci.yml` 临时测试占位主体、RC.3 专项 E2E 套件（`rc3-experience-and-a11y.spec.ts` / `rc3-cross-engine.spec.ts`） |
+| `c55b5d5` | RC.3.6 | 新增 12 张 `artifacts/rc3/*.png` 截图、更新 `artifacts/2026-12-28/06-login-desktop.png`、`docs/RC3-VERIFICATION.md` 与 `STATUS.md` |
+| *(本提交)* | RC.3.7 | 补齐 `qa/cases.csv` / `qa/extended.csv` / `qa/roles-draw.csv` RC.3 证据链、细化本报告测试覆盖边界与 Staging 准备清单 |
 
 ---
 
@@ -112,14 +114,46 @@
 
 ## 六、验证边界、待远端复验与 Staging 准备清单
 
-### 明确区分
-- **已通过本地隔离真实环境验证**：CI 引导脚本与双次迁移/seed、19/19 原集成 + 1/1 品牌素材集成、23/23 单元测试、生产 standalone 构建、Chromium 全量 `01..04` + `rc3-experience-and-a11y`、Firefox & WebKit `rc3-cross-engine`、12 张新截图人工复核。
-- **待推送远端复验**：GitHub Actions（原 run #2 失败，修复在本地分支 `fix/rc22-ci-brand`，待授权合并/推送后实测远端 4 Job 全绿）。
+### 明确区分（实测覆盖 vs 覆盖边界）
+- **已通过本地隔离真实环境验证**：
+  - 静态与构建：`verify:contracts`、`typecheck`、`lint`（0/0）、23/23 单元测试、`worker`/`updater`/`web` 三端生产构建、3-target Docker build。
+  - 数据库与集成：CI 引导脚本与双次迁移/seed、19/19 原集成测试（102/102，0 skipped）+ 1/1 品牌素材集成测试（含跨管理员发布/回退与 403 私密图防越权）。
+  - Chromium 真浏览器：`01..04.spec.ts`（11/11）+ `rc3-experience-and-a11y.spec.ts`（3/3，含后台上传/发布/草稿隔离/回退、两步注册邮箱验证、按钮抽奖 `0→1→刷新1→退出0`、票号去重、普通回复与沙盒待审评论不入池 `0/50`、版主工作台、后台总览三分组与侧栏折叠、320/390/768/1024/1440px、明暗、Cookie 不遮挡）。
+  - Firefox & WebKit 真浏览器：`rc3-cross-engine.spec.ts`（均 1/1 PASS，覆盖访客品牌图解码、单页无 `1 / 1`、未关 Cookie 横幅底部页脚可达、320/390px 移动注册入口与零横滚、抽奖列表全中文）。
+  - 视觉复核：12 张 `artifacts/rc3/*.png` 新截图与更新后 `artifacts/2026-12-28/06-login-desktop.png` 均经人工逐张查看；原 `artifacts/rc2/` 14 张图完好保留。
+- **本轮未重复执行的细分边界（诚实标注，避免过载或虚报）**：
+  - `rc3-cross-engine.spec.ts`（Firefox & WebKit）**未覆盖**登录态下的抽奖报名退出、评论参与与版主工作台操作（该路径已在 Chromium `rc3-experience-and-a11y.spec.ts` 实测通过）。
+  - `rc3-experience-and-a11y.spec.ts` 覆盖了 0 条与 2 条主题列表，**未覆盖** ≥20 条不同长度主题分页列表；评论抽奖未在浏览器 UI 内完成「创建抽奖 → 提审 → 第二管理员后台审核通过」与「审核通过待审评论后入池 1/50」（服务端、权限与 Worker 逻辑由 `tests/integration/m4-*`、`m5-*`、`rc1-worker-e2e.test.ts` 覆盖）。
+  - `rc2-user-journeys.spec.ts` 未在 RC.3 收尾代码上重新全量串联跑一遍（已在 RC.2.1 跑通 16/16，本轮仅补充前置环境校验）。
+- **待推送远端复验**：GitHub Actions（原 run #2 `52398522938` 失败，修复在本地分支 `fix/rc22-ci-brand`，待授权合并/推送后实测远端 4 Job 全绿）。
 - **外部凭据仍为 `PENDING`（`M8-03` / `Q053` 保持未完成）**：Google OAuth、GitHub OAuth、Google One Tap、正式 SMTP、Cloudflare Turnstile、S3/R2、授权镜像仓库、真实运营主体签署（`legal/operator.json`）。
 
-### Staging 上线前准备清单
-1. 用户审核并授权合并 `fix/rc22-ci-brand` → `main`、推送至 GitHub，确认 Actions 4 个 Job（含 Phase 1 & Phase 2）全部绿灯。
-2. 独立 Staging 服务器配置正式非示例环境变量（`APP_URL`、`APP_ENCRYPTION_KEY`、`SESSION_PEPPER`、`CSRF_SECRET`、`BACKUP_ENCRYPTION_KEY`、`UPDATER_INTERNAL_SECRET`、PG 三角色独立强口令、Redis/Meilisearch 密钥）。
-3. 由实际运营方填写并签署 `legal/operator.json`（切勿使用 CI/测试占位主体），在后台发布必选法律条款后再开启 `site.public=true`。
-4. 按需填入真实 Google/GitHub OAuth、One Tap、SMTP、Turnstile、S3/R2 凭据并逐项在 Staging 完成联调存证（更新 `qa/provider-matrix.csv` 与 `M8-03`）。
-5. 如启用在线升级，在授权镜像仓库与独立受控 Updater 环境完成一次带回滚的真实镜像演练。
+### 远端复验与 Staging 上线前准备清单
+
+1. **远端 CI 复验门禁**
+   - 用户审核并授权合并 `fix/rc22-ci-brand` → `main`、推送至 GitHub，确认 Actions 4 个 Job（`quality`、`docker`、`integration`、`e2e` Phase 1 & Phase 2）全部绿灯。**远端未通过前不得宣布可部署。**
+2. **隔离域名与 HTTPS**
+   - 使用独立 Staging 域名（如 `https://staging.<your-domain>`，与任何生产域名及数据隔离）。
+   - 必须启用 HTTPS/TLS（`__Host-of_session` 等安全 Cookie 依赖 Secure 与无 Domain 前缀）。
+   - 若启用 S3/R2 或 CDN，确保 `/api/uploads/[id]` 鉴权响应头（公开品牌图 `public, max-age=60, must-revalidate`；非公开/草稿/私人附件 `private, no-store`）不被边缘缓存强行覆盖。
+3. **环境变量名称清单（切勿填入示例值或提交仓库）**
+   - 应用与安全：`APP_URL`、`APP_ENV`、`APP_ENCRYPTION_KEY`、`SESSION_PEPPER`、`CSRF_SECRET`、`BACKUP_ENCRYPTION_KEY`、`UPDATER_INTERNAL_SECRET`
+   - 数据库三角色：`POSTGRES_USER`、`POSTGRES_PASSWORD`、`MIGRATOR_DATABASE_URL`、`DATABASE_URL`（`openforum_app`）、`CLEANER_DATABASE_URL`（`openforum_cleaner`）
+   - 缓存/搜索/存储：`REDIS_URL`、`MEILI_HOST`、`MEILI_MASTER_KEY`、`UPLOAD_DIR`（本地）或 `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_REGION`
+   - 邮件：`SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM`（或 `BOOTSTRAP_SMTP_URL`）
+   - 第三方凭据（按需逐项启用并实测）：`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`、`GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`、`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`
+4. **第三方回调与授权来源路径清单**
+   - Google OAuth 回调：`https://<staging-domain>/api/auth/oauth/google/callback`
+   - GitHub OAuth 回调：`https://<staging-domain>/api/auth/oauth/github/callback`
+   - Google One Tap 授权 JavaScript 来源：`https://<staging-domain>`
+   - Cloudflare Turnstile 允许域名：`<staging-domain>`
+5. **备份与回退方案**
+   - 首次部署及每次升级前先用 `ops/backup` 生成 AES-256-GCM 加密 PG 快照与附件摘要清单，存入与主卷分离的安全位置。
+   - 若启用受控在线升级（Updater），先在授权镜像仓库与独立受控 Updater 环境完成一次「候选镜像健康检查失败 → 自动回退旧版」演练，并确认维持 PG 兼容迁移规则。
+   - 回退顺序：切换回上一个已验证镜像 tag → 必要时在全新隔离实例执行 `ops/restore` 校验 86 表与附件 SHA-256 → 人工核对发奖/隐私冻结标志后再解除维护模式。
+6. **明确禁用项（安全与合规红线）**
+   - 禁止在未由真实运营方填写并签署 `legal/operator.json` 且后台未发布必选法律条款前开启 `site.public=true`（严禁使用 CI/测试占位主体）。
+   - 禁止向 Web 容器挂载 Docker Socket 或开放任意命令执行接口。
+   - 禁止在共享数据库、生产数据库或真实邮箱上运行任何测试引导、清空或种子覆盖脚本。
+   - 禁止在未提供真实凭据并完成实收/回调存证前将 Google/GitHub/One Tap/Turnstile/SMTP/S3/授权镜像标为 `PASS`。
+   - 禁止跳过 `M8-03` / `Q053` 核验直接宣称全量外部集成就绪。

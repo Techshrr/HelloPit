@@ -309,7 +309,7 @@
 
 ## 2026-12-29 07:29 +08:00 · RC.2.2 CI 修复与 RC.3 UI/UX 全面整改收官（分支 `fix/rc22-ci-brand`）
 - **环境与分支**：`d:\Project\www.hellopit.com`，分支 `fix/rc22-ci-brand`（基于 `main` = `origin/main` = `55b95044ffde442f4a9294df1a5a1f407c1f1562`）。**未推送远端、未合并 `main`、未创建 PR、未部署生产环境。**
-- **关键提交**：`9762486`（RC.2.2 CI/角色引导）、`b2e3fba`（RC.3.1 品牌素材绑定与上传器）、`a8ff9f2`（RC.3.2 抽奖同步/中文/去重）、`96c3f39`（RC.3.3 版主工作台/总览三分组/分组侧栏）、`48caebf`（RC.3.4 单页隐藏分页/空回复/移动顶栏/Cookie 横幅防遮挡）及本波收官测试与文档提交。
+- **关键提交**：`9762486`（RC.2.2 CI/角色引导）、`b2e3fba`（RC.3.1 品牌素材绑定与上传器）、`a8ff9f2`（RC.3.2 抽奖同步/中文/去重）、`96c3f39`（RC.3.3 版主工作台/总览三分组/分组侧栏）、`48caebf`（RC.3.4 单页隐藏分页/空回复/移动顶栏/Cookie 横幅防遮挡）、`e582490`（RC.3.5 专项 E2E/登录页品牌/极窄屏顶栏/CI 占位主体）、`c55b5d5`（RC.3.6 验收报告与 12 张截图）及本收官文档/QA 同步提交。
 - **已验证（全 exit 0）**：
   - `pnpm verify:contracts`（180 paths / 210 ops / 16 settings / 0 conflicts / 0 `z.any()`）、`pnpm typecheck`、`pnpm lint`（0 error / 0 warning）、`pnpm test`（23/23, 187/187）、`pnpm worker:build && pnpm updater:build && pnpm build`
   - 隔离 Linux PG 引导与权限验证（`ops/db/bootstrap-ci-db.sh` 双次迁移/seed 幂等与权限边界拒绝）
