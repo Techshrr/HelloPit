@@ -123,6 +123,7 @@ export async function createTemporaryOutboundRef(params: {
 async function checkOutboundSourceVisibility(
   db: DbQueryable,
   row: {
+    ref: string;
     source_type: string;
     source_id: string | null;
     source_version: string | null;
@@ -150,15 +151,21 @@ async function checkOutboundSourceVisibility(
       status: string;
       version: string;
       category_id: string;
+      body_html: string;
     }>(
-      `SELECT "status", "version"::text, "category_id"::text FROM "topics" WHERE "id" = $1 LIMIT 1`,
+      `SELECT "status", "version"::text, "category_id"::text, "body_html" FROM "topics" WHERE "id" = $1 LIMIT 1`,
       [row.source_id],
     );
     const topic = res.rows[0];
     if (!topic || topic.status !== "published") {
       return { available: false, backHref: "/", backLabel: "返回首页", categoryId: null };
     }
-    if (row.source_version && topic.version !== row.source_version) {
+    // RC2-F009：仅改标题/置顶/精华等非正文元数据操作也会递增 version，若当前正文仍包含 /jump/{ref} 则保持有效
+    if (
+      row.source_version &&
+      topic.version !== row.source_version &&
+      !topic.body_html.includes(`/jump/${row.ref}`)
+    ) {
       return { available: false, backHref: `/t/${row.source_id}`, backLabel: "返回原帖", categoryId: topic.category_id };
     }
     return {
@@ -175,10 +182,11 @@ async function checkOutboundSourceVisibility(
       version: string;
       topic_id: string;
       floor: string | null;
+      body_html: string;
       topic_status: string;
       category_id: string;
     }>(
-      `SELECT c."status", c."version"::text, c."topic_id"::text, c."floor"::text,
+      `SELECT c."status", c."version"::text, c."topic_id"::text, c."floor"::text, c."body_html",
               t."status" AS topic_status, t."category_id"::text
        FROM "comments" c
        INNER JOIN "topics" t ON t."id" = c."topic_id"
@@ -191,7 +199,12 @@ async function checkOutboundSourceVisibility(
     }
     const anchor = c.floor ? `#floor-${c.floor}` : "";
     const backHref = sanitizeReturnTo(`/t/${c.topic_id}${anchor}`, "/");
-    if (row.source_version && c.version !== row.source_version) {
+    // RC2-F009：非正文元数据递增 version 时，若正文仍引用该 /jump/{ref} 则保持有效
+    if (
+      row.source_version &&
+      c.version !== row.source_version &&
+      !c.body_html.includes(`/jump/${row.ref}`)
+    ) {
       return { available: false, backHref, backLabel: "返回原帖", categoryId: c.category_id };
     }
     return {

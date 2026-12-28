@@ -7,6 +7,7 @@ import { GET as getAuthContext } from "@/app/api/auth/context/route";
 import { closeAllPools } from "@/db/client";
 import type { AuthActor } from "@/modules/identity/authorize";
 import { executeModerationAction } from "@/modules/moderation";
+import { reportOutboundLink, resolveOutboundRefForPage } from "@/modules/outbound";
 
 function loadDotEnvIfPresent(): void {
   const envPath = path.join(process.cwd(), ".env");
@@ -93,6 +94,26 @@ describe("RC.2.1 回归集成测试：审核放行外链回填、first_topic 任
   afterAll(async () => {
     try {
       if (topicIds.length > 0 || commentIds.length > 0) {
+        const linkIdRes = await migrationPool.query<{ id: string }>(
+          `SELECT "id"::text FROM "outbound_links"
+           WHERE ("source_type" = 'topic' AND "source_id" = ANY($1::bigint[]))
+              OR ("source_type" = 'comment' AND "source_id" = ANY($2::bigint[]))`,
+          [topicIds, commentIds],
+        );
+        const linkIds = linkIdRes.rows.map((r) => r.id);
+        if (linkIds.length > 0) {
+          const caseRes = await migrationPool.query<{ id: string }>(
+            `SELECT "id"::text FROM "cases" WHERE "kind" = 'outbound' AND "resource_id" = ANY($1::bigint[])`,
+            [linkIds],
+          );
+          const caseIds = caseRes.rows.map((r) => r.id);
+          if (caseIds.length > 0) {
+            await migrationPool.query(`DELETE FROM "reports" WHERE "case_id" = ANY($1::bigint[])`, [caseIds]);
+            await migrationPool.query(`DELETE FROM "outbox" WHERE "payload"->>'caseId' = ANY($1::text[])`, [caseIds]);
+            await migrationPool.query(`DELETE FROM "cases" WHERE "id" = ANY($1::bigint[])`, [caseIds]);
+          }
+          await migrationPool.query(`DELETE FROM "outbox" WHERE "payload"->>'linkId' = ANY($1::text[])`, [linkIds]);
+        }
         await migrationPool.query(
           `DELETE FROM "outbound_links"
            WHERE ("source_type" = 'topic' AND "source_id" = ANY($1::bigint[]))
@@ -220,6 +241,47 @@ describe("RC.2.1 回归集成测试：审核放行外链回填、first_topic 任
       [commentId],
     );
     expect(Number(cmLinks.rows[0]!.cnt)).toBe(1);
+
+    // RC2-F009：模拟仅改标题导致 topics.version 递增，正文仍包含 /jump/{ref} 时外链必须保持有效且可举报
+    const topicRefRes = await migrationPool.query<{ ref: string }>(
+      `SELECT "ref" FROM "outbound_links"
+       WHERE "source_type" = 'topic' AND "source_id" = $1 AND "state" = 'active'
+       LIMIT 1`,
+      [topicId],
+    );
+    const topicRef = topicRefRes.rows[0]!.ref;
+    await migrationPool.query(
+      `UPDATE "topics" SET "title" = "title" || ' (改标题)', "version" = "version" + 1 WHERE "id" = $1`,
+      [topicId],
+    );
+    const afterTitleBump = await resolveOutboundRefForPage({
+      ref: topicRef,
+      origin: "http://127.0.0.1:3000",
+      recordStat: false,
+    });
+    expect(afterTitleBump.status).toBe("ready");
+
+    const rpt = await reportOutboundLink({
+      ref: topicRef,
+      reporterId: ownerActor.id!,
+      reason: "spam",
+      detail: "RC2-F009 改标题后举报验证",
+      origin: "http://127.0.0.1:3000",
+    });
+    expect(rpt.caseId).toBeTruthy();
+
+    // 若正文真实改版移除了该 /jump/{ref}，旧引用应立即失效且不泄漏目标域名
+    await migrationPool.query(
+      `UPDATE "topics" SET "body_html" = '<p>已移除外链</p>', "version" = "version" + 1 WHERE "id" = $1`,
+      [topicId],
+    );
+    const afterBodyRemoval = await resolveOutboundRefForPage({
+      ref: topicRef,
+      origin: "http://127.0.0.1:3000",
+      recordStat: false,
+    });
+    expect(afterBodyRemoval.status).toBe("unavailable");
+    expect(afterBodyRemoval.classification?.hostAscii).toBeUndefined();
   });
 
   it("RC2-F005: GET /api/auth/context 已有合法 CSRF Cookie 时复用而不轮换 Set-Cookie", async () => {

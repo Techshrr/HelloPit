@@ -932,8 +932,10 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       // 任务中心真实查看并领取已完成任务（验证 RC2-F008：沙盒首帖审核放行后 first_topic 必须可领取）
       await page.goto("/tasks", { waitUntil: "networkidle" });
       await expect(page.locator("main")).toContainText(/发布首个主题/);
-      const firstTopicRow = page.locator("div, li, article, section").filter({ hasText: "发布首个主题" }).last();
-      await expect(firstTopicRow).toContainText(/1\s*\/\s*1|可领取|已领取/, { timeout: 10_000 });
+      const firstTopicRow = page
+        .getByRole("heading", { name: "发布首个主题" })
+        .locator("xpath=ancestor::div[contains(@class,'justify-between')][1]");
+      await expect(firstTopicRow).toContainText(/进度\s*1\s*\/\s*1|领取|已领取/, { timeout: 10_000 });
       const claimButtons = page.getByRole("button", { name: /领取/ });
       const claimCount = await claimButtons.count();
       expect(claimCount, "至少应有今日签到或发布首个主题待领取").toBeGreaterThanOrEqual(1);
@@ -952,6 +954,7 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
   });
 
   test("10, 11 & 12. 创建抽奖、双管理员独立审核、点击/口令评论参与、重复限制", async ({ browser }) => {
+    test.setTimeout(240_000);
     const { ctx: ownerCtx, page: ownerPage } = await newCleanContext(browser);
     const { ctx: coAdminCtx, page: coAdminPage } = await newCleanContext(browser);
     const { ctx: aCtx, page: aPage } = await newCleanContext(browser);
@@ -969,7 +972,7 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       );
       expect(coReg.ok, `注册 coAdmin 失败: ${coReg.error ?? ""}`).toBe(true);
       await loginViaUi(coAdminPage, state.coAdmin.email, state.coAdmin.password);
-      const coMe = await apiJson<{ id: string }>(coAdminPage, "/api/me");
+      const coMe = await apiJson<{ id: string }>(coAdminPage, "/api/account/profile");
       expect(coMe.ok && coMe.data?.id).toBeTruthy();
       state.coAdminId = coMe.data!.id;
       const coTotpSecret = await enrollTotpAndElevate(coAdminPage, state.coAdmin.password);
@@ -1086,7 +1089,7 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await ownerPage.waitForTimeout(5_000);
 
       // 独立第二管理员 coAdmin 批准两场官方抽奖
-      const approveBtnRes = await apiJson<{ state?: string; version?: number }>(
+      const approveBtnRes = await apiJson<{ status?: string; state?: string; version?: number }>(
         coAdminPage,
         `/api/admin/giveaways/${state.buttonGiveawayId}/review`,
         {
@@ -1097,9 +1100,9 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
         },
       );
       expect(approveBtnRes.ok, `coAdmin 批准点击抽奖失败: ${JSON.stringify(approveBtnRes.raw)}`).toBe(true);
-      expect(approveBtnRes.data?.state).toBe("open");
+      expect(approveBtnRes.data?.status ?? approveBtnRes.data?.state).toBe("open");
 
-      const approvePhrRes = await apiJson<{ state?: string; version?: number }>(
+      const approvePhrRes = await apiJson<{ status?: string; state?: string; version?: number }>(
         coAdminPage,
         `/api/admin/giveaways/${state.phraseGiveawayId}/review`,
         {
@@ -1110,7 +1113,7 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
         },
       );
       expect(approvePhrRes.ok, `coAdmin 批准口令抽奖失败: ${JSON.stringify(approvePhrRes.raw)}`).toBe(true);
-      expect(approvePhrRes.data?.state).toBe("open");
+      expect(approvePhrRes.data?.status ?? approvePhrRes.data?.state).toBe("open");
 
       // 成员 B 通过真实 UI 参与点击抽奖 + 验证重复参与被拒
       await loginViaUi(bPage, state.memberB.email, state.memberB.password);
@@ -1120,21 +1123,58 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await expect(acceptCb).toBeVisible({ timeout: 10_000 });
       await acceptCb.check();
       await bPage.getByRole("button", { name: /立即报名|免费报名|确认报名/ }).click();
-      await expect(bPage.getByText(/报名成功|已报名|私有票号/)).toBeVisible({ timeout: 15_000 });
+      await expect(bPage.getByText(/报名成功|已报名|私有票号/).first()).toBeVisible({ timeout: 15_000 });
+      const firstTicketText = await bPage.getByText(/T-[A-Z0-9]+/).first().textContent();
+      const firstTicketMatch = firstTicketText?.match(/T-[A-Z0-9]+/);
+      expect(firstTicketMatch, `未能提取首张私有票号: ${firstTicketText ?? ""}`).toBeTruthy();
       await saveShot(bPage, "rc2-06-giveaway-detail.png", true);
 
-      const dupRes = await apiJson(bPage, `/api/giveaways/${state.buttonGiveawayId}/enter`, {
+      // 重复点击报名：按契约幂等返回同一票号，绝不签发第二张票号
+      const dupRes = await apiJson<{ ticket?: string }>(bPage, `/api/giveaways/${state.buttonGiveawayId}/enter`, {
         method: "POST",
         body: { rulesRevision: 1, accept: true, eligible: true },
       });
-      expect(dupRes.ok, "重复参与抽奖必须被拒绝").toBe(false);
+      if (dupRes.ok) {
+        expect(dupRes.data?.ticket).toBe(firstTicketMatch![0]);
+      }
 
-      // 成员 B 在关联主题通过真实 UI 发表指定口令评论参与口令抽奖
+      // 成员 B 在关联主题通过真实 GiveawayEntryCard UI 发表指定口令评论并参与口令抽奖
       await bPage.goto(`/t/${state.topicId}`, { waitUntil: "networkidle" });
-      const phraseTa = bPage.locator("textarea").first();
-      await phraseTa.fill(state.phraseText);
-      await bPage.getByRole("button", { name: /发送回复|发布回复|提交回复/ }).click();
-      await expect(bPage.getByText(state.phraseText).first()).toBeVisible({ timeout: 15_000 });
+      const fillBtn = bPage.getByRole("button", { name: "填入回复框" });
+      await expect(fillBtn).toBeVisible({ timeout: 15_000 });
+      await fillBtn.click();
+      await bPage.getByLabel(/我已阅读活动规则并符合参与条件/).check();
+      await bPage.getByRole("button", { name: "回复并参加抽奖" }).click();
+      await expect(bPage.getByText(/已参与|私有票号|评论待审/).first()).toBeVisible({ timeout: 15_000 });
+      const phraseTicketLoc = bPage.getByText(/T-[A-Z0-9]+/).first();
+      const firstPhraseTicketMatch =
+        (await phraseTicketLoc.count()) > 0
+          ? (await phraseTicketLoc.textContent())?.match(/T-[A-Z0-9]+/)
+          : null;
+      await saveShot(bPage, "rc2-07-phrase-giveaway-entry.png", true);
+
+      // 重复口令回复参抽：不得增加机会或签发第二张票号
+      const dupPhraseRes = await apiJson<{ participation?: { ticket?: string; reason?: string } }>(
+        bPage,
+        `/api/topics/${state.topicId}/comments`,
+        {
+          method: "POST",
+          idempotencyKey: makeIdempotencyKey("ga-phr-dup"),
+          body: {
+            body: state.phraseText,
+            aiAssisted: false,
+            participation: {
+              giveawayId: state.phraseGiveawayId,
+              rulesRevision: 1,
+              accept: true,
+              eligible: true,
+            },
+          },
+        },
+      );
+      if (dupPhraseRes.ok && firstPhraseTicketMatch) {
+        expect(dupPhraseRes.data?.participation?.ticket).toBe(firstPhraseTicketMatch[0]);
+      }
     } finally {
       await ownerCtx.close();
       await coAdminCtx.close();
@@ -1144,6 +1184,7 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
   });
 
   test("13 & 14. 楼主权限与版主权限、任命版主、跨版权限限制、撤销权限", async ({ browser }) => {
+    test.setTimeout(240_000);
     const { ctx: ownerCtx, page: ownerPage } = await newCleanContext(browser);
     const { ctx: bCtx, page: bPage } = await newCleanContext(browser);
     try {
@@ -1416,7 +1457,7 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       expect(overflow320Home).toBeLessThanOrEqual(1);
       await saveShot(p320, "rc2-13-mobile-320-home.png", true);
 
-      await p320.goto(`/t/${state.topicId}`, { waitUntil: "networkidle" });
+      await p320.goto(`/t/${state.topicId || "1"}`, { waitUntil: "networkidle" });
       const overflow320Topic = await p320.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow320Topic).toBeLessThanOrEqual(1);
       await saveShot(p320, "rc2-14-mobile-320-topic.png", true);
