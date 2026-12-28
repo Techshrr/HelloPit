@@ -33,6 +33,10 @@ import {
   LevelBadge,
   RoleTag,
 } from "@/ui/primitives";
+import { getActiveTopicGiveaway } from "@/modules/giveaways/service";
+import { getMyGiveawayParticipation } from "@/modules/giveaways/participation";
+import { getTopicActions, listTopicUpdates } from "@/modules/topic-roles/service";
+import { GiveawayEntryCard, TopicAuthorToolbar } from "@/ui/giveaways";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 import { ReplyComposerClient, ReplyFloorButton } from "./ReplyComposerClient";
 
@@ -154,6 +158,32 @@ export default async function TopicDetailPage({
   const topic = result.data;
   const basePath = `/t/${encodeURIComponent(topic.id)}`;
   const paginationQuery = onlyOp ? { only_op: "1" } : undefined;
+
+  const actorForRoles = auth
+    ? {
+        id: auth.user.id,
+        role: auth.user.role,
+        status: auth.user.status,
+        mfaEnabled: auth.user.mfaEnabled,
+        recentlyElevated: auth.recentlyElevated,
+      }
+    : null;
+
+  const [topicUpdates, activeGiveaway, viewerActions] = await Promise.all([
+    listTopicUpdates(topic.id).catch(() => []),
+    getActiveTopicGiveaway(topic.id).catch(() => null),
+    actorForRoles
+      ? getTopicActions({ topicId: topic.id, actor: actorForRoles }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const myParticipation =
+    activeGiveaway && actorForRoles
+      ? await getMyGiveawayParticipation({
+          actor: actorForRoles,
+          giveawayId: activeGiveaway.id,
+        }).catch(() => null)
+      : null;
 
   const toggleOnlyOpHref = onlyOp
     ? pageParsed.page > 1
@@ -329,6 +359,38 @@ export default async function TopicDetailPage({
             <ProseWithCopy html={topic.bodyHtml} collapsible />
           </div>
 
+          {topicUpdates.length > 0 ? (
+            <section
+              aria-label="楼主追加说明"
+              className="mt-5 space-y-3 border-t border-[var(--border)] pt-4"
+            >
+              <h2 className="m-0 text-[13px] font-semibold text-[var(--muted)]">
+                楼主追加说明（{topicUpdates.length}）
+              </h2>
+              {topicUpdates.map((upd) => (
+                <div
+                  key={upd.id}
+                  className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] p-3.5 text-[14px]"
+                >
+                  <div className="mb-1 text-[12px] text-[var(--muted)]">
+                    追加于 <time dateTime={upd.createdAt}>{upd.createdAt.slice(0, 16).replace("T", " ")}</time>
+                  </div>
+                  <ProseWithCopy html={upd.bodyHtml} />
+                </div>
+              ))}
+            </section>
+          ) : null}
+
+          {viewerActions ? (
+            <div className="mt-4">
+              <TopicAuthorToolbar
+                topicId={topic.id}
+                topicVersion={topic.version}
+                initialActions={viewerActions}
+              />
+            </div>
+          ) : null}
+
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
             <ReactionActionBar
               targetType="topic"
@@ -353,6 +415,16 @@ export default async function TopicDetailPage({
             </Link>
           </div>
         </article>
+
+        {activeGiveaway ? (
+          <GiveawayEntryCard
+            giveaway={activeGiveaway}
+            topicId={topic.id}
+            initialParticipation={myParticipation}
+            isAuthenticated={Boolean(auth)}
+            timezone={brand.timezone}
+          />
+        ) : null}
 
         {/* 第 1 页前置摘要（仅非 only_op 时显示）：已采纳 -> 楼主推荐 -> 热评(>=5)；严禁重复 id="floor-..." 和投票控件 */}
         {topic.page === 1 && !topic.onlyOp && topic.summaries.length > 0 ? (

@@ -24,6 +24,8 @@ import { ForumHomeFrame } from "@/ui/layout/AppFrame";
 import type { ForumQuickNavItem } from "@/ui/layout/ForumShell";
 import { TopicListView } from "@/ui/forum";
 import { buttonClasses, ErrorState } from "@/ui/primitives";
+import { getMemberGrowthCardData } from "@/modules/growth";
+import { MemberGrowthCard } from "@/ui/growth";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 
 export const dynamic = "force-dynamic";
@@ -64,12 +66,17 @@ export default async function HomePage({
   const user = toHeaderUser(auth);
 
   const safePage = pageParsed.ok ? pageParsed.page : 1;
-  const board = await listTopicsForBoard({
-    sort,
-    page: safePage,
-    viewerId: auth?.user.id ?? null,
-    timezone: brand.timezone,
-  });
+  const [board, growthCardData] = await Promise.all([
+    listTopicsForBoard({
+      sort,
+      page: safePage,
+      viewerId: auth?.user.id ?? null,
+      timezone: brand.timezone,
+    }),
+    auth?.user.id
+      ? getMemberGrowthCardData(auth.user.id).catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
   const quickNav: ForumQuickNavItem[] = [
     {
@@ -113,6 +120,17 @@ export default async function HomePage({
         <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
         <span>发布主题</span>
       </Link>
+
+      <MemberGrowthCard
+        summary={
+          auth && growthCardData
+            ? {
+                displayName: auth.user.displayName,
+                ...growthCardData,
+              }
+            : null
+        }
+      />
 
       {board.announcement ? (
         <section aria-label="社区公告" className="of-panel p-5">

@@ -126,4 +126,29 @@
   1. `MemberGrowthCard` → 首页右侧 `src/app/page.tsx`
   2. `TopicAuthorToolbar` & `GiveawayEntryCard` → 主题详情页 `src/app/t/[id]/page.tsx`
   3. `prepareCommentGiveawayEntry` / `finalizeCommentGiveawayEntry` / `settlePendingCommentEntryOnPublish` / `onCommentEditedForGiveaway` → `src/modules/community/comments.ts` 及 `/api/topics/[id]/comments`
-- 实时额度：准备检查是否低于 10%，若 `<= 10%` 立即规范暂停等待重置。
+- 实时额度：Gemini 5 小时额度剩余 **`12%`**（逼近 10% 保护线，重置时间 `2026-12-26T19:25:10Z` / 北京时间 `2026-12-27 03:25`）。不足以安全启动下一波次（Wave 5A），现主动在干净基线 `d980261` 处规范暂停。
+- **当前无损断点**：
+  - 工作目录：`d:\Project\www.hellopit.com` · 分支：`main` · HEAD：`d980261`（工作树 clean，无远端）
+  - 已完成且已独立验收提交：**40 / 77 工作包**（M0–M4 全量通过！）
+    - Wave 0：`M0-01 ~ M0-04`（`Q001–Q004 PASS`，`98804a8` + `dd65af3`）
+    - Wave 1：`M1-01 ~ M1-05`（`Q005–Q009 PASS`，`4954281`）
+    - Wave 2：`M2-01 ~ M2-05`（`Q010–Q014 PASS`，`9ec104a`）
+    - Wave 3：`M3-01 ~ M3-08`（`Q015–Q022 PASS`，`bf01b86`）
+    - Wave 4A：`M4-01 ~ M4-09`（`Q023–Q031 PASS`，`9adf5b8`）
+    - Wave 4B：`M4-10 ~ M4-18`（`Q055–Q059, Q070–Q073, X001–X014, R001–R021 PASS`，`d980261`）
+  - 隔离 Docker 服务：`openforum-postgres` (5434)、`openforum-redis` (6381)、`openforum-meilisearch` (7702)、`openforum-mailpit` (1027/8027) 全部 `healthy`；PG 业务表零残留（仅保留种子）。
+  - 待开始：**37 / 77 工作包**（M5–M8：治理/版主/开奖/后台、搜索/SEO/GEO/法律隐私/外链页、备份恢复/受控升级、三引擎 Playwright E2E 与终审）。
+- **下次恢复第一步**：
+  1. 确认 Gemini 额度已重置且 `monitor`/`verifier` 使用 Gemini 模型。
+  2. 先由主控或首个 worker 完成上述 3 处 Wave 4B 轻量接线（`MemberGrowthCard` → 首页、`TopicAuthorToolbar`/`GiveawayEntryCard` → `/t/[id]`、`comment-entry-hook` → `comments.ts`）。
+  3. 启动 Wave 5A（`moderation-roles`：M5-02~05, M5-15~16 + `giveaway-ops-draw`：M5-11~14, M5-17），随后 Wave 5B（`admin-console`：M5-01, M5-06~10）→ Wave 6 → Wave 7 → Wave 8。
+
+
+## 2026-12-28 12:49 +08:00 · Wave 4B 接线 + Wave 5A 完成（M5-02~05, M5-11~17 / Q033–Q036, Q061–Q064, Q074–Q076, X016–X026, R022–R032 PASS）
+- 额度：Gemini 主力模型剩余 **`27%`**（重置时间 `2026-12-28T08:01:36Z`，高于 10% 红线，继续推进 Wave 5B）。
+- 主控接线：`src/app/page.tsx`（`MemberGrowthCard`）、`src/modules/community/comments.ts`（`comment-entry-hook.ts` 全链路）、`src/app/t/[id]/page.tsx`（`topicUpdates`、`TopicAuthorToolbar`、`GiveawayEntryCard`）。
+- Wave 5A 交付摘要：
+  - `moderation-roles`：沙盒双条件退出与限频、Turnstile Siteverify 与无键击遥测、四维评分 v1（`0.4B+0.3T+0.2D+0.1A`）+ SimHash64 + 纯口令豁免、三人折叠与 15m 案件租约、14 日申诉改判逆操作、30 日邀请复核禁连坐、版主任期/二步/撤权到期即时失效、强制回避 `403 RECUSAL_REQUIRED`、禁处罚其他在任管理人员、分区禁言近期二步、待审回复审核通过结算抽奖意图、`/ruling`/`/appeals`/`/mod`/`/settings/moderation`。
+  - `giveaway-ops-draw`：数字码 AES-256-GCM 独立 HKDF AAD 加密入库、活动审核强制近期二步与主办自审 `RECUSAL_REQUIRED`、截止不可变快照 `cutoff_at=closes_at`、`crypto.randomInt` Fisher-Yates 无偏开奖（并发单提交/流标/余量返还/禁重排）、领奖近期二步/到期竞争候补胜出/最多 2 轮 7 日递补共用游标、数字码零明文查看、实物地址加密与结案无争议 30 日清理、对齐 M2 邮件偏好与 `award_reminder` 加密队列、`/me/giveaways/[id]/claim`。
+- 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (136/136)、`test:integration` (69/69)、`build`、`worker:build`、PG 25 表彻底零残留且 `settings.features.physicalPrizes=false` 已还原。
+- 下一任务：Wave 5B（M5-01, M5-06~10 / Q032, Q037–Q040, Q060, X015）管理后台全量 API 与页面。

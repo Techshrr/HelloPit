@@ -9,7 +9,13 @@ import {
 import type { DbQueryable } from "@/modules/identity/session";
 import { bindAssetLinks } from "@/modules/media/service";
 import type { CommentDto, ReplyWriteDto } from "@/contracts/forum";
-import type { JoinByReply } from "@/contracts/roles";
+import type { JoinByReply, ParticipationDto } from "@/contracts/roles";
+import {
+  finalizeCommentGiveawayEntry,
+  onCommentEditedForGiveaway,
+  prepareCommentGiveawayEntry,
+  settlePendingCommentEntryOnPublish,
+} from "@/modules/giveaways/comment-entry-hook";
 import {
   applyOutboundJumpMap,
   createOutboundLinks,
@@ -91,11 +97,12 @@ export async function createComment(params: {
     // 1. 严格先锁主题行
     const topicRes = await client.query<{
       id: string;
+      author_id: string;
       status: string;
       locked: boolean;
       category_id: string;
     }>(
-      `SELECT "id"::text, "status", "locked", "category_id"::text
+      `SELECT "id"::text, "author_id"::text, "status", "locked", "category_id"::text
        FROM "topics"
        WHERE "id" = $1
        FOR UPDATE`,
@@ -127,39 +134,16 @@ export async function createComment(params: {
       }
     }
 
-    // 3. 兼容可选 participation 占位校验（docs/23，避免后续 M4-18 返工）
-    if (params.input.participation) {
-      const gaRes = await client.query<{
-        id: string;
-        topic_id: string | null;
-        entry_mode: string;
-        state: string;
-      }>(
-        `SELECT "id"::text, "topic_id"::text, "entry_mode", "state"
-         FROM "giveaways"
-         WHERE "id" = $1`,
-        [params.input.participation.giveawayId],
-      );
-      const ga = gaRes.rows[0];
-      if (!ga) {
-        throw new AppError("NOT_FOUND", { message: "关联的抽奖活动不存在" });
-      }
-      if (ga.topic_id !== topic.id) {
-        throw new AppError("TOPIC_ACTIVITY_CONFLICT", {
-          message: "该抽奖活动未绑定当前主题",
-        });
-      }
-      if (ga.entry_mode === "button") {
-        throw new AppError("ENTRY_METHOD_MISMATCH", {
-          message: "当前活动仅支持按钮报名，不支持评论同步报名",
-        });
-      }
-      if (ga.state !== "open") {
-        throw new AppError("ENTRY_CLOSED", {
-          message: "当前活动未开放或已截止报名",
-        });
-      }
-    }
+    // 3. 评论同步报名校验（严格锁序：主题 → 活动 → 用户；未传 participation 返回 null）
+    const giveawayCtx = await prepareCommentGiveawayEntry(client, {
+      topicId: topic.id,
+      topicAuthorId: topic.author_id,
+      actorId,
+      bodyMd,
+      participation: params.input.participation,
+      now,
+    });
+    const isActivityPhrase = giveawayCtx?.isActivityPhrase ?? false;
 
     // 4. 若为待审：不分配楼号、不增加回复计数或顶帖时间
     if (targetStatus === "pending_review") {
@@ -168,7 +152,7 @@ export async function createComment(params: {
            ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html",
             "status", "collapsed", "demoted", "ai_assisted", "activity_phrase",
             "published_at", "created_at", "updated_at")
-         VALUES ($1, $2, NULL, $3, $4, $5, 'pending_review', false, false, $6, false, NULL, $7, $7)
+         VALUES ($1, $2, NULL, $3, $4, $5, 'pending_review', false, false, $6, $7, NULL, $8, $8)
          RETURNING "id"::text, "version"::text`,
         [
           topic.id,
@@ -177,11 +161,23 @@ export async function createComment(params: {
           bodyMd,
           rendered.html,
           params.input.aiAssisted,
+          isActivityPhrase,
           now,
         ],
       );
       const commentId = inserted.rows[0]!.id;
       const version = Number(inserted.rows[0]!.version);
+
+      let participation: ParticipationDto | undefined;
+      if (giveawayCtx) {
+        participation = await finalizeCommentGiveawayEntry(client, {
+          context: giveawayCtx,
+          actorId,
+          commentId,
+          commentVersion: version,
+          commentStatus: "pending_review",
+        });
+      }
 
       if (assetIds.length > 0) {
         await bindAssetLinks(client, {
@@ -217,13 +213,11 @@ export async function createComment(params: {
         id: commentId,
         version,
         status: "pending_review",
-        ...(params.input.participation
-          ? { participation: { state: "pending" as const, canReenter: false } }
-          : {}),
+        ...(participation ? { participation } : {}),
       };
     }
 
-    // 5. 正式公开：原子分配楼号 + 更新计数、末回与顶帖时间
+    // 5. 正式公开：原子分配楼号 + 更新计数、末回与顶帖时间（纯口令回复不顶帖）
     const floorRes = await client.query<{ last_floor: string }>(
       `UPDATE "topics"
        SET "last_floor" = "last_floor" + 1
@@ -238,7 +232,7 @@ export async function createComment(params: {
          ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html",
           "status", "collapsed", "demoted", "ai_assisted", "activity_phrase",
           "published_at", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, $5, $6, 'published', false, false, $7, false, $8, $8, $8)
+       VALUES ($1, $2, $3, $4, $5, $6, 'published', false, false, $7, $8, $9, $9, $9)
        RETURNING "id"::text, "version"::text`,
       [
         topic.id,
@@ -248,12 +242,25 @@ export async function createComment(params: {
         bodyMd,
         rendered.html,
         params.input.aiAssisted,
+        isActivityPhrase,
         now,
       ],
     );
 
     const commentId = inserted.rows[0]!.id;
     const version = Number(inserted.rows[0]!.version);
+
+    let participation: ParticipationDto | undefined;
+    if (giveawayCtx) {
+      participation = await finalizeCommentGiveawayEntry(client, {
+        context: giveawayCtx,
+        actorId,
+        commentId,
+        commentVersion: version,
+        commentStatus: "published",
+        assignedFloor,
+      });
+    }
 
     if (rendered.outboundLinks.length > 0) {
       const jumpMap = await createOutboundLinks(client, {
@@ -266,15 +273,26 @@ export async function createComment(params: {
       await client.query(`UPDATE "comments" SET "body_html" = $2 WHERE "id" = $1`, [commentId, finalHtml]);
     }
 
-    await client.query(
-      `UPDATE "topics"
-       SET "reply_count" = "reply_count" + 1,
-           "last_visible_floor" = GREATEST(COALESCE("last_visible_floor", 0), $2),
-           "last_bump_at" = $3,
-           "updated_at" = $3
-       WHERE "id" = $1`,
-      [topic.id, String(assignedFloor), now],
-    );
+    if (isActivityPhrase) {
+      await client.query(
+        `UPDATE "topics"
+         SET "reply_count" = "reply_count" + 1,
+             "last_visible_floor" = GREATEST(COALESCE("last_visible_floor", 0), $2),
+             "updated_at" = $3
+         WHERE "id" = $1`,
+        [topic.id, String(assignedFloor), now],
+      );
+    } else {
+      await client.query(
+        `UPDATE "topics"
+         SET "reply_count" = "reply_count" + 1,
+             "last_visible_floor" = GREATEST(COALESCE("last_visible_floor", 0), $2),
+             "last_bump_at" = $3,
+             "updated_at" = $3
+         WHERE "id" = $1`,
+        [topic.id, String(assignedFloor), now],
+      );
+    }
 
     if (assetIds.length > 0) {
       await bindAssetLinks(client, {
@@ -318,6 +336,7 @@ export async function createComment(params: {
       status: "published",
       floor: assignedFloor,
       location: buildFloorLocation(topic.id, assignedFloor),
+      ...(participation ? { participation } : {}),
     };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
@@ -457,6 +476,17 @@ export async function publishPendingComment(params: {
         now,
       ],
     );
+
+    // 审核通过时结算待审评论参抽意图（锁序已在主题 → 活动 → 用户 → 意图 → 报名内保持）
+    await settlePendingCommentEntryOnPublish(client, {
+      topicId,
+      commentId: cm.id,
+      commentVersion: nextVersion,
+      commentAuthorId: cm.author_id,
+      bodyMd: cm.body_md,
+      assignedFloor,
+      now,
+    });
 
     await client.query("COMMIT");
     return {
@@ -994,6 +1024,14 @@ export async function updateComment(params: {
         replaceExisting: true,
       });
     }
+
+    // 评论编辑后复核未冻结活动资格（绝不为旧楼触发首次报名）
+    await onCommentEditedForGiveaway(client, {
+      commentId: cm.id,
+      newVersion: nextVersion,
+      newBodyMd: bodyMd,
+      now,
+    });
 
     await client.query("COMMIT");
     const floorNum = cm.floor ? Number(cm.floor) : undefined;
