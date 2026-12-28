@@ -1,0 +1,471 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { Pool } from "pg";
+
+export const RPO_TARGET_SECONDS = 15 * 60; // 15 分钟
+export const RTO_TARGET_SECONDS = 2 * 60 * 60; // 2 小时
+export const DEFAULT_RETENTION_DAYS = 30;
+export const BACKUP_DIR_PREFIX = "openforum-backup-";
+
+export interface BackupFileEntry {
+  relativePath: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+export interface BackupManifest {
+  formatVersion: "1.0";
+  backupId: string;
+  createdAt: string;
+  finishedAt: string;
+  durationMs: number;
+  mode: "pg_dump" | "logical_pg";
+  databaseName: string;
+  schema: string;
+  pgVersion: string;
+  rpoTargetSeconds: number;
+  rtoTargetSeconds: number;
+  encrypted: boolean;
+  encryptionAlgorithm: "aes-256-gcm" | null;
+  dbFile: string;
+  dbSizeBytes: number;
+  dbSha256: string;
+  tableCounts: Record<string, number>;
+  uploadsPresent: boolean;
+  uploadsFileCount: number;
+  uploadsFiles: BackupFileEntry[];
+  uploadsBundleFile: string | null;
+  uploadsBundleSha256: string | null;
+  giveawayWatermark: {
+    latestDrawnAt: string | null;
+    latestAwardDeliveredAt: string | null;
+    totalAwards: number;
+    totalTransfers: number;
+  };
+  excludesSecrets: true;
+}
+
+export interface RunBackupOptions {
+  connectionString: string;
+  outputDir: string;
+  uploadsDir?: string;
+  schema?: string;
+  mode?: "auto" | "pg_dump" | "logical_pg";
+  tables?: string[];
+  encryptionKeyHex?: string;
+  retentionDays?: number;
+  backupId?: string;
+}
+
+export interface RunBackupResult {
+  backupDir: string;
+  manifestPath: string;
+  manifest: BackupManifest;
+  prunedDirs: string[];
+}
+
+function sha256Buffer(buf: Buffer): string {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
+
+function sha256File(filePath: string): string {
+  return sha256Buffer(fs.readFileSync(filePath));
+}
+
+function quoteIdent(ident: string): string {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(ident)) {
+    throw new Error(`非法 SQL 标识符: ${ident}`);
+  }
+  return `"${ident}"`;
+}
+
+function encryptAes256Gcm(plaintext: Buffer, keyHex: string): Buffer {
+  const key = Buffer.from(keyHex.trim(), "hex");
+  if (key.length !== 32) {
+    throw new Error("BACKUP_ENCRYPTION_KEY 必须为 32 字节（64 位十六进制字符）");
+  }
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  // 格式: magic(4) + iv(12) + tag(16) + ciphertext
+  return Buffer.concat([Buffer.from("OFBK"), iv, tag, ciphertext]);
+}
+
+function walkFiles(rootDir: string, currentDir = rootDir): BackupFileEntry[] {
+  if (!fs.existsSync(rootDir)) return [];
+  const entries: BackupFileEntry[] = [];
+  for (const dirent of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    const full = path.join(currentDir, dirent.name);
+    if (dirent.isDirectory()) {
+      entries.push(...walkFiles(rootDir, full));
+    } else if (dirent.isFile()) {
+      const rel = path.relative(rootDir, full).replaceAll("\\", "/");
+      const lower = rel.toLowerCase();
+      // 严禁把明文 .env 或私钥文件纳入备份清单
+      if (
+        lower === ".env" ||
+        lower.endsWith("/.env") ||
+        lower.endsWith(".pem") ||
+        lower.endsWith(".key")
+      ) {
+        continue;
+      }
+      const buf = fs.readFileSync(full);
+      entries.push({
+        relativePath: rel,
+        sizeBytes: buf.length,
+        sha256: sha256Buffer(buf),
+      });
+    }
+  }
+  entries.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  return entries;
+}
+
+function serializeDbValue(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "bigint") return value.toString();
+  if (Buffer.isBuffer(value)) return { __type: "buffer_base64", data: value.toString("base64") };
+  return value;
+}
+
+function hasPgDumpBinary(): boolean {
+  try {
+    execFileSync("pg_dump", ["--version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function pruneExpiredBackups(outputDir: string, retentionDays: number): string[] {
+  if (!fs.existsSync(outputDir) || retentionDays <= 0) return [];
+  const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+  const pruned: string[] = [];
+  for (const dirent of fs.readdirSync(outputDir, { withFileTypes: true })) {
+    if (!dirent.isDirectory() || !dirent.name.startsWith(BACKUP_DIR_PREFIX)) continue;
+    const full = path.join(outputDir, dirent.name);
+    const manifestFile = path.join(full, "manifest.json");
+    let ts = fs.statSync(full).mtimeMs;
+    if (fs.existsSync(manifestFile)) {
+      try {
+        const m = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { createdAt?: string };
+        if (m.createdAt) {
+          const parsed = Date.parse(m.createdAt);
+          if (Number.isFinite(parsed)) ts = parsed;
+        }
+      } catch {
+        // 跳过损坏清单，保留供人工排查
+        continue;
+      }
+    }
+    if (ts < cutoff) {
+      fs.rmSync(full, { recursive: true, force: true });
+      pruned.push(full);
+    }
+  }
+  return pruned;
+}
+
+export async function runBackup(options: RunBackupOptions): Promise<RunBackupResult> {
+  const startMs = Date.now();
+  const createdAt = new Date(startMs).toISOString();
+  const schema = options.schema?.trim() || "public";
+  quoteIdent(schema);
+
+  const safeStamp = createdAt.replace(/[:.]/g, "-");
+  const backupId =
+    options.backupId ?? `${BACKUP_DIR_PREFIX}${safeStamp}-${crypto.randomBytes(3).toString("hex")}`;
+  const backupDir = path.join(options.outputDir, backupId);
+  fs.mkdirSync(backupDir, { recursive: true });
+
+  const pool = new Pool({ connectionString: options.connectionString, max: 2 });
+  const tableCounts: Record<string, number> = {};
+  let pgVersion = "unknown";
+  let databaseName = "unknown";
+  const giveawayWatermark: BackupManifest["giveawayWatermark"] = {
+    latestDrawnAt: null,
+    latestAwardDeliveredAt: null,
+    totalAwards: 0,
+    totalTransfers: 0,
+  };
+
+  let mode: "pg_dump" | "logical_pg";
+  if (options.mode === "pg_dump") {
+    if (!hasPgDumpBinary()) {
+      await pool.end().catch(() => {});
+      throw new Error("未检测到 pg_dump 二进制，请改用 mode=logical_pg 或在容器内执行 ops/backup/backup.sh");
+    }
+    mode = "pg_dump";
+  } else if (options.mode === "logical_pg") {
+    mode = "logical_pg";
+  } else {
+    mode = hasPgDumpBinary() ? "pg_dump" : "logical_pg";
+  }
+
+  let dbBuf: Buffer;
+  let dbFileBase: string;
+
+  try {
+    const metaRes = await pool.query<{ ver: string; db: string }>(
+      `SELECT version() AS ver, current_database() AS db`,
+    );
+    pgVersion = metaRes.rows[0]?.ver ?? "unknown";
+    databaseName = metaRes.rows[0]?.db ?? "unknown";
+
+    const tablesRes = await pool.query<{ table_name: string }>(
+      `SELECT table_name
+       FROM information_schema.tables
+       WHERE table_schema = $1 AND table_type = 'BASE TABLE'
+       ORDER BY table_name ASC`,
+      [schema],
+    );
+    let tableNames = tablesRes.rows.map((r) => r.table_name);
+    if (options.tables && options.tables.length > 0) {
+      const allowed = new Set(options.tables);
+      tableNames = tableNames.filter((t) => allowed.has(t));
+    }
+
+    for (const tbl of tableNames) {
+      const cRes = await pool.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt FROM ${quoteIdent(schema)}.${quoteIdent(tbl)}`,
+      );
+      tableCounts[tbl] = Number(cRes.rows[0]?.cnt ?? "0");
+    }
+
+    // 记录发奖与转账水位线，供灾备恢复时核对是否旧于外部已发奖记录（X037 / Q068）
+    if (tableNames.includes("draws")) {
+      const r = await pool.query<{ dt: Date | null }>(
+        `SELECT max("committed_at") AS dt FROM ${quoteIdent(schema)}."draws"`,
+      );
+      giveawayWatermark.latestDrawnAt = r.rows[0]?.dt ? new Date(r.rows[0].dt).toISOString() : null;
+    }
+    if (tableNames.includes("awards")) {
+      const r = await pool.query<{ dt: Date | null; cnt: string }>(
+        `SELECT max("delivered_at") AS dt, count(*)::text AS cnt FROM ${quoteIdent(schema)}."awards"`,
+      );
+      giveawayWatermark.latestAwardDeliveredAt = r.rows[0]?.dt
+        ? new Date(r.rows[0].dt).toISOString()
+        : null;
+      giveawayWatermark.totalAwards = Number(r.rows[0]?.cnt ?? "0");
+    }
+    if (tableNames.includes("transfers")) {
+      const r = await pool.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt FROM ${quoteIdent(schema)}."transfers"`,
+      );
+      giveawayWatermark.totalTransfers = Number(r.rows[0]?.cnt ?? "0");
+    }
+
+    if (mode === "pg_dump") {
+      dbFileBase = "database.dump";
+      const tmpDump = path.join(backupDir, dbFileBase);
+      const args = [
+        "--format=custom",
+        "--no-owner",
+        "--no-privileges",
+        `--schema=${schema}`,
+        `--dbname=${options.connectionString}`,
+        `--file=${tmpDump}`,
+      ];
+      if (options.tables && options.tables.length > 0) {
+        for (const tbl of tableNames) {
+          args.push(`--table=${schema}.${tbl}`);
+        }
+      }
+      try {
+        execFileSync("pg_dump", args, {
+          env: { ...process.env, PGDATABASE: undefined, PGHOST: undefined, PGUSER: undefined },
+          input: undefined,
+          stdio: "pipe",
+        });
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const safeMsg = rawMsg
+          .replace(/postgres(?:ql)?:\/\/\S+/gi, "[REDACTED_DSN]")
+          .slice(0, 300);
+        throw new Error(`pg_dump 执行失败: ${safeMsg}`);
+      }
+      dbBuf = fs.readFileSync(tmpDump);
+      fs.unlinkSync(tmpDump);
+    } else {
+      dbFileBase = "database-logical.json";
+      const tablesData: Record<
+        string,
+        {
+          columns: string[];
+          columnTypes: Record<string, string>;
+          rows: Record<string, unknown>[];
+        }
+      > = {};
+      for (const tbl of tableNames) {
+        const colRes = await pool.query<{ column_name: string; data_type: string; udt_name: string }>(
+          `SELECT column_name, data_type, udt_name
+           FROM information_schema.columns
+           WHERE table_schema = $1 AND table_name = $2
+           ORDER BY ordinal_position ASC`,
+          [schema, tbl],
+        );
+        const columns = colRes.rows.map((c) => c.column_name);
+        const columnTypes: Record<string, string> = {};
+        for (const c of colRes.rows) {
+          columnTypes[c.column_name] = c.udt_name || c.data_type;
+        }
+        const rowRes = await pool.query<Record<string, unknown>>(
+          `SELECT * FROM ${quoteIdent(schema)}.${quoteIdent(tbl)}`,
+        );
+        tablesData[tbl] = {
+          columns,
+          columnTypes,
+          rows: rowRes.rows.map((row) => {
+            const out: Record<string, unknown> = {};
+            for (const col of columns) {
+              out[col] = serializeDbValue(row[col]);
+            }
+            return out;
+          }),
+        };
+      }
+      const payload = {
+        schema,
+        databaseName,
+        exportedAt: createdAt,
+        tables: tablesData,
+      };
+      dbBuf = Buffer.from(JSON.stringify(payload), "utf8");
+    }
+  } finally {
+    await pool.end().catch(() => {});
+  }
+
+  const encrypted = Boolean(options.encryptionKeyHex?.trim());
+  const dbFile = encrypted ? `${dbFileBase}.enc` : dbFileBase;
+  const dbOut = encrypted ? encryptAes256Gcm(dbBuf, options.encryptionKeyHex!) : dbBuf;
+  fs.writeFileSync(path.join(backupDir, dbFile), dbOut);
+  const dbSha256 = sha256Buffer(dbOut);
+
+  // 备份附件目录（逐文件清单 + 归档副本，绝不包含 .env 与私钥）
+  const uploadsPresent = Boolean(options.uploadsDir && fs.existsSync(options.uploadsDir));
+  const uploadsFiles = uploadsPresent ? walkFiles(options.uploadsDir!) : [];
+  let uploadsBundleFile: string | null = null;
+  let uploadsBundleSha256: string | null = null;
+
+  if (uploadsPresent) {
+    const bundlePayload = {
+      files: uploadsFiles.map((entry) => ({
+        relativePath: entry.relativePath,
+        sha256: entry.sha256,
+        sizeBytes: entry.sizeBytes,
+        dataBase64: fs.readFileSync(path.join(options.uploadsDir!, entry.relativePath)).toString("base64"),
+      })),
+    };
+    const rawBundle = Buffer.from(JSON.stringify(bundlePayload), "utf8");
+    uploadsBundleFile = encrypted ? "uploads-bundle.json.enc" : "uploads-bundle.json";
+    const outBundle = encrypted
+      ? encryptAes256Gcm(rawBundle, options.encryptionKeyHex!)
+      : rawBundle;
+    fs.writeFileSync(path.join(backupDir, uploadsBundleFile), outBundle);
+    uploadsBundleSha256 = sha256Buffer(outBundle);
+  }
+
+  const finishedMs = Date.now();
+  const manifest: BackupManifest = {
+    formatVersion: "1.0",
+    backupId,
+    createdAt,
+    finishedAt: new Date(finishedMs).toISOString(),
+    durationMs: finishedMs - startMs,
+    mode,
+    databaseName,
+    schema,
+    pgVersion,
+    rpoTargetSeconds: RPO_TARGET_SECONDS,
+    rtoTargetSeconds: RTO_TARGET_SECONDS,
+    encrypted,
+    encryptionAlgorithm: encrypted ? "aes-256-gcm" : null,
+    dbFile,
+    dbSizeBytes: dbOut.length,
+    dbSha256,
+    tableCounts,
+    uploadsPresent,
+    uploadsFileCount: uploadsFiles.length,
+    uploadsFiles,
+    uploadsBundleFile,
+    uploadsBundleSha256,
+    giveawayWatermark,
+    excludesSecrets: true,
+  };
+
+  const manifestPath = path.join(backupDir, "manifest.json");
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
+
+  // 生成配套 SHA256SUMS，供运维脚本校验
+  const sumLines = [`${dbSha256}  ${dbFile}`, `${sha256File(manifestPath)}  manifest.json`];
+  if (uploadsBundleFile && uploadsBundleSha256) {
+    sumLines.push(`${uploadsBundleSha256}  ${uploadsBundleFile}`);
+  }
+  fs.writeFileSync(path.join(backupDir, "SHA256SUMS"), `${sumLines.join("\n")}\n`, "utf8");
+
+  const prunedDirs = pruneExpiredBackups(
+    options.outputDir,
+    options.retentionDays ?? DEFAULT_RETENTION_DAYS,
+  );
+
+  return { backupDir, manifestPath, manifest, prunedDirs };
+}
+
+function getArg(name: string): string | undefined {
+  const idx = process.argv.indexOf(name);
+  if (idx >= 0 && process.argv[idx + 1]) return process.argv[idx + 1];
+  return undefined;
+}
+
+if (require.main === module) {
+  const connectionString =
+    getArg("--db-url") ?? process.env.BACKUP_DATABASE_URL ?? process.env.DATABASE_URL ?? "";
+  const outputDir = getArg("--out") ?? process.env.BACKUP_DESTINATION ?? path.join(process.cwd(), "data", "backups");
+  const uploadsDir = getArg("--uploads") ?? process.env.UPLOAD_DIR;
+  const schema = getArg("--schema") ?? "public";
+  const modeArg = (getArg("--mode") ?? "logical_pg") as "auto" | "pg_dump" | "logical_pg";
+  const retentionDays = Number(getArg("--retention-days") ?? DEFAULT_RETENTION_DAYS);
+
+  if (!connectionString) {
+    console.error("[backup] 缺少 --db-url 或 DATABASE_URL");
+    process.exit(1);
+  }
+
+  runBackup({
+    connectionString,
+    outputDir,
+    uploadsDir,
+    schema,
+    mode: modeArg,
+    encryptionKeyHex: process.env.BACKUP_ENCRYPTION_KEY,
+    retentionDays: Number.isFinite(retentionDays) ? retentionDays : DEFAULT_RETENTION_DAYS,
+  })
+    .then((res) => {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            backupDir: res.backupDir,
+            backupId: res.manifest.backupId,
+            mode: res.manifest.mode,
+            durationMs: res.manifest.durationMs,
+            tableCount: Object.keys(res.manifest.tableCounts).length,
+            uploadsFileCount: res.manifest.uploadsFileCount,
+            encrypted: res.manifest.encrypted,
+            prunedCount: res.prunedDirs.length,
+          },
+          null,
+          2,
+        ),
+      );
+    })
+    .catch((err) => {
+      console.error("[backup] failed:", err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    });
+}

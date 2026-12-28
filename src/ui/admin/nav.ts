@@ -28,7 +28,8 @@ export type AdminIconName =
   | "cpu"
   | "external-link"
   | "book-open"
-  | "user-check";
+  | "user-check"
+  | "arrow-up-circle";
 
 export interface AdminNavEntry {
   id: string;
@@ -278,6 +279,14 @@ export const ADMIN_NAV_ITEMS: ReadonlyArray<AdminNavEntry> = [
     icon: "cpu",
     group: "system",
     minRole: "admin",
+  },
+  {
+    id: "upgrade",
+    label: "系统升级",
+    href: "/admin/upgrade",
+    icon: "arrow-up-circle",
+    group: "system",
+    minRole: "owner",
   },
 ];
 

@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ArrowUpCircle,
   Award,
   BookOpen,
   Cpu,
@@ -99,6 +100,8 @@ function renderNavIcon(icon: AdminIconName): React.ReactNode {
       return <BookOpen {...props} />;
     case "user-check":
       return <UserCheck {...props} />;
+    case "arrow-up-circle":
+      return <ArrowUpCircle {...props} />;
   }
 }
 

@@ -204,3 +204,12 @@
 - 主控归并接线：`src/ui/admin/{nav.ts,AdminLayoutShell.tsx}` 补挂 `/admin/{links,legal,privacy}`、`src/app/(exit)/layout.tsx` 接入动态站标并清零 warning、`src/proxy.ts` 为 `/jump` 页面统一下发严格安全头 + `x-nonce`、`src/app/t/[id]/page.tsx` 接通 canonical/`only_op` noindex/1200×630 OG。
 - 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (19 files / 167 tests，含 `qa/outbound-cases.json` 16/16)、`test:integration` (15 files / 86 tests，含 X027–X036, R033–R035)、`build`、`worker:build`、隐藏主题全链路零泄漏、真实 200 `Vary: Accept`、PG 与 Meili 零残留且种子完整（已顺手清理 `outbox#3066`）。
 - 下一任务：Wave 7（M7-01 ~ M7-05 / Q047–Q050, Q068, X037），单 worker 精炼推进 `ops-backup-updater`。
+
+
+## 2026-12-28 16:55 +08:00 · Wave 7 完成（M7-01 ~ M7-05 / Q047–Q050, Q068, X037 PASS）
+- 累计完成并独立验收提交：**72 / 77 工作包（M0–M7 全量完成！）**。
+- 额度：Gemini 周额度剩余 **`6%`**（重置时间 `2026-12-30T15:58:14Z`，距 `4%` 红线仅剩 `2%`，谨慎推进 Wave 8 极简验收或随时规范暂停）。
+- 交付摘要：`ops/backup/{backup.ts,backup.sh}` + `ops/restore/{restore.ts,restore.sh}`（支持 `pg_dump` 与跨平台 `logical_pg`、可选 AES-256-GCM、SHA-256 清单、`jsonb` 数组/对象还原、防覆盖 `openforum.public` 护栏、RPO/RTO 报告）、`updater/{hmac,manifest,state-machine,server}.ts`（HMAC-SHA256 60s/180s + 离线 Ed25519 + 无通用命令/Docker socket + 磁盘+30% + 连续 3 次健康探测失败自动回退/维护态 503 + SSE `Last-Event-ID`）、`src/modules/releases/**`、`/api/admin/upgrade/**`、`/admin/upgrade`（`UpgradeView.tsx`）、`src/cli/reconcile.ts`（双分录/XP/签到/抽奖对账 + 发奖前快照恢复自动冻结 `features.giveaways=false`）、`ops/runbooks/`（5 份简体中文运维手册）。
+- 主控归并：`src/ui/admin/{nav.ts,AdminLayoutShell.tsx}` 补挂 `/admin/upgrade`（`owner` 可见）；`package.json` 已包含 `reconcile` 脚本。
+- 独立验收闭环（均 exit 0）：修复 5 处 P1 + 2 处真实状态机/排序 bug 后复跑 `verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`m7-ops-updater` (2 files / 7 passed)、`reconcile --no-freeze` (`ok: true`)、`build`、`worker:build`、PG 零残留。
+- 下一任务：Wave 8（M8-01 ~ M8-05 / Q051–Q054, Q069, X038）— 浏览器 E2E、视觉截图复核与最终独立交付审计。
