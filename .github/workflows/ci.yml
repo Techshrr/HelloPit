@@ -10,15 +10,14 @@ permissions:
 
 env:
   CI: "true"
-  APP_ENV: test
-  APP_URL: http://127.0.0.1:3000
-  APP_VERSION: ci
-  TRUSTED_PROXIES: 127.0.0.1,::1
-  APP_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
-  SESSION_PEPPER: 1111111111111111111111111111111111111111111111111111111111111111
-  CSRF_SECRET: 2222222222222222222222222222222222222222222222222222222222222222
-  POSTGRES_PASSWORD: ci_ephemeral_pg_password_not_real
-  MEILISEARCH_MASTER_KEY: ci_ephemeral_meili_key_not_real
+  APP_ENV: "test"
+  APP_URL: "http://127.0.0.1:3000"
+  APP_VERSION: "ci"
+  TRUSTED_PROXIES: "127.0.0.1,::1"
+  MEILISEARCH_MASTER_KEY: "ci-ephemeral-meili-key-not-real"
+  MEILISEARCH_INDEX_KEY: "ci-ephemeral-meili-key-not-real"
+  MEILISEARCH_SEARCH_KEY: "ci-ephemeral-meili-key-not-real"
+  RC2_OWNER_EMAIL: "owner@rc2.example.invalid"
 
 jobs:
   quality:
@@ -34,6 +33,13 @@ jobs:
         with:
           node-version: "24"
           cache: pnpm
+      - name: Generate ephemeral CI secrets
+        run: |
+          for key in APP_ENCRYPTION_KEY SESSION_PEPPER CSRF_SECRET UPDATER_INTERNAL_SECRET BACKUP_ENCRYPTION_KEY; do
+            val="$(openssl rand -hex 32)"
+            echo "::add-mask::${val}"
+            echo "${key}=${val}" >> "$GITHUB_ENV"
+          done
       - name: Install dependencies (frozen)
         run: pnpm install --frozen-lockfile
       - name: Verify API contracts
@@ -61,7 +67,7 @@ jobs:
         env:
           POSTGRES_DB: openforum_test
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci_ephemeral_pg_password_not_real
+          POSTGRES_PASSWORD: "ci_ephemeral_pg_password_not_real"
         ports:
           - 127.0.0.1:5432:5432
         options: >-
@@ -78,12 +84,39 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
+      meilisearch:
+        image: getmeili/meilisearch:v1.60.2
+        env:
+          MEILI_ENV: development
+          MEILI_MASTER_KEY: "ci-ephemeral-meili-key-not-real"
+        ports:
+          - 127.0.0.1:7700:7700
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:7700/health | grep -q available"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      mailpit:
+        image: axllent/mailpit:v1.21.8
+        ports:
+          - 127.0.0.1:1025:1025
+          - 127.0.0.1:8025:8025
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:8025/api/v1/info >/dev/null"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     env:
-      DATABASE_URL: postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_test
-      MIGRATION_DATABASE_URL: postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_test
-      REDIS_URL: redis://127.0.0.1:6379/0
-      MEILISEARCH_URL: http://127.0.0.1:7700
-      BOOTSTRAP_SMTP_URL: smtp://127.0.0.1:1025
+      REDIS_URL: "redis://127.0.0.1:6379/0"
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "ci_ephemeral_pg_password_not_real"
+      MEILISEARCH_URL: "http://127.0.0.1:7700"
+      MAILPIT_API_URL: "http://127.0.0.1:8025"
+      MAILPIT_SMTP_HOST: "127.0.0.1"
+      MAILPIT_SMTP_PORT: "1025"
+      BOOTSTRAP_SMTP_URL: "smtp://127.0.0.1:1025"
+      BOOTSTRAP_FROM: "OpenForum <noreply@openforum.local>"
+      SMTP_ALLOWED_HOSTS: "127.0.0.1,localhost,mailpit"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -93,12 +126,47 @@ jobs:
         with:
           node-version: "24"
           cache: pnpm
+      - name: Generate ephemeral CI secrets & DB role passwords
+        run: |
+          for key in APP_ENCRYPTION_KEY SESSION_PEPPER CSRF_SECRET UPDATER_INTERNAL_SECRET BACKUP_ENCRYPTION_KEY; do
+            val="$(openssl rand -hex 32)"
+            echo "::add-mask::${val}"
+            echo "${key}=${val}" >> "$GITHUB_ENV"
+          done
+          MIG_PW="$(openssl rand -hex 24)"
+          APP_PW="$(openssl rand -hex 24)"
+          CLN_PW="$(openssl rand -hex 24)"
+          echo "::add-mask::${MIG_PW}"
+          echo "::add-mask::${APP_PW}"
+          echo "::add-mask::${CLN_PW}"
+          echo "OPENFORUM_MIGRATOR_PASSWORD=${MIG_PW}" >> "$GITHUB_ENV"
+          echo "OPENFORUM_APP_PASSWORD=${APP_PW}" >> "$GITHUB_ENV"
+          echo "OPENFORUM_CLEANER_PASSWORD=${CLN_PW}" >> "$GITHUB_ENV"
+          echo "PG_SUPERUSER_URL=postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_test" >> "$GITHUB_ENV"
+          echo "MIGRATION_DATABASE_URL=postgresql://openforum_migrator:${MIG_PW}@127.0.0.1:5432/openforum_test" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgresql://openforum_app:${APP_PW}@127.0.0.1:5432/openforum_test" >> "$GITHUB_ENV"
+          echo "CLEANER_DATABASE_URL=postgresql://openforum_cleaner:${CLN_PW}@127.0.0.1:5432/openforum_test" >> "$GITHUB_ENV"
+      - name: Wait for dependent services
+        run: |
+          for i in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres -d openforum_test >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:7700/health | grep -q available \
+              && curl -fsS http://127.0.0.1:8025/api/v1/info >/dev/null 2>&1; then
+              echo "All integration services ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Timed out waiting for integration services" >&2
+          exit 1
       - name: Install dependencies (frozen)
         run: pnpm install --frozen-lockfile
-      - name: Enable pg_trgm extension
-        run: psql "$MIGRATION_DATABASE_URL" -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
-      - name: Apply migrations
-        run: pnpm db:migrate
+      - name: Bootstrap PostgreSQL least-privilege roles
+        run: sh ops/db/bootstrap-ci-db.sh
+      - name: Apply migrations twice (idempotency check)
+        run: pnpm db:migrate && pnpm db:migrate
+      - name: Verify post-migrate role permission boundaries
+        run: sh ops/db/bootstrap-ci-db.sh --verify-post-migrate
       - name: Verify idempotent double seed
         run: pnpm db:seed && pnpm db:seed
       - name: Build Worker & Updater for E2E integration tests
@@ -122,21 +190,21 @@ jobs:
         run: docker build --target updater -t openforum-updater:ci .
 
   e2e:
-    name: Playwright Core Business Regression
+    name: Playwright Core & Real User Journey Regression
     runs-on: ubuntu-latest
     needs: [quality]
-    timeout-minutes: 30
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: openforum_e2e
+          POSTGRES_DB: openforum_e2e_fixtures
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci_ephemeral_pg_password_not_real
+          POSTGRES_PASSWORD: "ci_ephemeral_pg_password_not_real"
         ports:
           - 127.0.0.1:5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d openforum_e2e"
+          --health-cmd "pg_isready -U postgres -d openforum_e2e_fixtures"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
@@ -149,11 +217,40 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
+      meilisearch:
+        image: getmeili/meilisearch:v1.60.2
+        env:
+          MEILI_ENV: development
+          MEILI_MASTER_KEY: "ci-ephemeral-meili-key-not-real"
+        ports:
+          - 127.0.0.1:7700:7700
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:7700/health | grep -q available"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      mailpit:
+        image: axllent/mailpit:v1.21.8
+        ports:
+          - 127.0.0.1:1025:1025
+          - 127.0.0.1:8025:8025
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:8025/api/v1/info >/dev/null"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     env:
-      DATABASE_URL: postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_e2e
-      MIGRATION_DATABASE_URL: postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_e2e
-      REDIS_URL: redis://127.0.0.1:6379/0
-      E2E_BASE_URL: http://127.0.0.1:3000
+      REDIS_URL: "redis://127.0.0.1:6379/0"
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "ci_ephemeral_pg_password_not_real"
+      MEILISEARCH_URL: "http://127.0.0.1:7700"
+      MAILPIT_API_URL: "http://127.0.0.1:8025"
+      MAILPIT_SMTP_HOST: "127.0.0.1"
+      MAILPIT_SMTP_PORT: "1025"
+      BOOTSTRAP_SMTP_URL: "smtp://127.0.0.1:1025"
+      BOOTSTRAP_FROM: "OpenForum <noreply@openforum.local>"
+      SMTP_ALLOWED_HOSTS: "127.0.0.1,localhost,mailpit"
+      E2E_EXTERNAL_SERVER: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -163,13 +260,133 @@ jobs:
         with:
           node-version: "24"
           cache: pnpm
+      - name: Generate ephemeral CI secrets & DB role passwords
+        run: |
+          for key in APP_ENCRYPTION_KEY SESSION_PEPPER CSRF_SECRET UPDATER_INTERNAL_SECRET BACKUP_ENCRYPTION_KEY; do
+            val="$(openssl rand -hex 32)"
+            echo "::add-mask::${val}"
+            echo "${key}=${val}" >> "$GITHUB_ENV"
+          done
+          MIG_PW="$(openssl rand -hex 24)"
+          APP_PW="$(openssl rand -hex 24)"
+          CLN_PW="$(openssl rand -hex 24)"
+          echo "::add-mask::${MIG_PW}"
+          echo "::add-mask::${APP_PW}"
+          echo "::add-mask::${CLN_PW}"
+          echo "OPENFORUM_MIGRATOR_PASSWORD=${MIG_PW}" >> "$GITHUB_ENV"
+          echo "OPENFORUM_APP_PASSWORD=${APP_PW}" >> "$GITHUB_ENV"
+          echo "OPENFORUM_CLEANER_PASSWORD=${CLN_PW}" >> "$GITHUB_ENV"
+      - name: Wait for dependent services
+        run: |
+          for i in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres -d openforum_e2e_fixtures >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:7700/health | grep -q available \
+              && curl -fsS http://127.0.0.1:8025/api/v1/info >/dev/null 2>&1; then
+              echo "All E2E services ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Timed out waiting for E2E services" >&2
+          exit 1
       - name: Install dependencies (frozen)
         run: pnpm install --frozen-lockfile
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
-      - name: Migrate & seed
-        run: pnpm db:migrate && pnpm db:seed
-      - name: Build Next.js standalone
-        run: pnpm build && cp -r .next/static .next/standalone/.next/static && cp -r public .next/standalone/public
-      - name: Run Playwright Chromium E2E
-        run: pnpm exec playwright test --project=chromium
+      - name: Build Worker, Updater & Next.js standalone
+        run: |
+          pnpm worker:build
+          pnpm updater:build
+          pnpm build
+          cp -r .next/static .next/standalone/.next/static
+          cp -r public .next/standalone/public
+          cp -r mail .next/standalone/mail
+          cp -r legal .next/standalone/legal
+          cp -r contracts .next/standalone/contracts
+      - name: Phase 1 · Fixture E2E (isolated DB openforum_e2e_fixtures)
+        run: |
+          export PG_SUPERUSER_URL="postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_e2e_fixtures"
+          export MIGRATION_DATABASE_URL="postgresql://openforum_migrator:${OPENFORUM_MIGRATOR_PASSWORD}@127.0.0.1:5432/openforum_e2e_fixtures"
+          export DATABASE_URL="postgresql://openforum_app:${OPENFORUM_APP_PASSWORD}@127.0.0.1:5432/openforum_e2e_fixtures"
+          export CLEANER_DATABASE_URL="postgresql://openforum_cleaner:${OPENFORUM_CLEANER_PASSWORD}@127.0.0.1:5432/openforum_e2e_fixtures"
+          export UPLOAD_DIR="$RUNNER_TEMP/e2e-fixtures-uploads"
+          mkdir -p "$UPLOAD_DIR"
+          sh ops/db/bootstrap-ci-db.sh
+          pnpm db:migrate && pnpm db:migrate
+          sh ops/db/bootstrap-ci-db.sh --verify-post-migrate
+          pnpm db:seed && pnpm db:seed
+
+          HOSTNAME=127.0.0.1 PORT=3000 APP_URL=http://127.0.0.1:3000 node .next/standalone/server.js > "$RUNNER_TEMP/web-fixtures.log" 2>&1 &
+          WEB_PID=$!
+          echo "FIXTURES_WEB_PID=$WEB_PID" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null
+
+          E2E_BASE_URL=http://127.0.0.1:3000 pnpm exec playwright test \
+            tests/e2e/01-matrix-compat.spec.ts \
+            tests/e2e/02-responsive-x038.spec.ts \
+            tests/e2e/03-theme-a11y-offline.spec.ts \
+            tests/e2e/04-rebrand-and-screenshots.spec.ts \
+            --project=chromium
+          kill "$WEB_PID" || true
+          wait "$WEB_PID" 2>/dev/null || true
+          curl -fsS -X DELETE http://127.0.0.1:8025/api/v1/messages >/dev/null || true
+      - name: Phase 2 · Real User Journeys (clean unclaimed DB openforum_e2e_journeys + live Worker)
+        run: |
+          psql "postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE openforum_e2e_journeys;"
+          export PG_SUPERUSER_URL="postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_e2e_journeys"
+          export MIGRATION_DATABASE_URL="postgresql://openforum_migrator:${OPENFORUM_MIGRATOR_PASSWORD}@127.0.0.1:5432/openforum_e2e_journeys"
+          export DATABASE_URL="postgresql://openforum_app:${OPENFORUM_APP_PASSWORD}@127.0.0.1:5432/openforum_e2e_journeys"
+          export CLEANER_DATABASE_URL="postgresql://openforum_cleaner:${OPENFORUM_CLEANER_PASSWORD}@127.0.0.1:5432/openforum_e2e_journeys"
+          export UPLOAD_DIR="$RUNNER_TEMP/e2e-journeys-uploads"
+          export APP_URL="http://127.0.0.1:3001"
+          export MEILISEARCH_INDEX_NAME="topics_e2e_journeys"
+          mkdir -p "$UPLOAD_DIR"
+          sh ops/db/bootstrap-ci-db.sh
+          pnpm db:migrate
+          sh ops/db/bootstrap-ci-db.sh --verify-post-migrate
+          pnpm db:seed
+
+          HOSTNAME=127.0.0.1 PORT=3001 node .next/standalone/server.js > "$RUNNER_TEMP/web-journeys.log" 2>&1 &
+          WEB_PID=$!
+          echo "JOURNEYS_WEB_PID=$WEB_PID" >> "$GITHUB_ENV"
+
+          WORKER_OUTBOX_POLL_MS=300 WORKER_MAIL_POLL_MS=300 WORKER_GIVEAWAY_INTERVAL_MS=500 \
+            node dist/worker/src/worker/main.js > "$RUNNER_TEMP/worker-journeys.log" 2>&1 &
+          WORKER_PID=$!
+          echo "JOURNEYS_WORKER_PID=$WORKER_PID" >> "$GITHUB_ENV"
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3001/api/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3001/api/healthz >/dev/null
+
+          pnpm site:claim --email "$RC2_OWNER_EMAIL"
+
+          E2E_BASE_URL=http://127.0.0.1:3001 \
+            RC2_MAILPIT_URL=http://127.0.0.1:8025 \
+            RC2_ARTIFACTS_DIR=artifacts/rc3-ci \
+            pnpm exec playwright test \
+              tests/e2e/rc2-user-journeys.spec.ts \
+              --project=chromium
+      - name: Cleanup background processes
+        if: always()
+        run: |
+          for pid in "${FIXTURES_WEB_PID:-}" "${JOURNEYS_WEB_PID:-}" "${JOURNEYS_WORKER_PID:-}"; do
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+              kill "$pid" || true
+            fi
+          done
+      - name: Upload sanitized screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-diagnostics
+          path: |
+            artifacts/rc3-ci/*.png
+            test-results/**
+          if-no-files-found: ignore

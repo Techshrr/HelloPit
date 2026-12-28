@@ -453,6 +453,28 @@ async function newCleanContext(browser: Browser, viewport = { width: 1280, heigh
 test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注入）", () => {
   test.setTimeout(150_000);
 
+  test.beforeAll(async () => {
+    if (process.env.CI === "true") {
+      if (!process.env.E2E_BASE_URL?.trim()) {
+        throw new Error("CI 环境缺少显式 E2E_BASE_URL");
+      }
+      if (!process.env.RC2_MAILPIT_URL?.trim()) {
+        throw new Error("CI 环境缺少显式 RC2_MAILPIT_URL");
+      }
+      if (!process.env.RC2_OWNER_EMAIL?.trim()) {
+        throw new Error("CI 环境缺少显式 RC2_OWNER_EMAIL");
+      }
+    }
+    const healthRes = await fetch(`${BASE_URL}/api/healthz`, { signal: AbortSignal.timeout(5000) });
+    if (!healthRes.ok) {
+      throw new Error(`Web /api/healthz 不可达或异常: HTTP ${healthRes.status} (${BASE_URL})`);
+    }
+    const mpRes = await fetch(`${MAILPIT_URL}/api/v1/info`, { signal: AbortSignal.timeout(5000) });
+    if (!mpRes.ok) {
+      throw new Error(`Mailpit /api/v1/info 不可达或异常: HTTP ${mpRes.status} (${MAILPIT_URL})`);
+    }
+  });
+
   test("01. 首次安装与站长认领、TOTP MFA 绑定与登录进入 /admin", async ({ browser }) => {
     const { ctx, page } = await newCleanContext(browser);
     const guard = attachErrorCollector(page);

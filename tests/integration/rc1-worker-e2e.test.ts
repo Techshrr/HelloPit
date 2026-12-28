@@ -41,7 +41,12 @@ const LIVE_APP_ENCRYPTION_KEY = envGet("APP_ENCRYPTION_KEY");
 const LIVE_MEILI_URL = envGet("MEILISEARCH_URL") ?? "http://127.0.0.1:7702";
 const LIVE_MEILI_INDEX_KEY = envGet("MEILISEARCH_INDEX_KEY") ?? envGet("MEILISEARCH_MASTER_KEY");
 const LIVE_MEILI_SEARCH_KEY = envGet("MEILISEARCH_SEARCH_KEY") ?? LIVE_MEILI_INDEX_KEY;
-const MAILPIT_API_BASE = "http://127.0.0.1:8027";
+const MAILPIT_API_BASE = (
+  envGet("MAILPIT_API_URL") ??
+  envGet("RC2_MAILPIT_URL") ??
+  "http://127.0.0.1:8027"
+).replace(/\/+$/, "");
+const MAILPIT_SMTP_PORT = envGet("MAILPIT_SMTP_PORT") ?? "1027";
 const WORKER_ENTRY = path.join(process.cwd(), "dist", "worker", "src", "worker", "main.js");
 
 interface MailpitListItem {
@@ -143,7 +148,8 @@ function spawnWorker(testIndexName: string): {
     APP_URL: envGet("APP_URL") ?? "http://127.0.0.1:3000",
     DATABASE_URL: LIVE_DATABASE_URL,
     APP_ENCRYPTION_KEY: LIVE_APP_ENCRYPTION_KEY,
-    BOOTSTRAP_SMTP_URL: envGet("BOOTSTRAP_SMTP_URL") ?? "smtp://127.0.0.1:1027",
+    BOOTSTRAP_SMTP_URL: envGet("BOOTSTRAP_SMTP_URL") ?? `smtp://127.0.0.1:${MAILPIT_SMTP_PORT}`,
+    MAILPIT_SMTP_PORT,
     BOOTSTRAP_FROM: envGet("BOOTSTRAP_FROM") ?? "OpenForum <noreply@openforum.local>",
     SMTP_ALLOWED_HOSTS: "127.0.0.1,localhost,mailpit",
     MEILISEARCH_URL: LIVE_MEILI_URL,

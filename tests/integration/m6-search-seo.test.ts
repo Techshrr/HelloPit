@@ -83,17 +83,22 @@ describe("M6 检索降级、滞后回表防泄漏、SEO/GEO/MD/Feed/OG 集成测
     loadDotEnvIfPresent(process.cwd());
     pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
-    // 检查 Meilisearch 是否可达
+    // 检查 Meilisearch 是否可达（CI 环境缺失关键依赖必须显式失败，禁静默跳过）
     const cfg = getMeiliConfig();
     if (cfg.url && cfg.indexKey) {
       try {
         const res = await fetch(`${cfg.url}/health`, {
-          signal: AbortSignal.timeout(1000),
+          signal: AbortSignal.timeout(1500),
         });
         meiliAvailable = res.ok;
       } catch {
         meiliAvailable = false;
       }
+    }
+    if (!meiliAvailable && process.env.CI === "true") {
+      throw new Error(
+        `CI 环境要求 Meilisearch 可达且配置了索引密钥（MEILISEARCH_URL=${cfg.url ?? "<empty>"}）`,
+      );
     }
 
     // 创建测试用户

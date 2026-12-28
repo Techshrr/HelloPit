@@ -41,9 +41,13 @@ const LIVE_DATABASE_URL = loadDotEnvValue("DATABASE_URL");
 const LIVE_MIGRATION_DATABASE_URL = loadDotEnvValue("MIGRATION_DATABASE_URL");
 const LIVE_APP_ENCRYPTION_KEY =
   loadDotEnvValue("APP_ENCRYPTION_KEY") ?? crypto.randomBytes(32).toString("hex");
-const MAILPIT_API_BASE = "http://127.0.0.1:8027";
-const MAILPIT_SMTP_HOST = "127.0.0.1";
-const MAILPIT_SMTP_PORT = 1027;
+const MAILPIT_API_BASE = (
+  loadDotEnvValue("MAILPIT_API_URL") ??
+  loadDotEnvValue("RC2_MAILPIT_URL") ??
+  "http://127.0.0.1:8027"
+).replace(/\/+$/, "");
+const MAILPIT_SMTP_HOST = loadDotEnvValue("MAILPIT_SMTP_HOST") ?? "127.0.0.1";
+const MAILPIT_SMTP_PORT = Number(loadDotEnvValue("MAILPIT_SMTP_PORT") ?? "1027");
 
 interface MailpitMessageListItem {
   ID: string;
@@ -131,9 +135,9 @@ describe("M2 Mailpit 实投 + 邮件投递状态机 + 站点认领安装链 (Q01
     expect(claimJson.error?.code).toBe("BAD_REQUEST");
   });
 
-  it("真实 Mailpit 127.0.0.1:1027 实投并经 Web API 回读校验双格式与无明文泄漏", async () => {
+  it("真实 Mailpit SMTP 实投并经 Web API 回读校验双格式与无明文泄漏", async () => {
     const reachable = await isMailpitReachable();
-    expect(reachable).toBe(true);
+    expect(reachable, `Mailpit API 不可达: ${MAILPIT_API_BASE}`).toBe(true);
 
     const recipient = `m2-verify-${crypto.randomUUID().slice(0, 8)}@example.invalid`;
     const adapter = new NodemailerSmtpAdapter(
