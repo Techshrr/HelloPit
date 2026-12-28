@@ -3,7 +3,9 @@ import { getAppPool } from "@/db/client";
 import { generateToken, hashToken } from "@/lib/crypto";
 import { AppError } from "@/lib/http/errors";
 import { writeAdminAudit } from "@/modules/admin/guard";
+import { enqueueMailJob } from "@/modules/mail";
 import { createStorageAdapterFromEnv, type StorageAdapter } from "@/modules/media/storage";
+import { PgSiteRepository, SiteSettingsService } from "@/modules/site";
 import { deleteExportFile } from "./export";
 
 export const DEFAULT_DELETION_GRACE_DAYS = 7;
@@ -29,6 +31,7 @@ export async function requestAccountDeletion(params: {
   recentlyElevated: boolean;
   requestId: string;
   graceDays?: number;
+  appUrl?: string;
   now?: Date;
 }): Promise<{ jobId: string; dueAt: string; cancelToken: string }> {
   if (!params.recentlyElevated) {
@@ -43,7 +46,21 @@ export async function requestAccountDeletion(params: {
   }
 
   const now = params.now ?? new Date();
-  const graceDays = params.graceDays ?? DEFAULT_DELETION_GRACE_DAYS;
+  const siteService = new SiteSettingsService(new PgSiteRepository(getAppPool()));
+  const [privacyCfg, siteCfg] = await Promise.all([
+    siteService.getEffectiveSection("privacy").catch(() => null),
+    siteService.getEffectiveSection("site").catch(() => null),
+  ]);
+  const graceDays =
+    params.graceDays ??
+    (privacyCfg?.values && typeof privacyCfg.values.deletionGraceDays === "number"
+      ? privacyCfg.values.deletionGraceDays
+      : DEFAULT_DELETION_GRACE_DAYS);
+  const appUrl = params.appUrl?.trim() || process.env.APP_URL?.trim() || "http://127.0.0.1:3000";
+  const siteName = siteCfg?.values.name ?? "OpenForum";
+  const contactEmail = siteCfg?.values.contactEmail ?? "support@example.invalid";
+  const timezone = siteCfg?.values.timezone ?? "Asia/Shanghai";
+
   const dueAt = new Date(now.getTime() + graceDays * 24 * 60 * 60 * 1000);
   const client = await getAppPool().connect();
 
@@ -53,10 +70,11 @@ export async function requestAccountDeletion(params: {
     const userRes = await client.query<{
       id: string;
       username: string;
+      email: string;
       role: string;
       status: string;
     }>(
-      `SELECT "id"::text, "username", "role", "status"
+      `SELECT "id"::text, "username", "email", "role", "status"
        FROM "users" WHERE "id" = $1 FOR UPDATE`,
       [params.userId],
     );
@@ -130,6 +148,27 @@ export async function requestAccountDeletion(params: {
        VALUES ($1, 'delete_cancel', $2, $3)`,
       [digest, user.id, dueAt],
     );
+
+    // 事务内必投递 closure 邮件（含冷静期到期时间与撤销令牌），确保匿名撤销路径可达
+    if (user.email && !user.email.toLowerCase().endsWith("@erased.invalid")) {
+      await enqueueMailJob(client, {
+        eventKey: `closure:${jobId}:${digest.slice(0, 16)}`,
+        template: "closure",
+        expiresAt: dueAt,
+        payload: {
+          to: user.email,
+          template: "closure",
+          siteName,
+          contactEmail,
+          appUrl,
+          timezone,
+          variables: {
+            expiresAt: dueAt.toISOString(),
+            token: cancelToken,
+          },
+        },
+      });
+    }
 
     await writeAdminAudit(client, {
       actorId: user.id,

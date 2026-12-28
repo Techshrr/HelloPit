@@ -1,6 +1,8 @@
 import type { PoolClient } from "pg";
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
+import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
+import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import { buildFloorLocation } from "@/modules/community/comments";
 import { maskDisplayName, maskTicket } from "@/modules/giveaways/participation";
 import { assertAuthorized, type AuthActor } from "@/modules/identity/authorize";
@@ -16,7 +18,6 @@ import {
   type TrackingPayload,
 } from "./crypto-keys";
 
-const CLAIM_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const PURGE_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
 /** 总轮次上限 = 1（首轮）+ 2（最多 2 轮 7 日递补）= 3 */
 export const MAX_AWARD_ROUND = 3;
@@ -97,7 +98,9 @@ async function assignWaitlistReplacement(
     dbNow: Date;
   },
 ): Promise<{ outcome: "reoffered" | "unclaimed"; newAwardId?: string; newRound?: number }> {
-  if (params.previousRound >= MAX_AWARD_ROUND) {
+  const giveawayCfg = await getEffectiveRuntimeSection("giveaways");
+  const maxAwardRound = 1 + (giveawayCfg.maxReplacementRounds ?? 2);
+  if (params.previousRound >= maxAwardRound) {
     await client.query(
       `UPDATE "prize_units"
        SET "state" = 'returned', "version" = "version" + 1, "updated_at" = $2
@@ -187,7 +190,8 @@ async function assignWaitlistReplacement(
   }
 
   const newRound = params.previousRound + 1;
-  const expiresAt = new Date(params.dbNow.getTime() + CLAIM_WINDOW_MS);
+  const claimWindowMs = (giveawayCfg.claimDays ?? 7) * 24 * 60 * 60 * 1000;
+  const expiresAt = new Date(params.dbNow.getTime() + claimWindowMs);
 
   const awardIns = await client.query<{ id: string }>(
     `INSERT INTO "awards"
@@ -277,7 +281,9 @@ export async function claimAward(params: {
       throw new AppError("NOT_FOUND", { message: "未找到该获奖记录" });
     }
 
-    await client.query(`SELECT "id" FROM "giveaways" WHERE "id" = $1 FOR UPDATE`, [meta.giveaway_id]);
+    await client.query(`SELECT "id" FROM "giveaways" WHERE "id" = $1 FOR UPDATE`, [
+      meta.giveaway_id,
+    ]);
 
     const unitRes = await client.query<{
       id: string;
@@ -916,7 +922,11 @@ export async function deliverAward(params: {
       throw new AppError("NOT_FOUND", { message: "未找到获奖记录" });
     }
 
-    await client.query(`SELECT "id" FROM "giveaways" WHERE "id" = $1 FOR UPDATE`, [meta.giveaway_id]);
+    const gaLockRes = await client.query<{ title: string }>(
+      `SELECT "title" FROM "giveaways" WHERE "id" = $1 FOR UPDATE`,
+      [meta.giveaway_id],
+    );
+    const giveawayTitle = gaLockRes.rows[0]?.title ?? "抽奖活动";
 
     const unitRes = await client.query<{ id: string; kind: string; label: string }>(
       `SELECT "id"::text, "kind", "label" FROM "prize_units" WHERE "id" = $1 FOR UPDATE`,
@@ -996,6 +1006,13 @@ export async function deliverAward(params: {
           dbNow,
         ],
       );
+      await enqueueDomainMailJob({
+        client,
+        userId: entryRes.rows[0].user_id,
+        template: "award_delivery",
+        eventKey: `mail:award_delivery:${award.id}`,
+        variables: { title: giveawayTitle },
+      });
     }
 
     await client.query(

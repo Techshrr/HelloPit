@@ -5,6 +5,11 @@ import type { AuthActor } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
 import { renderMarkdown } from "@/modules/community/render";
 import {
+  getEffectiveRuntimeSection,
+  readPublishedFeaturesInTx,
+} from "@/modules/community/runtime-settings";
+import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
+import {
   ActivityFieldsSchema,
   type ActivityFields,
   type EntryPolicy,
@@ -110,6 +115,30 @@ function getSiteTimezone(): string {
 }
 
 /**
+ * 强校验抽奖功能开关（事务内直读已发布 settings.features，绝不走缓存）：
+ * - features.giveaways !== true 一律拒绝（默认关闭 / 灾备对账冻结保护）
+ * - 非官方活动额外强制校验 features.memberGiveaways === true
+ */
+export async function assertGiveawaysFeatureEnabled(
+  client: DbQueryable,
+  options: { official?: boolean; actionLabel?: string } = {},
+): Promise<void> {
+  const features = await readPublishedFeaturesInTx(client);
+  if (features.giveaways !== true) {
+    throw new AppError("FORBIDDEN", {
+      message: `站点当前未开放抽奖活动功能（${options.actionLabel ?? "操作已暂停"}）`,
+      details: { feature: "giveaways" },
+    });
+  }
+  if (options.official === false && features.memberGiveaways !== true) {
+    throw new AppError("FORBIDDEN", {
+      message: "站点当前未开放普通会员发起抽奖活动",
+      details: { feature: "memberGiveaways" },
+    });
+  }
+}
+
+/**
  * 校验实物奖品开关与角色约束（docs/18）：
  * 仅官方活动在启用 features.physicalPrizes 后允许配置 physical 奖品。
  */
@@ -128,21 +157,8 @@ async function assertPhysicalPrizesAllowed(
     });
   }
 
-  const settingRes = await client.query<{ value: unknown }>(
-    `SELECT "value"
-     FROM "settings"
-     WHERE "config_key" = 'features' AND "state" = 'published'
-     ORDER BY "revision" DESC
-     LIMIT 1`,
-  );
-  const rawVal = settingRes.rows[0]?.value;
-  const enabled =
-    rawVal &&
-    typeof rawVal === "object" &&
-    !Array.isArray(rawVal) &&
-    (rawVal as Record<string, unknown>).physicalPrizes === true;
-
-  if (!enabled) {
+  const features = await readPublishedFeaturesInTx(client);
+  if (features.physicalPrizes !== true) {
     throw new AppError("FORBIDDEN", {
       message: "站点尚未启用实物奖品履约配置（features.physicalPrizes），暂仅允许徽章与数字兑换码",
       details: { field: "prizes" },
@@ -295,12 +311,16 @@ export async function checkHostEligibility(
   );
   const activeHostedCount = Number(hostedRes.rows[0]?.cnt ?? 0);
 
+  const giveawayCfg = await getEffectiveRuntimeSection("giveaways");
+  const minHostLevel = giveawayCfg.minHostLevel ?? 3;
+  const minHostDays = giveawayCfg.minHostDays ?? 30;
+
   const missing: string[] = [];
-  if (level < 3) {
-    missing.push(`成长等级需达到 Lv.3（当前 Lv.${level}）`);
+  if (level < minHostLevel) {
+    missing.push(`成长等级需达到 Lv.${minHostLevel}（当前 Lv.${level}）`);
   }
-  if (accountDays < 30) {
-    missing.push(`注册需满 30 日（当前已注册 ${Math.max(0, accountDays)} 日，还差 ${Math.max(1, 30 - accountDays)} 日）`);
+  if (accountDays < minHostDays) {
+    missing.push(`注册需满 ${minHostDays} 日（当前已注册 ${Math.max(0, accountDays)} 日，还差 ${Math.max(1, minHostDays - accountDays)} 日）`);
   }
   if (!verifiedEmail) {
     missing.push("须完成邮箱验证");
@@ -377,6 +397,30 @@ export async function createGiveawayDraft(params: {
   const client = await getAppPool().connect();
   try {
     await client.query("BEGIN");
+
+    // 强制校验抽奖功能开关（默认关闭 / 灾备对账冻结保护）
+    await assertGiveawaysFeatureEnabled(client, {
+      official,
+      actionLabel: "发起活动",
+    });
+
+    // 校验动态活动名额与奖品上限
+    const giveawayCfg = await getEffectiveRuntimeSection("giveaways");
+    const maxEntriesLimit = giveawayCfg.maxEntries ?? 10_000;
+    const maxUnitsLimit = giveawayCfg.maxUnits ?? 100;
+    const totalPrizeUnits = fields.prizes.reduce((sum, p) => sum + p.quantity, 0);
+    if (fields.limit > maxEntriesLimit) {
+      throw new AppError("VALIDATION_ERROR", {
+        message: `参与名额上限不能超过 ${maxEntriesLimit}`,
+        details: { field: "limit", maxEntries: maxEntriesLimit },
+      });
+    }
+    if (totalPrizeUnits > maxUnitsLimit) {
+      throw new AppError("VALIDATION_ERROR", {
+        message: `奖品总数量不能超过 ${maxUnitsLimit}`,
+        details: { field: "prizes", maxUnits: maxUnitsLimit },
+      });
+    }
 
     // 锁顺序：若有主题先锁主题，再核用户与活动
     let topicRow: { id: string; author_id: string; status: string; locked: boolean } | null = null;
@@ -527,6 +571,12 @@ export async function createGiveawayDraft(params: {
           now,
         ],
       );
+      await enqueueDomainMailJob({
+        client,
+        userId: topicRow.author_id,
+        template: "topic_permission",
+        eventKey: `mail:topic_permission:${giveawayId}:r1`,
+      });
     }
 
     await client.query(
@@ -655,6 +705,29 @@ export async function updateGiveawayDraft(params: {
 
     assertIfMatch(params.ifMatchHeader, Number(ga.version));
 
+    // 强制校验抽奖开关（默认关闭 / 灾备冻结）
+    await assertGiveawaysFeatureEnabled(client, {
+      official: ga.official,
+      actionLabel: "编辑草稿",
+    });
+
+    const giveawayCfg = await getEffectiveRuntimeSection("giveaways");
+    const maxEntriesLimit = giveawayCfg.maxEntries ?? 10_000;
+    const maxUnitsLimit = giveawayCfg.maxUnits ?? 100;
+    const totalPrizeUnits = fields.prizes.reduce((sum, p) => sum + p.quantity, 0);
+    if (fields.limit > maxEntriesLimit) {
+      throw new AppError("VALIDATION_ERROR", {
+        message: `参与名额上限不能超过 ${maxEntriesLimit}`,
+        details: { field: "limit", maxEntries: maxEntriesLimit },
+      });
+    }
+    if (totalPrizeUnits > maxUnitsLimit) {
+      throw new AppError("VALIDATION_ERROR", {
+        message: `奖品总数量不能超过 ${maxUnitsLimit}`,
+        details: { field: "prizes", maxUnits: maxUnitsLimit },
+      });
+    }
+
     if (topicRow && !ga.official && topicRow.author_id !== params.actor.id) {
       throw new AppError("FORBIDDEN", {
         message: "普通会员仅可关联本人发布的主题",
@@ -721,6 +794,12 @@ export async function updateGiveawayDraft(params: {
          ON CONFLICT ("giveaway_id", "rules_revision") DO NOTHING`,
         [ga.id, topicRow.id, topicRow.author_id, String(nextRevision), now],
       );
+      await enqueueDomainMailJob({
+        client,
+        userId: topicRow.author_id,
+        template: "topic_permission",
+        eventKey: `mail:topic_permission:${ga.id}:r${nextRevision}`,
+      });
     }
 
     await client.query(
@@ -849,6 +928,12 @@ export async function submitGiveaway(params: {
       });
     }
     assertIfMatch(params.ifMatchHeader, Number(ga.version));
+
+    // 强制校验抽奖开关（默认关闭 / 灾备冻结）
+    await assertGiveawaysFeatureEnabled(client, {
+      official: ga.official,
+      actionLabel: "提交审核",
+    });
 
     const snap = parseRulesSnapshot(ga.rules_snapshot);
     await assertPhysicalPrizesAllowed(client, snap?.prizes ?? [], ga.official);

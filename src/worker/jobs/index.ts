@@ -1,42 +1,65 @@
-export interface OutboxEventRecord {
-  id: string;
-  eventKey: string;
-  kind: string;
-  aggregateId: string;
-  revision: number;
-  payload: Record<string, unknown>;
-  attempts: number;
-}
+import { createCheckinConsumer } from "./checkin";
+import { createCleanupConsumer } from "./cleanup";
+import { AUDIT_ONLY_EVENT_ALLOWLIST, OUTBOX_EVENT_MAP, getEventMapping, getEventKindsForConsumer, type EventMapping } from "./event-map";
+import { createGiveawayConsumer } from "./giveaway";
+import { createGrowthConsumer } from "./growth";
+import { createMailConsumer } from "./mail";
+import { createPrivacyConsumer } from "./privacy";
+import { createSearchConsumer } from "./search";
+import {
+  RESERVED_CONSUMER_GROUPS,
+  type JobContext,
+  type JobHandler,
+  type OutboxEventRecord,
+  type RegisteredConsumer,
+  type ReservedConsumerGroup,
+  type SearchSyncOptions,
+  type WorkerRuntimeDeps,
+} from "./types";
 
-export interface JobContext {
-  event: OutboxEventRecord;
-  consumer: string;
-  signal: AbortSignal;
-}
+export {
+  AUDIT_ONLY_EVENT_ALLOWLIST,
+  OUTBOX_EVENT_MAP,
+  RESERVED_CONSUMER_GROUPS,
+  getEventKindsForConsumer,
+  getEventMapping,
+  type EventMapping,
+  type JobContext,
+  type JobHandler,
+  type OutboxEventRecord,
+  type RegisteredConsumer,
+  type ReservedConsumerGroup,
+  type SearchSyncOptions,
+  type WorkerRuntimeDeps,
+};
 
-export type JobHandler = (ctx: JobContext) => Promise<void>;
-
-export interface RegisteredConsumer {
-  name: string;
-  eventKinds: readonly string[];
-  handler: JobHandler;
-}
-
-export const RESERVED_CONSUMER_GROUPS = [
-  "mail",
-  "search",
-  "growth",
-  "checkin",
-  "giveaway",
-  "privacy",
-  "cleanup",
-] as const;
-
-export type ReservedConsumerGroup = (typeof RESERVED_CONSUMER_GROUPS)[number];
+export {
+  createDynamicSmtpResolver,
+  pollDueMailJobs,
+  resetSmtpAdapterCache,
+  resolveEffectiveSmtpConfigFromDb,
+  resolveSmtpAdapterFromEnv,
+  createMailConsumer,
+  type DynamicSmtpResolver,
+  type ResolvedSmtpSource,
+} from "./mail";
+export {
+  runDigestMailTick,
+  runGrowthMaturedTick,
+  runModeratorExpiryTick,
+  type DigestTickResult,
+  type GrowthMaturedTickResult,
+  type ModeratorExpiryTickResult,
+} from "./scheduled";
+export { syncTopicToSearch, resetSearchIndexConfigCache, createSearchConsumer } from "./search";
+export { refreshRankingsTick, createGrowthConsumer } from "./growth";
+export { createCheckinConsumer } from "./checkin";
+export { runGiveawaySchedulerTick, createGiveawayConsumer } from "./giveaway";
+export { runPrivacySchedulerTick, createPrivacyConsumer } from "./privacy";
+export { runCleanupSchedulerTick, createCleanupConsumer } from "./cleanup";
 
 /**
  * 可插拔 Outbox Job / Consumer 注册表。
- * 业务模块在各自阶段注册真实消费者，避免跨模块硬耦合。
  */
 export class JobRegistry {
   private readonly consumers: RegisteredConsumer[] = [];
@@ -73,42 +96,41 @@ export class JobRegistry {
 }
 
 /**
- * 创建带基础生命周期钩子占位（mail/search/growth/checkin/giveaway/privacy/cleanup）的默认注册表。
- * 占位消费者只记录接收状态而不吞掉真实业务；后续里程碑可注入具体实现替换。
+ * 创建挂载全部 7 组真实业务消费者的默认注册表（零空壳、零假 done）。
+ * 调用方须传入 WorkerRuntimeDeps（含 pg Pool 等运行时依赖）；
+ * 若某组已在 customConsumers 中自定义注册，则保留自定义实现。
  */
 export function createDefaultJobRegistry(
   customConsumers: RegisteredConsumer[] = [],
+  deps?: WorkerRuntimeDeps,
 ): JobRegistry {
   const registry = new JobRegistry();
   for (const consumer of customConsumers) {
     registry.register(consumer);
   }
 
-  // 若调用方尚未注册任何消费者，预留基础消费者分组定义供诊断与后续挂载。
   const existing = new Set(registry.listConsumers());
-  const defaultBindings: Array<{
-    group: ReservedConsumerGroup;
-    kinds: string[];
-  }> = [
-    { group: "mail", kinds: ["user.created", "identity.changed", "password.changed", "mail.requested", "settings.published"] },
-    { group: "search", kinds: ["topic.published", "comment.published", "content.changed", "content.removed"] },
-    { group: "growth", kinds: ["content.matured", "vote.matured", "answer.matured", "reward.reversed", "task.completed", "level.changed"] },
-    { group: "checkin", kinds: ["checkin.recorded"] },
-    { group: "giveaway", kinds: ["giveaway.approved", "giveaway.frozen", "giveaway.drawn", "award.offered", "award.expiring", "award.claimed", "award.delivered"] },
-    { group: "privacy", kinds: ["privacy.requested", "privacy.erased"] },
-    { group: "cleanup", kinds: ["link.reported", "domain.policy.changed", "release.finished"] },
-  ];
+  const factories: Record<
+    ReservedConsumerGroup,
+    (runtimeDeps: WorkerRuntimeDeps) => RegisteredConsumer
+  > = {
+    mail: createMailConsumer,
+    search: createSearchConsumer,
+    growth: createGrowthConsumer,
+    checkin: createCheckinConsumer,
+    giveaway: createGiveawayConsumer,
+    privacy: createPrivacyConsumer,
+    cleanup: createCleanupConsumer,
+  };
 
-  for (const binding of defaultBindings) {
-    if (!existing.has(binding.group)) {
-      registry.register({
-        name: binding.group,
-        eventKinds: binding.kinds,
-        handler: async () => {
-          // Wave 1 预留钩子：具体投递/投影逻辑将在 M2–M6 挂载。
-        },
-      });
+  for (const group of RESERVED_CONSUMER_GROUPS) {
+    if (existing.has(group)) continue;
+    if (!deps) {
+      throw new Error(
+        `createDefaultJobRegistry 缺少 WorkerRuntimeDeps，无法挂载真实消费者分组: ${group}`,
+      );
     }
+    registry.register(factories[group](deps));
   }
 
   return registry;

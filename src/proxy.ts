@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { type NextRequest, NextResponse } from "next/server";
 import { isMaintenanceMode } from "@/lib/env";
 import {
@@ -17,10 +18,22 @@ function createCspNonce(): string {
   return btoa(binary);
 }
 
+function isUpdaterMaintenanceFlagActive(): boolean {
+  const flagPath = process.env.UPDATER_MAINTENANCE_FILE?.trim();
+  if (!flagPath) return false;
+  try {
+    if (!fs.existsSync(flagPath)) return false;
+    const raw = JSON.parse(fs.readFileSync(flagPath, "utf8")) as { enabled?: unknown };
+    return raw?.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Next.js 16 请求代理入口（替代旧版 middleware.ts）：
  * 1. 生成/透传 X-Request-Id；
- * 2. 维护模式返回 503 MAINTENANCE_MODE + Retry-After: 15（放行探针与升级入口）；
+ * 2. 维护模式（env 或 UPDATER_MAINTENANCE_FILE 标志文件）返回 503 MAINTENANCE_MODE + Retry-After: 15；
  * 3. 处理 /t/{id}.md 与首选 Accept: text/markdown 的内容协商并保留/追加 Vary: Accept；
  * 4. 为 /jump 与 /jump/[ref] 独立外链页统一下发严格安全响应头与每请求 nonce。
  */
@@ -28,7 +41,7 @@ export function proxy(request: NextRequest): NextResponse {
   const requestId = normalizeRequestId(request.headers.get(REQUEST_ID_HEADER));
   const { pathname, searchParams } = request.nextUrl;
 
-  if (isMaintenanceMode() && !isMaintenanceBypassPath(pathname)) {
+  if ((isMaintenanceMode() || isUpdaterMaintenanceFlagActive()) && !isMaintenanceBypassPath(pathname)) {
     const isApi = pathname.startsWith("/api/");
     const headers = new Headers({
       "X-Request-Id": requestId,

@@ -229,6 +229,13 @@ export class SiteSettingsService {
           cmd.section,
           stripSecretKeys(targetRow.value),
         );
+        if (
+          cmd.section === "site" &&
+          (validatedTarget as AllSettings["site"]).public === true &&
+          tx.assertLegalReadinessForPublic
+        ) {
+          await tx.assertLegalReadinessForPublic();
+        }
         const nextRevision = await tx.getNextRevision(cmd.section);
         await tx.archivePublished(cmd.section);
         if (tx.archiveDrafts) {
@@ -340,6 +347,13 @@ export class SiteSettingsService {
       }
 
       // mode === "publish"
+      if (
+        cmd.section === "site" &&
+        (validatedValues as AllSettings["site"]).public === true &&
+        tx.assertLegalReadinessForPublic
+      ) {
+        await tx.assertLegalReadinessForPublic();
+      }
       const nextRevision = await tx.getNextRevision(cmd.section);
       await tx.archivePublished(cmd.section);
       if (tx.archiveDrafts) {

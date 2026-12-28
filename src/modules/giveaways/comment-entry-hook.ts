@@ -8,7 +8,8 @@ import {
   evaluateCommentAgainstPolicy,
   type EntryPolicyEvaluationResult,
 } from "./entry-policy";
-import { parseRulesSnapshot } from "./service";
+import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
+import { assertGiveawaysFeatureEnabled, parseRulesSnapshot } from "./service";
 import {
   assertParticipantEligible,
   generateTicketCode,
@@ -50,6 +51,11 @@ export async function prepareCommentGiveawayEntry(
 
   const clockRes = await client.query<{ db_now: Date }>(`SELECT now() AS db_now`);
   const dbNow = params.now ?? clockRes.rows[0]!.db_now;
+
+  // 强制校验抽奖功能开关（默认关闭 / 灾备对账冻结保护）
+  await assertGiveawaysFeatureEnabled(client, {
+    actionLabel: "评论参与报名",
+  });
 
   // 锁活动行（主题已由调用方锁定）
   const gaRes = await client.query<LockedGiveawayForEntry>(
@@ -434,6 +440,12 @@ export async function settlePendingCommentEntryOnPublish(
         dbNow,
       ],
     );
+    await enqueueDomainMailJob({
+      client,
+      userId: params.commentAuthorId,
+      template: "entry_status",
+      eventKey: `mail:entry_status:failed:${intent.id}`,
+    });
   };
 
   // 尚未开始、已过截止或活动未开放：评论正常发布但未报名 + 写通知（R019）
@@ -683,6 +695,12 @@ export async function onCommentEditedForGiveaway(
           dbNow,
         ],
       );
+      await enqueueDomainMailJob({
+        client,
+        userId: row.user_id,
+        template: "entry_status",
+        eventKey: `mail:entry_status:invalid:${row.giveaway_id}:${params.commentId}:v${params.newVersion}`,
+      });
       invalidatedEntries += 1;
     } else {
       await client.query(

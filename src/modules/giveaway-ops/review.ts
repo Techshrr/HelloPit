@@ -1,6 +1,7 @@
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
 import { assertIfMatch } from "@/lib/http/security";
+import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import { parseRulesSnapshot } from "@/modules/giveaways/service";
 import { assertAuthorized, type AuthActor } from "@/modules/identity/authorize";
 import {
@@ -70,6 +71,7 @@ export async function reviewGiveaway(params: {
       owner_id: string;
       reviewer_id: string | null;
       topic_id: string | null;
+      title: string;
       official: boolean;
       entry_mode: string;
       allow_op: boolean;
@@ -82,7 +84,7 @@ export async function reviewGiveaway(params: {
       version: string;
     }>(
       `SELECT
-         "id"::text, "owner_id"::text, "reviewer_id"::text, "topic_id"::text,
+         "id"::text, "owner_id"::text, "reviewer_id"::text, "topic_id"::text, "title",
          "official", "entry_mode", "allow_op", "state",
          "starts_at", "closes_at", "draw_at",
          "rules_revision"::text, "rules_snapshot", "version"::text
@@ -388,6 +390,13 @@ export async function reviewGiveaway(params: {
         dbNow,
       ],
     );
+    await enqueueDomainMailJob({
+      client,
+      userId: ga.owner_id,
+      template: params.decision === "cancel" ? "giveaway_cancelled" : "giveaway_review",
+      eventKey: `mail:${params.decision === "cancel" ? "giveaway_cancelled" : "giveaway_review"}:${ga.id}:v${nextVersion}`,
+      variables: { title: ga.title },
+    });
 
     // 若取消，通知所有有效参与者
     if (params.decision === "cancel") {
@@ -414,6 +423,13 @@ export async function reviewGiveaway(params: {
             dbNow,
           ],
         );
+        await enqueueDomainMailJob({
+          client,
+          userId: row.user_id,
+          template: "giveaway_cancelled",
+          eventKey: `mail:giveaway_cancelled:${ga.id}:${row.user_id}`,
+          variables: { title: ga.title },
+        });
       }
     }
 

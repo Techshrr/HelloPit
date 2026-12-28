@@ -1,5 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { Pool, PoolClient } from "pg";
 import type { SettingsSection } from "@/contracts/settings";
+import { AppError } from "@/lib/http/errors";
+import { validateLegalPublicationReadiness, type EnabledServiceDisclosures } from "@/modules/legal/service";
+import { MANDATORY_LEGAL_SLUGS, OperatorConfigSchema } from "@/modules/legal/templates";
 
 export type SettingRowState = "draft" | "published" | "archived";
 
@@ -65,6 +70,8 @@ export interface SiteRepositoryTx {
   }): Promise<SettingRow | null>;
   insertAudit(entry: SiteAuditWriteInput): Promise<void>;
   insertOutbox(entry: SiteOutboxWriteInput): Promise<void>;
+  /** 可选：发布 site.public=true 前校验法律主体与必选已发布法律文档。 */
+  assertLegalReadinessForPublic?(): Promise<void>;
 }
 
 export interface SiteRepository {
@@ -256,6 +263,63 @@ class PgSiteRepositoryTx implements SiteRepositoryTx {
         JSON.stringify(entry.payload),
       ],
     );
+  }
+
+  public async assertLegalReadinessForPublic(): Promise<void> {
+    const operatorPath = path.join(process.cwd(), "legal", "operator.json");
+    if (!fs.existsSync(operatorPath)) {
+      throw new AppError("VALIDATION_ERROR", {
+        message: "缺少 legal/operator.json 运营主体配置，暂不可公开站点",
+      });
+    }
+    let parsedOperator;
+    try {
+      const raw = JSON.parse(fs.readFileSync(operatorPath, "utf8")) as unknown;
+      parsedOperator = OperatorConfigSchema.parse(raw);
+    } catch {
+      throw new AppError("VALIDATION_ERROR", {
+        message: "legal/operator.json 格式无效，暂不可公开站点",
+      });
+    }
+
+    const featRes = await this.client.query<{ value: Record<string, unknown> }>(
+      `SELECT value FROM settings
+       WHERE config_key = 'features' AND state = 'published'
+       ORDER BY revision DESC, id DESC LIMIT 1`,
+    );
+    const featVal = featRes.rows[0]?.value ?? {};
+    const enabledServices: EnabledServiceDisclosures = {
+      google: Boolean(featVal.google),
+      github: Boolean(featVal.github),
+      oneTap: Boolean(featVal.oneTap),
+      turnstile: Boolean(featVal.turnstile),
+      analytics: Boolean(featVal.analytics),
+      editorTelemetry: Boolean(featVal.editorTelemetry),
+      s3Storage: (process.env.STORAGE_DRIVER ?? "local").trim().toLowerCase() === "s3",
+      meilisearch: Boolean(featVal.meilisearch),
+    };
+
+    const readiness = validateLegalPublicationReadiness({
+      operator: parsedOperator,
+      enabledServices,
+      isProduction: process.env.NODE_ENV === "production",
+    });
+
+    const pubDocsRes = await this.client.query<{ slug: string }>(
+      `SELECT DISTINCT slug FROM legal_documents WHERE status = 'published'`,
+    );
+    const publishedSlugs = new Set(pubDocsRes.rows.map((r) => r.slug));
+    const missingDocs = [...MANDATORY_LEGAL_SLUGS].filter((slug) => !publishedSlugs.has(slug));
+
+    if (!readiness.allowedToPublishPublic || missingDocs.length > 0) {
+      throw new AppError("VALIDATION_ERROR", {
+        message: "尚未满足站点公开的法律主体与必选条款要求，请补齐并发布后再开启公开",
+        details: {
+          issues: readiness.issues.map((i) => i.message).slice(0, 20),
+          missingMandatoryDocuments: missingDocs,
+        },
+      });
+    }
   }
 }
 

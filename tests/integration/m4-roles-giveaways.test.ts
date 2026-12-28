@@ -4,6 +4,7 @@ import path from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeAllPools } from "@/db/client";
+import { clearRuntimeSettingsCache } from "@/modules/community/runtime-settings";
 import { isAppError } from "@/lib/http/errors";
 import {
   createTopicRequest,
@@ -65,6 +66,7 @@ describe("M4 roles & giveaways PostgreSQL 集成测试 (X014, R001–R021)", () 
 
   let catAId = "";
   let catBId = "";
+  let savedFeaturesSetting: { existed: boolean; id?: string; value?: unknown } = { existed: false };
   let opActor!: AuthActor;
   let modActor!: AuthActor;
   let adminActor!: AuthActor;
@@ -211,6 +213,33 @@ describe("M4 roles & giveaways PostgreSQL 集成测试 (X014, R001–R021)", () 
     migrationPool = new Pool({ connectionString: process.env.MIGRATION_DATABASE_URL });
     appPool = new Pool({ connectionString: process.env.DATABASE_URL });
 
+    // 临时开启抽奖功能开关（严格对齐生产默认关闭强拦截，afterAll 还原）
+    const existingFeat = await migrationPool.query<{ id: string; value: unknown }>(
+      `SELECT "id"::text, "value" FROM "settings" WHERE "config_key" = 'features' AND "state" = 'published' ORDER BY "revision" DESC LIMIT 1`,
+    );
+    if (existingFeat.rows[0]) {
+      savedFeaturesSetting = {
+        existed: true,
+        id: existingFeat.rows[0].id,
+        value: existingFeat.rows[0].value,
+      };
+      const val =
+        existingFeat.rows[0].value && typeof existingFeat.rows[0].value === "object"
+          ? (existingFeat.rows[0].value as Record<string, unknown>)
+          : {};
+      await migrationPool.query(
+        `UPDATE "settings" SET "value" = $2::jsonb WHERE "id" = $1`,
+        [existingFeat.rows[0].id, JSON.stringify({ ...val, giveaways: true, memberGiveaways: true })],
+      );
+    } else {
+      savedFeaturesSetting = { existed: false };
+      await migrationPool.query(
+        `INSERT INTO "settings" ("config_key", "value", "state", "revision")
+         VALUES ('features', '{"giveaways":true,"memberGiveaways":true}'::jsonb, 'published', 1)`,
+      );
+    }
+    clearRuntimeSettingsCache("features");
+
     const catARes = await migrationPool.query<{ id: string }>(
       `INSERT INTO "categories" ("slug", "name", "description", "icon", "color", "position", "is_qa", "status")
        VALUES ($1, '测试分区A', '描述A', 'MessagesSquare', '#2563eb', 100, false, 'active')
@@ -276,6 +305,19 @@ describe("M4 roles & giveaways PostgreSQL 集成测试 (X014, R001–R021)", () 
         await migrationPool.query(`DELETE FROM "categories" WHERE "id" = ANY($1::bigint[])`, [createdCategoryIds]);
       }
     } finally {
+      if (savedFeaturesSetting.existed && savedFeaturesSetting.id) {
+        await migrationPool
+          .query(`UPDATE "settings" SET "value" = $2::jsonb WHERE "id" = $1`, [
+            savedFeaturesSetting.id,
+            JSON.stringify(savedFeaturesSetting.value ?? {}),
+          ])
+          .catch(() => undefined);
+      } else if (!savedFeaturesSetting.existed) {
+        await migrationPool
+          .query(`DELETE FROM "settings" WHERE "config_key" = 'features' AND "state" = 'published'`)
+          .catch(() => undefined);
+      }
+      clearRuntimeSettingsCache("features");
       await migrationPool.end();
       await appPool.end();
       await closeAllPools();

@@ -119,14 +119,17 @@ function looksLikeTextOrSvg(buffer: Buffer): boolean {
 export async function processAndSanitizeImage(
   rawBuffer: Buffer,
   purpose: UploadPurpose,
+  options: { maxBytes?: number } = {},
 ): Promise<ProcessedImageResult> {
+  const maxBytes = options.maxBytes ?? MAX_UPLOAD_BYTES;
   if (!rawBuffer || rawBuffer.byteLength === 0) {
     throw new AppError("VALIDATION_ERROR", { message: "上传文件不能为空" });
   }
-  if (rawBuffer.byteLength > MAX_UPLOAD_BYTES) {
+  if (rawBuffer.byteLength > maxBytes) {
+    const maxMiB = (maxBytes / (1024 * 1024)).toFixed(maxBytes % (1024 * 1024) === 0 ? 0 : 1);
     throw new AppError("TOO_LARGE", {
-      message: "单张图片大小不能超过 5 MiB",
-      details: { maxBytes: MAX_UPLOAD_BYTES },
+      message: `单张图片大小不能超过 ${maxMiB} MiB`,
+      details: { maxBytes },
     });
   }
   if (looksLikeTextOrSvg(rawBuffer)) {

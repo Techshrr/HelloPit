@@ -16,7 +16,10 @@ export const POST = withApiHandler<{ id: string }>(
     const id = DecimalIdSchema.parse(params.id);
     const appUrl = resolveAppUrl(request);
     const names = resolveAuthCookieNames(appUrl);
-    const session = await requireAuthenticatedSession(request, { appUrl });
+    const session = await requireAuthenticatedSession(request, {
+      appUrl,
+      requireRecentElevation: true,
+    });
     assertWriteRequestSecurity({ request, names, session, appUrl });
 
     const result = await cancelPrivacyJobForUser({

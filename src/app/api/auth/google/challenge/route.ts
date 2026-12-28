@@ -2,6 +2,7 @@ import { AppError } from "@/lib/http/errors";
 import { apiOk, withApiHandler } from "@/lib/http/response";
 import { resolveSessionCookiePolicy } from "@/modules/identity";
 import { issueOneTapChallenge } from "@/modules/identity/onetap";
+import { readPublicRegistrationContext } from "@/modules/identity/registration";
 import {
   csrfSubjectForBrowser,
   getAppUrl,
@@ -32,6 +33,11 @@ export const POST = withApiHandler(
       appUrl,
       policy: cookiePolicy,
     });
+
+    const regCtx = await readPublicRegistrationContext();
+    if (!regCtx.features.google || !regCtx.features.oneTap) {
+      throw new AppError("FORBIDDEN", { message: "当前站点未启用 Google One Tap 登录" });
+    }
 
     const challenge = await issueOneTapChallenge({
       browserHash,

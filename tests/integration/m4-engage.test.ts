@@ -361,6 +361,15 @@ describe("M4 engage PostgreSQL 集成测试 (Q023, Q029–Q031)", () => {
       }
       if (userIds.length > 0) {
         await migrationPool.query(
+          `DELETE FROM "progress_events"
+           WHERE "instance_id" IN (SELECT "id" FROM "task_instances" WHERE "user_id" = ANY($1::bigint[]))`,
+          [userIds],
+        );
+        await migrationPool.query(
+          `DELETE FROM "task_instances" WHERE "user_id" = ANY($1::bigint[])`,
+          [userIds],
+        );
+        await migrationPool.query(
           `DELETE FROM "users" WHERE "id" = ANY($1::bigint[])`,
           [userIds],
         );

@@ -12,6 +12,7 @@ import {
   type ModeratorScopeState,
 } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
+import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
 import {
   applyOutboundJumpMap,
   createOutboundLinks,
@@ -463,12 +464,15 @@ export async function createTopicUpdate(params: {
   now?: Date;
   appUrl?: string;
 }): Promise<{ id: string; version: number; status: "published"; createdAt: string; bodyHtml: string; remainingToday: number }> {
+  const topicAuthorCfg = await getEffectiveRuntimeSection("topicAuthor");
+  const maxUpdateChars = topicAuthorCfg.maxUpdateChars ?? TOPIC_UPDATE_MAX_CHARS;
+  const maxUpdatesPerDay = topicAuthorCfg.maxUpdatesPerDay ?? MAX_TOPIC_UPDATES_PER_DAY;
   const bodyMd = params.body.trim();
   const charCount = [...bodyMd].length;
-  if (charCount < 1 || charCount > TOPIC_UPDATE_MAX_CHARS) {
+  if (charCount < 1 || charCount > maxUpdateChars) {
     throw new AppError("VALIDATION_ERROR", {
-      message: `追加说明长度须为 1–${TOPIC_UPDATE_MAX_CHARS} 个字符`,
-      details: { field: "body", min: 1, max: TOPIC_UPDATE_MAX_CHARS },
+      message: `追加说明长度须为 1–${maxUpdateChars} 个字符`,
+      details: { field: "body", min: 1, max: maxUpdateChars },
     });
   }
 
@@ -526,10 +530,10 @@ export async function createTopicUpdate(params: {
       [topic.id, startUtc, endUtc],
     );
     const usedToday = Number(countRes.rows[0]?.cnt ?? 0);
-    if (usedToday >= MAX_TOPIC_UPDATES_PER_DAY) {
+    if (usedToday >= maxUpdatesPerDay) {
       throw new AppError("RATE_LIMITED", {
-        message: `每个主题每日最多追加 ${MAX_TOPIC_UPDATES_PER_DAY} 条说明，请明日再试（已保留您的输入）`,
-        details: { dayKey, limit: MAX_TOPIC_UPDATES_PER_DAY, used: usedToday },
+        message: `每个主题每日最多追加 ${maxUpdatesPerDay} 条说明，请明日再试（已保留您的输入）`,
+        details: { dayKey, limit: maxUpdatesPerDay, used: usedToday },
       });
     }
 
@@ -589,7 +593,7 @@ export async function createTopicUpdate(params: {
       status: "published",
       createdAt: inserted.rows[0]!.created_at.toISOString(),
       bodyHtml: finalHtml,
-      remainingToday: MAX_TOPIC_UPDATES_PER_DAY - usedToday - 1,
+      remainingToday: maxUpdatesPerDay - usedToday - 1,
     };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);

@@ -4,8 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import type { PublicGiveawayDetail } from "@/modules/giveaways/service";
 import type { ParticipationDto } from "@/contracts/roles";
-import { apiRequest } from "@/ui/forum/api-client";
-import { Badge, Button } from "@/ui/primitives";
+import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
+import { Badge, Button, Dialog, Field, Input, Textarea } from "@/ui/primitives";
 
 export interface GiveawayDetailClientProps {
   detail: PublicGiveawayDetail;
@@ -39,6 +39,16 @@ export function GiveawayDetailClient({
   const [accepted, setAccepted] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [titleText, setTitleText] = React.useState(detail.title);
+  const [descText, setDescText] = React.useState(detail.description ?? "");
+  const [rulesText, setRulesText] = React.useState(detail.rulesText);
+  const [contactText, setContactText] = React.useState(detail.contact);
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [stockOpen, setStockOpen] = React.useState(false);
+  const [stockInput, setStockInput] = React.useState("");
+  const [rulesRevision, setRulesRevision] = React.useState(detail.rulesRevision ?? 1);
+
+  const hasCodePrize = (detail.prizes ?? []).some((p) => p.kind === "code");
 
   const isOwner = Boolean(currentUserId && currentUserId === detail.organizer.id);
   const isTopicAuthor = Boolean(
@@ -89,6 +99,79 @@ export function GiveawayDetailClient({
       }
       setParticipation({ state: "withdrawn", canReenter: state === "open" });
       setMsg({ tone: "ok", text: "已退出报名并取消全部待审意图，不会删除已发布评论。" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    setMsg(null);
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ version: number; rulesRevision: number }>(
+        `/api/giveaways/${detail.id}`,
+        {
+          method: "PATCH",
+          ifMatchVersion: version,
+          body: {
+            fields: {
+              title: titleText.trim(),
+              description: (descText ?? "").trim(),
+              ...(detail.topicId ? { topicId: detail.topicId } : {}),
+              startsAt: detail.startsAt,
+              closesAt: detail.closesAt,
+              drawAt: detail.drawAt,
+              limit: detail.limit,
+              minimum: detail.minimum,
+              eligibility: detail.eligibility,
+              prizes: detail.prizes,
+              contact: contactText.trim(),
+              rulesText: rulesText.trim(),
+              entryPolicy: detail.entryPolicy,
+            },
+          },
+        },
+      );
+      if (!res.ok) {
+        setMsg({ tone: "error", text: res.message });
+        return;
+      }
+      setVersion(res.data.version);
+      setRulesRevision(res.data.rulesRevision);
+      setEditOpen(false);
+      setMsg({
+        tone: "ok",
+        text: `草稿已保存（新规则版本 v${res.data.rulesRevision}）。如关联他人主题，请等待楼主重新授权。`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUploadStock = async () => {
+    setMsg(null);
+    const codes = stockInput
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    if (codes.length === 0) {
+      setMsg({ tone: "error", text: "请至少输入 1 个兑换码（每行一个）" });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ ok: boolean }>(`/api/giveaways/${detail.id}/stock`, {
+        method: "POST",
+        idempotencyKey: makeIdempotencyKey("ga-stock"),
+        body: { codes },
+      });
+      if (!res.ok) {
+        setMsg({ tone: "error", text: res.message });
+        return;
+      }
+      setStockInput("");
+      setStockOpen(false);
+      setMsg({ tone: "ok", text: `已成功加密录入 ${codes.length} 个数字兑换码库存。` });
     } finally {
       setBusy(false);
     }
@@ -185,14 +268,85 @@ export function GiveawayDetailClient({
           <div className="text-[14px]">
             <Badge tone="neutral">发起人操作</Badge>
             <span className="ml-2">
-              当前状态：{state === "draft" ? "草稿" : "已退回"}（规则版本 v{detail.rulesRevision}）
+              当前状态：{state === "draft" ? "草稿" : "已退回"}（规则版本 v{rulesRevision}）
             </span>
           </div>
-          <Button type="button" variant="primary" size="sm" disabled={busy} onClick={() => void handleSubmitDraft()}>
-            {busy ? "提交中..." : "提交审核"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setEditOpen(true)}>
+              编辑草稿
+            </Button>
+            {hasCodePrize ? (
+              <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setStockOpen(true)}>
+                录入数字码
+              </Button>
+            ) : null}
+            <Button type="button" variant="primary" size="sm" disabled={busy} onClick={() => void handleSubmitDraft()}>
+              {busy ? "提交中..." : "提交审核"}
+            </Button>
+          </div>
         </section>
       ) : null}
+
+      <Dialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        title="编辑活动草稿"
+        description="保存后规则版本会自动递增；若为关联他人主题的官方活动，需楼主按新版本重新确认。"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              取消
+            </Button>
+            <Button variant="primary" loading={busy} onClick={() => void handleSaveDraft()}>
+              保存草稿
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="活动标题" required id={`ga-edit-title-${detail.id}`}>
+            {(props) => <Input {...props} value={titleText} onChange={(e) => setTitleText(e.target.value)} />}
+          </Field>
+          <Field label="活动简介" required id={`ga-edit-desc-${detail.id}`}>
+            {(props) => <Textarea {...props} rows={3} value={descText} onChange={(e) => setDescText(e.target.value)} />}
+          </Field>
+          <Field label="规则说明" required id={`ga-edit-rules-${detail.id}`}>
+            {(props) => <Textarea {...props} rows={4} value={rulesText} onChange={(e) => setRulesText(e.target.value)} />}
+          </Field>
+          <Field label="联系方式" required id={`ga-edit-contact-${detail.id}`}>
+            {(props) => <Input {...props} value={contactText} onChange={(e) => setContactText(e.target.value)} />}
+          </Field>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={stockOpen}
+        onOpenChange={setStockOpen}
+        title="录入数字兑换码库存"
+        description="每行输入 1 个兑换码（单批最多 100 个），将使用 AES-256-GCM 加密入库，仅中奖者可单次查看。提交需要完成近期身份再认证。"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setStockOpen(false)}>
+              取消
+            </Button>
+            <Button variant="primary" loading={busy} onClick={() => void handleUploadStock()}>
+              加密入库
+            </Button>
+          </>
+        }
+      >
+        <Field label="兑换码列表（每行一个）" required id={`ga-stock-${detail.id}`}>
+          {(props) => (
+            <Textarea
+              {...props}
+              rows={6}
+              value={stockInput}
+              onChange={(e) => setStockInput(e.target.value)}
+              placeholder={"CODE-XXXX-0001\nCODE-XXXX-0002"}
+            />
+          )}
+        </Field>
+      </Dialog>
 
       {/* 主操作区 */}
       <section className="of-panel p-5">

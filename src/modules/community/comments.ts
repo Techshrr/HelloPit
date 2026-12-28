@@ -8,6 +8,7 @@ import {
 } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
 import { bindAssetLinks } from "@/modules/media/service";
+import { persistRiskSignal } from "@/modules/moderation/scoring";
 import type { CommentDto, ReplyWriteDto } from "@/contracts/forum";
 import type { JoinByReply, ParticipationDto } from "@/contracts/roles";
 import {
@@ -16,6 +17,13 @@ import {
   prepareCommentGiveawayEntry,
   settlePendingCommentEntryOnPublish,
 } from "@/modules/giveaways/comment-entry-hook";
+import {
+  assertMandatoryConsentsAccepted,
+  createRiskReviewCase,
+  dispatchCommentNotifications,
+  runContentRiskPipeline,
+} from "./guard";
+import { getEffectiveRuntimeSection } from "./runtime-settings";
 import {
   applyOutboundJumpMap,
   createOutboundLinks,
@@ -58,14 +66,17 @@ export interface CreateCommentInput {
   draftId?: string;
   draftVersion?: number;
   participation?: JoinByReply;
+  signals?: unknown;
+  turnstile?: string | null;
 }
 
 /**
- * 发表回复（M4-06 核心并发安全）：
- * 1. 先锁主题行 `FOR UPDATE` 校验未锁定、可见、`parentId` 属同帖且可引用
- * 2. 待审不取楼号（floor = NULL），不更新计数或顶帖时间
- * 3. 公开时原子 `UPDATE topics SET last_floor = last_floor + 1 RETURNING last_floor`
- * 4. 兼容可选 `participation` 占位校验（为 M4-18 评论报名预留）
+ * 发表回复（M4-06 核心并发安全 + RC1-F004/F005/F010/F011/F007）：
+ * 1. 前置强制条款重签检查
+ * 2. 先锁主题行 `FOR UPDATE` 校验未锁定、可见、`parentId` 属同帖且可引用
+ * 3. 执行禁言、沙盒限频、遥测、Turnstile、四维风控评分
+ * 4. 待审不取楼号（floor = NULL），同步创建待审 cases
+ * 5. 公开时原子分配楼号并触发 @提及 / 回复 / 订阅 站内通知与可选邮件
  */
 export async function createComment(params: {
   actor: AuthActor;
@@ -74,9 +85,11 @@ export async function createComment(params: {
   initialStatus?: "published" | "pending_review";
   now?: Date;
   appUrl?: string;
+  remoteIp?: string | null;
 }): Promise<ReplyWriteDto> {
   await assertAuthorized(params.actor, "comment:create");
   const actorId = params.actor.id!;
+  await assertMandatoryConsentsAccepted(actorId);
   const bodyMd = validateCommentBody(params.input.body);
   const assetIds = [...new Set(params.input.assetIds ?? [])];
   if (assetIds.length > MAX_COMMENT_IMAGES) {
@@ -87,7 +100,8 @@ export async function createComment(params: {
   }
 
   const now = params.now ?? new Date();
-  const targetStatus = params.initialStatus ?? "published";
+  const communityCfg = await getEffectiveRuntimeSection("community");
+  const repliesPerPage = communityCfg.repliesPerPage ?? REPLIES_PER_PAGE;
   const rendered = await renderMarkdown(bodyMd, { appUrl: params.appUrl, isPreview: false });
 
   const client = await getAppPool().connect();
@@ -97,12 +111,13 @@ export async function createComment(params: {
     // 1. 严格先锁主题行
     const topicRes = await client.query<{
       id: string;
+      title: string;
       author_id: string;
       status: string;
       locked: boolean;
       category_id: string;
     }>(
-      `SELECT "id"::text, "author_id"::text, "status", "locked", "category_id"::text
+      `SELECT "id"::text, "title", "author_id"::text, "status", "locked", "category_id"::text
        FROM "topics"
        WHERE "id" = $1
        FOR UPDATE`,
@@ -118,9 +133,10 @@ export async function createComment(params: {
     }
 
     // 2. 校验可选引用回复同帖且可引用
+    let parentAuthorId: string | null = null;
     if (params.input.parentId) {
-      const parentRes = await client.query<{ id: string; topic_id: string; status: string }>(
-        `SELECT "id"::text, "topic_id"::text, "status"
+      const parentRes = await client.query<{ id: string; topic_id: string; author_id: string; status: string }>(
+        `SELECT "id"::text, "topic_id"::text, "author_id"::text, "status"
          FROM "comments"
          WHERE "id" = $1`,
         [params.input.parentId],
@@ -132,6 +148,7 @@ export async function createComment(params: {
           details: { field: "parentId" },
         });
       }
+      parentAuthorId = parent.author_id;
     }
 
     // 3. 评论同步报名校验（严格锁序：主题 → 活动 → 用户；未传 participation 返回 null）
@@ -145,7 +162,25 @@ export async function createComment(params: {
     });
     const isActivityPhrase = giveawayCtx?.isActivityPhrase ?? false;
 
-    // 4. 若为待审：不分配楼号、不增加回复计数或顶帖时间
+    // 4. 统一前置风控管线：禁言 → 沙盒限频 → 遥测 → Turnstile → 四维评分
+    const riskResult = await runContentRiskPipeline({
+      client,
+      userId: actorId,
+      categoryId: topic.category_id,
+      kind: "comment",
+      bodyMd,
+      topicId: topic.id,
+      isActivityPhrase,
+      signals: params.input.signals,
+      turnstileToken: params.input.turnstile ?? null,
+      appUrl: params.appUrl,
+      remoteIp: params.remoteIp ?? null,
+      now,
+    });
+    const targetStatus: "published" | "pending_review" =
+      params.initialStatus === "pending_review" ? "pending_review" : riskResult.effectiveStatus;
+
+    // 5. 若为待审：不分配楼号、不增加回复计数或顶帖时间
     if (targetStatus === "pending_review") {
       const inserted = await client.query<{ id: string; version: string }>(
         `INSERT INTO "comments"
@@ -167,6 +202,20 @@ export async function createComment(params: {
       );
       const commentId = inserted.rows[0]!.id;
       const version = Number(inserted.rows[0]!.version);
+
+      await persistRiskSignal(client, {
+        kind: "comment",
+        resourceId: commentId,
+        result: riskResult.risk,
+        now,
+      });
+      await createRiskReviewCase(client, {
+        contentKind: "comment",
+        resourceId: commentId,
+        categoryId: topic.category_id,
+        turnstileManualQueue: riskResult.turnstileManualQueue,
+        now,
+      });
 
       let participation: ParticipationDto | undefined;
       if (giveawayCtx) {
@@ -232,7 +281,7 @@ export async function createComment(params: {
          ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html",
           "status", "collapsed", "demoted", "ai_assisted", "activity_phrase",
           "published_at", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, $5, $6, 'published', false, false, $7, $8, $9, $9, $9)
+       VALUES ($1, $2, $3, $4, $5, $6, 'published', false, $7, $8, $9, $10, $10, $10)
        RETURNING "id"::text, "version"::text`,
       [
         topic.id,
@@ -241,6 +290,7 @@ export async function createComment(params: {
         params.input.parentId ?? null,
         bodyMd,
         rendered.html,
+        riskResult.demoted,
         params.input.aiAssisted,
         isActivityPhrase,
         now,
@@ -249,6 +299,13 @@ export async function createComment(params: {
 
     const commentId = inserted.rows[0]!.id;
     const version = Number(inserted.rows[0]!.version);
+
+    await persistRiskSignal(client, {
+      kind: "comment",
+      resourceId: commentId,
+      result: riskResult.risk,
+      now,
+    });
 
     let participation: ParticipationDto | undefined;
     if (giveawayCtx) {
@@ -329,6 +386,25 @@ export async function createComment(params: {
       ],
     );
 
+    // 站内互动通知与可选邮件（@提及 > 回复 > 订阅，同 eventKey 优先级去重）
+    const actorNameRes = await client.query<{ display_name: string }>(
+      `SELECT "display_name" FROM "users" WHERE "id" = $1`,
+      [actorId],
+    );
+    await dispatchCommentNotifications(client, {
+      topicId: topic.id,
+      topicTitle: topic.title,
+      topicAuthorId: topic.author_id,
+      commentId,
+      commentAuthorId: actorId,
+      commentAuthorName: actorNameRes.rows[0]?.display_name ?? "成员",
+      parentAuthorId,
+      bodyMd,
+      floor: assignedFloor,
+      page: Math.max(1, Math.ceil(assignedFloor / repliesPerPage)),
+      appUrl: params.appUrl,
+    });
+
     await client.query("COMMIT");
     return {
       id: commentId,
@@ -370,8 +446,8 @@ export async function publishPendingComment(params: {
     }
 
     // 固定顺序：先锁主题行，再锁回复行
-    const topicRes = await client.query<{ id: string; status: string }>(
-      `SELECT "id"::text, "status" FROM "topics" WHERE "id" = $1 FOR UPDATE`,
+    const topicRes = await client.query<{ id: string; title: string; author_id: string; status: string }>(
+      `SELECT "id"::text, "title", "author_id"::text, "status" FROM "topics" WHERE "id" = $1 FOR UPDATE`,
       [topicId],
     );
     const topic = topicRes.rows[0];
@@ -488,6 +564,29 @@ export async function publishPendingComment(params: {
       now,
     });
 
+    // 审核通过后补发互动通知与可选邮件
+    const [cmAuthorRes, parentAuthorRes, pubCommunityCfg] = await Promise.all([
+      client.query<{ display_name: string }>(`SELECT "display_name" FROM "users" WHERE "id" = $1`, [cm.author_id]),
+      cm.parent_id
+        ? client.query<{ author_id: string }>(`SELECT "author_id"::text FROM "comments" WHERE "id" = $1`, [cm.parent_id])
+        : Promise.resolve({ rows: [] as Array<{ author_id: string }> }),
+      getEffectiveRuntimeSection("community"),
+    ]);
+    const pubPageSize = pubCommunityCfg.repliesPerPage ?? REPLIES_PER_PAGE;
+    await dispatchCommentNotifications(client, {
+      topicId,
+      topicTitle: topic.title,
+      topicAuthorId: topic.author_id,
+      commentId: cm.id,
+      commentAuthorId: cm.author_id,
+      commentAuthorName: cmAuthorRes.rows[0]?.display_name ?? "成员",
+      parentAuthorId: parentAuthorRes.rows[0]?.author_id ?? null,
+      bodyMd: cm.body_md,
+      floor: assignedFloor,
+      page: Math.max(1, Math.ceil(assignedFloor / pubPageSize)),
+      appUrl: params.appUrl,
+    });
+
     await client.query("COMMIT");
     return {
       id: cm.id,
@@ -592,10 +691,15 @@ export async function listTopicCommentsWithSummary(params: {
     }
   }
 
+  const communityCfg = await getEffectiveRuntimeSection("community");
+  const repliesPerPage = communityCfg.repliesPerPage ?? REPLIES_PER_PAGE;
+  const hotThreshold = communityCfg.hotThreshold ?? HOT_SCORE_THRESHOLD;
+  const hotLimit = communityCfg.hotLimit ?? HOT_COMMENT_LIMIT;
+
   const lastFloor = Number(topic.last_floor);
-  const totalPages = Math.max(1, Math.ceil(lastFloor / REPLIES_PER_PAGE));
-  const startFloor = REPLIES_PER_PAGE * (page - 1) + 1;
-  const endFloor = REPLIES_PER_PAGE * page;
+  const totalPages = Math.max(1, Math.ceil(lastFloor / repliesPerPage));
+  const startFloor = repliesPerPage * (page - 1) + 1;
+  const endFloor = repliesPerPage * page;
 
   const queryParams: unknown[] = [topic.id, String(startFloor), String(endFloor)];
   let extraWhere = "";
@@ -744,10 +848,10 @@ export async function listTopicCommentsWithSummary(params: {
          AND cm."hot_score" >= $2
          ${hotExcludeIds.length > 0 ? `AND cm."id" <> ALL($3::bigint[])` : ""}
        ORDER BY cm."hot_score" DESC, cm."floor" ASC
-       LIMIT ${HOT_COMMENT_LIMIT}`,
+       LIMIT ${hotLimit}`,
       hotExcludeIds.length > 0
-        ? [topic.id, HOT_SCORE_THRESHOLD, hotExcludeIds]
-        : [topic.id, HOT_SCORE_THRESHOLD],
+        ? [topic.id, hotThreshold, hotExcludeIds]
+        : [topic.id, hotThreshold],
     );
     for (const row of hotRes.rows) {
       const floorNum = Number(row.floor);
@@ -788,7 +892,7 @@ export async function listTopicCommentsWithSummary(params: {
   return {
     items,
     page,
-    pageSize: REPLIES_PER_PAGE,
+    pageSize: repliesPerPage,
     hasMore: page < totalPages,
     total: lastFloor,
     floorRange: { start: startFloor, end: endFloor },

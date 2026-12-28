@@ -1,11 +1,23 @@
 import http from "node:http";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  createControlledUpdaterHooksFromEnv,
+  readMaintenanceState,
+  type UpdaterExecutionMode,
+} from "./executors";
 import { NonceStore, verifyUpdaterRequest } from "./hmac";
 import {
   verifySignedManifest,
   type SignedReleaseEnvelope,
   type VerifyManifestPolicy,
 } from "./manifest";
-import { UpgradeStateMachine, type UpdaterHooks } from "./state-machine";
+import {
+  ALL_UPDATER_CAPABILITIES,
+  UpgradeStateMachine,
+  type UpdaterCapabilityName,
+  type UpdaterHooks,
+} from "./state-machine";
 
 export interface UpdaterServerConfig {
   internalSecret: string;
@@ -14,6 +26,8 @@ export interface UpdaterServerConfig {
   currentVersion: string;
   currentSequence: number;
   initialDigest?: string;
+  executionMode?: UpdaterExecutionMode | "custom";
+  maintenanceFile?: string | null;
   /** 按 releaseId 预载的离线签名清单包 */
   manifestRegistry?: Map<string, SignedReleaseEnvelope>;
   hooks?: UpdaterHooks;
@@ -51,7 +65,7 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown): v
 }
 
 /**
- * 仅接受严格白名单字段（releaseId, jobId），禁止任意 URL/tag/command/mount。
+ * 仅接受严格白名单字段（releaseId, jobId, signedManifest），禁止任意 URL/tag/command/mount。
  */
 function parseStrictJobPayload(body: Buffer): {
   ok: true;
@@ -109,13 +123,28 @@ function parseStrictJobPayload(body: Buffer): {
   return out;
 }
 
+function getMissingFromMap(caps: Record<UpdaterCapabilityName, boolean>): UpdaterCapabilityName[] {
+  return ALL_UPDATER_CAPABILITIES.filter((name) => !caps[name]);
+}
+
+function resolveJobErrorHttpStatus(errorCode: string | null): number {
+  if (errorCode === "CAPABILITY_MISSING" || errorCode === "EXECUTION_MODE_DISABLED") {
+    return 503;
+  }
+  if (errorCode === "IRREVERSIBLE_MIGRATION") {
+    return 422;
+  }
+  return 409;
+}
+
 /**
  * 创建隔离受控升级器 HTTP 服务。
- * 固定且仅暴露四个受 HMAC-SHA256 保护的端点：
- *   - POST /internal/check
- *   - POST /internal/apply
- *   - POST /internal/rollback
- *   - GET  /internal/stream/{jobId}
+ * 固定暴露：
+ *   - GET  /internal/healthz        （无敏感信息健康与能力探测端点）
+ *   - POST /internal/check          （HMAC-SHA256 保护）
+ *   - POST /internal/apply          （HMAC-SHA256 保护）
+ *   - POST /internal/rollback       （HMAC-SHA256 保护）
+ *   - GET  /internal/stream/{jobId} （HMAC-SHA256 保护）
  * 严禁暴露任何通用 shell/command/exec/Docker 端点。
  */
 export function createUpdaterServer(config: UpdaterServerConfig): {
@@ -124,7 +153,8 @@ export function createUpdaterServer(config: UpdaterServerConfig): {
   nonceStore: NonceStore;
 } {
   const nonceStore = new NonceStore();
-  const stateMachine = new UpgradeStateMachine(config.initialDigest, config.hooks);
+  const executionMode: UpdaterExecutionMode | "custom" = config.executionMode ?? "custom";
+  const stateMachine = new UpgradeStateMachine(config.initialDigest, config.hooks ?? {});
   const registry = config.manifestRegistry ?? new Map<string, SignedReleaseEnvelope>();
 
   const buildPolicy = (allowRollback: boolean): VerifyManifestPolicy => ({
@@ -139,6 +169,27 @@ export function createUpdaterServer(config: UpdaterServerConfig): {
     const method = (req.method ?? "").toUpperCase();
     const urlObj = new URL(req.url ?? "/", "http://127.0.0.1");
     const canonicalPath = urlObj.pathname;
+
+    // 仅暴露无敏感信息的健康与能力探测端点（供容器 healthcheck 与管理后台状态提示）
+    if (canonicalPath === "/internal/healthz") {
+      if (method !== "GET") {
+        sendJson(res, 405, { ok: false, error: { code: "METHOD_NOT_ALLOWED", message: "仅支持 GET" } });
+        return;
+      }
+      const smState = stateMachine.getState();
+      const fileMaint = readMaintenanceState(config.maintenanceFile);
+      const capabilities = smState.capabilities;
+      const missingCapabilities = getMissingFromMap(capabilities);
+      sendJson(res, 200, {
+        ok: true,
+        mode: executionMode,
+        stage: smState.stage,
+        maintenanceMode: smState.maintenanceMode || Boolean(fileMaint?.enabled),
+        capabilities,
+        missingCapabilities,
+      });
+      return;
+    }
 
     // 仅匹配固定 4 路由，其他一律 404（无任何通用命令端点）
     const isCheck = canonicalPath === "/internal/check";
@@ -170,7 +221,7 @@ export function createUpdaterServer(config: UpdaterServerConfig): {
       }
     }
 
-    // 所有方法均强制 HMAC-SHA256 + 60s 时间窗 + 180s nonce 防重放校验
+    // 所有受保护端点均强制 HMAC-SHA256 + 60s 时间窗 + 180s nonce 防重放校验
     const auth = verifyUpdaterRequest({
       secret: config.internalSecret,
       method,
@@ -223,7 +274,12 @@ export function createUpdaterServer(config: UpdaterServerConfig): {
 
       const unsubscribe = stateMachine.subscribe(jobId, (ev) => {
         writeEvent(ev);
-        if (ev.stage === "succeeded" || ev.stage === "rolled_back" || ev.stage === "maintenance") {
+        if (
+          ev.stage === "succeeded" ||
+          ev.stage === "rolled_back" ||
+          ev.stage === "failed" ||
+          ev.stage === "maintenance"
+        ) {
           res.write(`event: done\ndata: ${JSON.stringify({ jobId, stage: ev.stage, maintenanceMode: job.maintenanceMode })}\n\n`);
           unsubscribe();
           res.end();
@@ -239,6 +295,18 @@ export function createUpdaterServer(config: UpdaterServerConfig): {
     const parsed = parseStrictJobPayload(body);
     if (!parsed.ok) {
       sendJson(res, 400, { ok: false, error: { code: "VALIDATION_ERROR", message: parsed.message } });
+      return;
+    }
+
+    // 默认安全态：executionMode=disabled 时一律显式拒绝，绝不假成功
+    if (executionMode === "disabled") {
+      sendJson(res, 503, {
+        ok: false,
+        error: {
+          code: "EXECUTION_MODE_DISABLED",
+          message: "升级器当前处于 disabled 默认安全态，已拒绝执行升级操作",
+        },
+      });
       return;
     }
 
@@ -271,32 +339,86 @@ export function createUpdaterServer(config: UpdaterServerConfig): {
           releaseId: parsed.releaseId,
           manifest: verified.manifest,
         });
-        sendJson(res, job.stage === "succeeded" ? 200 : 409, { ok: job.stage === "succeeded", data: job });
+        if (job.stage === "succeeded") {
+          sendJson(res, 200, { ok: true, data: job });
+          return;
+        }
+        sendJson(res, resolveJobErrorHttpStatus(job.errorCode), {
+          ok: false,
+          error: {
+            code: job.errorCode ?? "CHECK_FAILED",
+            message: job.events[job.events.length - 1]?.message ?? "升级预检失败",
+            missingCapabilities: job.missingCapabilities,
+          },
+          data: job,
+        });
         return;
       }
+
       if (isApply) {
         const job = await stateMachine.runApply({
           jobId: parsed.jobId,
           releaseId: parsed.releaseId,
           manifest: verified.manifest,
         });
-        const status = job.stage === "maintenance" ? 503 : 200;
-        if (status === 503) {
+        if (job.stage === "maintenance") {
           res.setHeader("Retry-After", "15");
+          sendJson(res, 503, {
+            ok: false,
+            error: {
+              code: job.errorCode ?? "MAINTENANCE_MODE",
+              message: job.events[job.events.length - 1]?.message ?? "升级失败，系统停留在安全维护态（503）",
+            },
+            data: job,
+          });
+          return;
         }
-        sendJson(res, status, { ok: job.stage === "succeeded", data: job });
+        if (job.stage === "failed") {
+          sendJson(res, resolveJobErrorHttpStatus(job.errorCode), {
+            ok: false,
+            error: {
+              code: job.errorCode ?? "UPGRADE_STEP_FAILED",
+              message: job.events[job.events.length - 1]?.message ?? "升级被拒绝或失败",
+              missingCapabilities: job.missingCapabilities,
+            },
+            data: job,
+          });
+          return;
+        }
+        sendJson(res, 200, { ok: job.stage === "succeeded", data: job });
         return;
       }
+
       const job = await stateMachine.runRollback({
         jobId: parsed.jobId,
         releaseId: parsed.releaseId,
         targetDigest: verified.manifest.imageDigest,
       });
-      const status = job.stage === "maintenance" ? 503 : 200;
-      if (status === 503) {
+      if (job.stage === "maintenance") {
         res.setHeader("Retry-After", "15");
+        sendJson(res, 503, {
+          ok: false,
+          error: {
+            code: job.errorCode ?? "MAINTENANCE_MODE",
+            message: job.events[job.events.length - 1]?.message ?? "回滚健康验证失败，停留在安全维护态（503）",
+          },
+          data: job,
+        });
+        return;
       }
-      sendJson(res, status, { ok: job.stage === "rolled_back", data: job });
+      if (job.stage === "failed") {
+        sendJson(res, resolveJobErrorHttpStatus(job.errorCode), {
+          ok: false,
+          error: {
+            code: job.errorCode ?? "ROLLBACK_FAILED",
+            message: job.events[job.events.length - 1]?.message ?? "回滚被拒绝",
+            missingCapabilities: job.missingCapabilities,
+          },
+          data: job,
+        });
+        return;
+      }
+      sendJson(res, 200, { ok: job.stage === "rolled_back", data: job });
     } catch (err) {
       sendJson(res, 409, {
         ok: false,
@@ -311,7 +433,10 @@ export function createUpdaterServer(config: UpdaterServerConfig): {
   return { server, stateMachine, nonceStore };
 }
 
-if (require.main === module) {
+const isDirectExecution =
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isDirectExecution) {
   const port = Number.parseInt(process.env.UPDATER_PORT ?? "9100", 10);
   const host = process.env.UPDATER_HOST ?? "127.0.0.1";
   const secret = process.env.UPDATER_INTERNAL_SECRET ?? "";
@@ -325,15 +450,33 @@ if (require.main === module) {
       process.env.RELEASE_PUBLIC_KEY.replace(/\\n/g, "\n");
   }
 
+  const executor = createControlledUpdaterHooksFromEnv(process.env);
   const { server } = createUpdaterServer({
     internalSecret: secret,
     trustedPublicKeys,
     allowedRepos,
     currentVersion: process.env.APP_VERSION ?? "0.1.0",
     currentSequence: Number.parseInt(process.env.APP_SEQUENCE ?? "1", 10) || 1,
+    initialDigest: process.env.UPDATER_INITIAL_DIGEST,
+    executionMode: executor.mode,
+    maintenanceFile: executor.maintenanceFile,
+    hooks: executor.hooks,
   });
 
+  const gracefulShutdown = () => {
+    void executor.cleanup().finally(() => {
+      server.close(() => {
+        process.exit(0);
+      });
+      setTimeout(() => process.exit(0), 3000).unref();
+    });
+  };
+  process.once("SIGTERM", gracefulShutdown);
+  process.once("SIGINT", gracefulShutdown);
+
   server.listen(port, host, () => {
-    console.log(`[updater] listening on http://${host}:${port} (strict HMAC + Ed25519 mode)`);
+    console.log(
+      `[updater] listening on http://${host}:${port} (mode=${executor.mode}, missing=${executor.missingCapabilities.length})`,
+    );
   });
 }

@@ -1,0 +1,29 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "./dist/updater",
+    "rootDir": ".",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "ignoreDeprecations": "6.0",
+    "incremental": false,
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "updater/**/*.ts",
+    "ops/backup/**/*.ts",
+    "ops/restore/**/*.ts",
+    "scripts/db-migrate.ts",
+    "src/lib/crypto.ts",
+    "src/lib/logger.ts",
+    "src/lib/env.ts",
+    "src/lib/http/errors.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "tests"
+  ]
+}

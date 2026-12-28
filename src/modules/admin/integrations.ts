@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import type { IntegrationService, IntegrationStatus } from "@/contracts/settings";
 import { getAppPool } from "@/db/client";
 import { decryptEnvelope, encryptEnvelope } from "@/lib/crypto";
@@ -12,8 +14,15 @@ import {
   type SmtpConfig,
   type SmtpTlsMode,
 } from "@/modules/mail";
-import { PgSiteRepository, SiteSettingsService } from "@/modules/site";
+import { PgSiteRepository, SiteSettingsService, getDefaultSection } from "@/modules/site";
 import { withPgTransaction, writeAdminAudit } from "./guard";
+
+const FEATURE_FLAG_SERVICES = new Set<IntegrationService>([
+  "google",
+  "github",
+  "turnstile",
+  "meilisearch",
+]);
 
 const SMTP_SECRET_KEY = "smtp:password";
 const SMTP_SECRET_AAD = "integration:smtp:password";
@@ -184,6 +193,49 @@ export async function updateIntegrationConfig(params: {
         enabled: nextEnabled,
       };
       const version = await saveIntegrationMeta(client, params.service, nextMeta, params.actor.id);
+
+      // 同步 integration:<service>.enabled 至 settings.features 单一事实源
+      if (FEATURE_FLAG_SERVICES.has(params.service)) {
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+          "openforum:settings:features",
+        ]);
+        const featRes = await client.query<{ value: Record<string, unknown>; revision: string }>(
+          `SELECT "value", "revision"::text FROM "settings"
+           WHERE "config_key" = 'features' AND "state" = 'published'
+           ORDER BY "revision" DESC, "id" DESC LIMIT 1`,
+        );
+        const maxRevRes = await client.query<{ max_rev: string | null }>(
+          `SELECT MAX("revision")::text AS max_rev FROM "settings" WHERE "config_key" = 'features'`,
+        );
+        const nextFeatRev = Number(maxRevRes.rows[0]?.max_rev ?? "0") + 1;
+        const baseFeatures = {
+          ...(getDefaultSection("features") as Record<string, unknown>),
+          ...(featRes.rows[0]?.value ?? {}),
+          [params.service]: nextEnabled,
+        };
+        await client.query(
+          `UPDATE "settings" SET "state" = 'archived', "updated_at" = now()
+           WHERE "config_key" = 'features' AND "state" = 'published'`,
+        );
+        const featIns = await client.query<{ id: string }>(
+          `INSERT INTO "settings" ("config_key", "value", "state", "editor_id", "revision", "version")
+           VALUES ('features', $1::jsonb, 'published', $2, $3, $3)
+           RETURNING "id"::text`,
+          [JSON.stringify(baseFeatures), params.actor.id, nextFeatRev],
+        );
+        await client.query(
+          `INSERT INTO "outbox" ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+           VALUES ($1, 'settings.published', $2, $3, $4::jsonb, 'pending', 0, now())
+           ON CONFLICT ("event_key") DO NOTHING`,
+          [
+            `settings.published:features:${nextFeatRev}`,
+            featIns.rows[0]!.id,
+            nextFeatRev,
+            JSON.stringify({ section: "features", revision: nextFeatRev, mode: "integration_sync", service: params.service }),
+          ],
+        );
+      }
+
       await writeAdminAudit(client, {
         actorId: params.actor.id,
         action: `integration.update.${params.service}`,
@@ -257,7 +309,7 @@ export async function updateIntegrationConfig(params: {
   });
 }
 
-async function resolveEffectiveSmtpConfig(): Promise<SmtpConfig> {
+export async function resolveEffectiveSmtpConfig(): Promise<SmtpConfig> {
   const { meta } = await readIntegrationMeta("smtp");
   if (meta.host && meta.port && meta.fromEmail) {
     let password: string | undefined;
@@ -297,7 +349,7 @@ export async function testIntegrationConnection(params: {
   smtpAdapterFactory?: (config: SmtpConfig) => NodemailerSmtpAdapter;
 }): Promise<{
   id: string;
-  status: "succeeded" | "failed";
+  status: "succeeded" | "failed" | "configured_not_live_tested";
   kind: string;
   reason?: string;
 }> {
@@ -411,9 +463,92 @@ export async function testIntegrationConnection(params: {
     }
   }
 
-  // 非 SMTP 集成：校验环境变量配置状态并更新 lastCheckedAt
-  const configured = isServiceConfiguredByEnv(params.service);
-  const errorCode = configured ? null : "NOT_CONFIGURED";
+  // 非 SMTP 集成：真实轻量连通探测（无在线轻量探针的服务如实返回 configured_not_live_tested）
+  let probeStatus: "succeeded" | "failed" | "configured_not_live_tested" = "failed";
+  let errorCode: string | null = "NOT_CONFIGURED";
+
+  if (params.service === "meilisearch") {
+    const meiliUrl = (process.env.MEILISEARCH_URL ?? process.env.MEILI_URL ?? "").trim().replace(/\/+$/, "");
+    if (!meiliUrl) {
+      probeStatus = "failed";
+      errorCode = "NOT_CONFIGURED";
+    } else {
+      try {
+        const res = await fetch(`${meiliUrl}/health`, {
+          method: "GET",
+          signal: AbortSignal.timeout(3000),
+        });
+        const body = (await res.json().catch(() => null)) as { status?: unknown } | null;
+        if (res.ok && body?.status === "available") {
+          probeStatus = "succeeded";
+          errorCode = null;
+        } else {
+          probeStatus = "failed";
+          errorCode = `MEILI_HTTP_${res.status}`;
+        }
+      } catch {
+        probeStatus = "failed";
+        errorCode = "MEILI_UNAVAILABLE";
+      }
+    }
+  } else if (params.service === "storage") {
+    const driver = (process.env.STORAGE_DRIVER ?? "local").trim().toLowerCase();
+    if (driver === "s3") {
+      const region = process.env.S3_REGION?.trim() ?? "";
+      const bucket = process.env.S3_BUCKET?.trim() ?? "";
+      const accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim() ?? "";
+      const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim() ?? "";
+      const endpoint = process.env.S3_ENDPOINT?.trim() || process.env.STORAGE_ENDPOINT?.trim() || undefined;
+      if (!region || !bucket || !accessKeyId || !secretAccessKey) {
+        probeStatus = "failed";
+        errorCode = "NOT_CONFIGURED";
+      } else {
+        const client = new S3Client({
+          region,
+          ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
+          credentials: { accessKeyId, secretAccessKey },
+        });
+        try {
+          await client.send(
+            new HeadBucketCommand({ Bucket: bucket }),
+            { abortSignal: AbortSignal.timeout(5000) },
+          );
+          probeStatus = "succeeded";
+          errorCode = null;
+        } catch {
+          probeStatus = "failed";
+          errorCode = "STORAGE_UNAVAILABLE";
+        } finally {
+          client.destroy();
+        }
+      }
+    } else {
+      const dir = (process.env.UPLOAD_DIR ?? process.env.LOCAL_UPLOAD_DIR ?? "").trim();
+      if (!dir) {
+        probeStatus = "configured_not_live_tested";
+        errorCode = null;
+      } else {
+        try {
+          await fs.access(dir);
+          probeStatus = "succeeded";
+          errorCode = null;
+        } catch {
+          probeStatus = "failed";
+          errorCode = "STORAGE_DIR_UNAVAILABLE";
+        }
+      }
+    }
+  } else {
+    const configured = isServiceConfiguredByEnv(params.service);
+    if (configured) {
+      probeStatus = "configured_not_live_tested";
+      errorCode = null;
+    } else {
+      probeStatus = "failed";
+      errorCode = "NOT_CONFIGURED";
+    }
+  }
+
   await withPgTransaction(async (client) => {
     const { meta } = await readIntegrationMeta(params.service);
     await saveIntegrationMeta(
@@ -426,15 +561,15 @@ export async function testIntegrationConnection(params: {
       actorId: params.actor.id,
       action: `integration.test.${params.service}`,
       target: `integration:${params.service}`,
-      maskedDiff: { configured, errorCode },
+      maskedDiff: { probeStatus, errorCode },
       requestId: params.requestId,
-      result: configured ? "ok" : "error",
+      result: probeStatus === "failed" ? "error" : "ok",
     });
   });
 
   return {
     id: "1",
-    status: configured ? "succeeded" : "failed",
+    status: probeStatus,
     kind: `integration_test_${params.service}`,
     ...(errorCode ? { reason: errorCode } : {}),
   };

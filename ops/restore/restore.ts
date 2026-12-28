@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { Pool } from "pg";
 import type { BackupManifest } from "../backup/backup";
 
@@ -358,7 +359,10 @@ function getArg(name: string): string | undefined {
   return undefined;
 }
 
-if (require.main === module) {
+const isDirectExecution =
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isDirectExecution) {
   const backupDir = getArg("--backup-dir");
   const targetConnectionString =
     getArg("--target-db-url") ?? process.env.RESTORE_DATABASE_URL ?? "";

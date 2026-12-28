@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { GoogleOneTap } from "@/ui/auth";
+import { GoogleOneTap, TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
 interface ContextResponse {
@@ -19,16 +19,21 @@ export function LoginClient({
   returnTo = "/",
   oneTapEnabled = false,
   googleClientId = null,
+  turnstileEnabled = false,
+  turnstileSiteKey = null,
 }: {
   returnTo?: string;
   oneTapEnabled?: boolean;
   googleClientId?: string | null;
+  turnstileEnabled?: boolean;
+  turnstileSiteKey?: string | null;
 }) {
   const router = useRouter();
   const [csrf, setCsrf] = useState("");
   const [methods, setMethods] = useState<string[]>(["password"]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +74,7 @@ export function LoginClient({
           email: email.trim(),
           password,
           returnTo,
+          ...(turnstileToken ? { turnstile: turnstileToken } : {}),
         }),
       });
       const json = (await res.json()) as {
@@ -181,6 +187,13 @@ export function LoginClient({
             </div>
           )}
         </Field>
+
+        <TurnstileWidget
+          enabled={turnstileEnabled}
+          siteKey={turnstileSiteKey}
+          action="login"
+          onTokenChange={setTurnstileToken}
+        />
 
         {error && (
           <div

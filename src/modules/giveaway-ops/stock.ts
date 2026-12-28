@@ -1,5 +1,6 @@
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
+import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
 import { parseRulesSnapshot } from "@/modules/giveaways/service";
 import type { AuthActor } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
@@ -66,9 +67,11 @@ export async function addGiveawayStock(params: {
       message: "兑换码列表不能为空",
     });
   }
-  if (params.codes.length > MAX_STOCK_BATCH_SIZE) {
+  const giveawayCfg = await getEffectiveRuntimeSection("giveaways");
+  const maxBatchSize = giveawayCfg.maxUnits ?? MAX_STOCK_BATCH_SIZE;
+  if (params.codes.length > maxBatchSize) {
     throw new AppError("VALIDATION_ERROR", {
-      message: `单批最多录入 ${MAX_STOCK_BATCH_SIZE} 个兑换码`,
+      message: `单批最多录入 ${maxBatchSize} 个兑换码`,
     });
   }
 

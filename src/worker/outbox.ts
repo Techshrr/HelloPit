@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { logger } from "../lib/logger";
-import type { JobRegistry, OutboxEventRecord } from "./jobs";
+import { AUDIT_ONLY_EVENT_ALLOWLIST } from "./jobs/event-map";
+import type { JobRegistry, OutboxEventRecord } from "./jobs/index";
 
 export interface OutboxConsumerOptions {
   pool: Pool;
@@ -21,6 +22,8 @@ export interface OutboxConsumerOptions {
   pollIntervalMs?: number;
   /** 单个消费者执行超时（毫秒） */
   handlerTimeoutMs?: number;
+  /** 只读审计白名单覆盖（默认使用 AUDIT_ONLY_EVENT_ALLOWLIST） */
+  auditOnlyAllowlist?: ReadonlySet<string>;
   /** 注入随机函数以便测试确定性抖动 */
   random?: () => number;
 }
@@ -141,6 +144,7 @@ export class OutboxConsumer {
   private readonly maxBackoffSeconds: number;
   private readonly pollIntervalMs: number;
   private readonly handlerTimeoutMs: number;
+  private readonly auditOnlyAllowlist: ReadonlySet<string>;
   private readonly random: () => number;
 
   private stopping = false;
@@ -158,6 +162,7 @@ export class OutboxConsumer {
     this.maxBackoffSeconds = options.maxBackoffSeconds ?? 3600;
     this.pollIntervalMs = options.pollIntervalMs ?? 2000;
     this.handlerTimeoutMs = options.handlerTimeoutMs ?? 60_000;
+    this.auditOnlyAllowlist = options.auditOnlyAllowlist ?? AUDIT_ONLY_EVENT_ALLOWLIST;
     this.random = options.random ?? Math.random;
   }
 
@@ -184,6 +189,7 @@ export class OutboxConsumer {
 
   /**
    * 执行单条已领取事件：
+   * - 未注册消费者且不在只读审计白名单中时，严禁静默标 done，必须记错日志并进入 retry→dead
    * - 执行期间定期续租
    * - 对每个匹配消费者查重 `deliveries(event_id, consumer)`
    * - 成功后写 `deliveries` 并全部完成才标 `done`
@@ -212,6 +218,26 @@ export class OutboxConsumer {
     renewTimer.unref?.();
 
     try {
+      if (consumers.length === 0) {
+        if (this.auditOnlyAllowlist.has(event.kind)) {
+          logger.debug("outbox.audit_only_skipped", {
+            eventId: event.id,
+            eventKey: event.eventKey,
+            kind: event.kind,
+          });
+          await this.pool.query(MARK_DONE_SQL, [event.id]);
+          return { outcome: "done", skippedDuplicateConsumers: 0 };
+        }
+
+        logger.error("outbox.unhandled_event_kind", {
+          eventId: event.id,
+          eventKey: event.eventKey,
+          kind: event.kind,
+          attempts: event.attempts,
+        });
+        throw new Error(`未处理的 outbox 事件类型: ${event.kind} (eventId=${event.id})`);
+      }
+
       for (const consumer of consumers) {
         const exists = await this.pool.query(CHECK_DELIVERY_SQL, [
           event.id,

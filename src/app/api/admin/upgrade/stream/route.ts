@@ -17,7 +17,8 @@ export const GET = withApiHandler(
     const parsed = AdminUpgradeStreamQuerySchema.parse({
       jobId: url.searchParams.get("jobId") ?? "",
     });
-    const lastEventHeader = request.headers.get("last-event-id") ?? "0";
+    const lastEventHeader =
+      request.headers.get("last-event-id") ?? url.searchParams.get("lastEventId") ?? "0";
     const lastEventSeq = Number.parseInt(lastEventHeader, 10);
     const safeLastSeq = Number.isFinite(lastEventSeq) && lastEventSeq >= 0 ? lastEventSeq : 0;
 
@@ -29,7 +30,10 @@ export const GET = withApiHandler(
     if (events.length > 0) {
       const last = events[events.length - 1]!;
       const terminalStage =
-        last.stage === "succeeded" || last.stage === "rolled_back" || last.stage === "maintenance"
+        last.stage === "succeeded" ||
+        last.stage === "rolled_back" ||
+        last.stage === "failed" ||
+        last.stage === "maintenance"
           ? last.stage
           : undefined;
       return buildReleaseSseResponse({

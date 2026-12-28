@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
-export function ForgotPasswordClient() {
+export function ForgotPasswordClient({
+  turnstileEnabled = false,
+  turnstileSiteKey = null,
+}: {
+  turnstileEnabled?: boolean;
+  turnstileSiteKey?: string | null;
+}) {
   const [csrf, setCsrf] = useState("");
   const [email, setEmail] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [loading, setLoading] = useState(false);
   const [doneMessage, setDoneMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +41,10 @@ export function ForgotPasswordClient() {
           "Content-Type": "application/json",
           ...(csrf ? { "X-CSRF-Token": csrf } : {}),
         },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({
+          email: email.trim(),
+          ...(turnstileToken ? { turnstile: turnstileToken } : {}),
+        }),
       });
       const json = (await res.json()) as {
         ok: boolean;
@@ -84,6 +95,13 @@ export function ForgotPasswordClient() {
           />
         )}
       </Field>
+
+      <TurnstileWidget
+        enabled={turnstileEnabled}
+        siteKey={turnstileSiteKey}
+        action="password_forgot"
+        onTokenChange={setTurnstileToken}
+      />
 
       {error && (
         <div

@@ -4,6 +4,7 @@ import path from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeAllPools } from "@/db/client";
+import { clearRuntimeSettingsCache } from "@/modules/community/runtime-settings";
 import { hashToken } from "@/lib/crypto";
 import { isAppError } from "@/lib/http/errors";
 import {
@@ -185,7 +186,7 @@ describe("M5 giveaway-ops PostgreSQL 集成测试 (X016–X026, R029–R032)", (
 
   async function ensurePhysicalPrizesEnabled(): Promise<void> {
     const existing = await migrationPool.query<{ id: string; value: unknown }>(
-      `SELECT "id"::text, "value" FROM "settings" WHERE "config_key" = 'features' AND "state" = 'published'`,
+      `SELECT "id"::text, "value" FROM "settings" WHERE "config_key" = 'features' AND "state" = 'published' ORDER BY "revision" DESC LIMIT 1`,
     );
     if (existing.rows[0]) {
       savedFeaturesSetting = {
@@ -197,19 +198,28 @@ describe("M5 giveaway-ops PostgreSQL 集成测试 (X016–X026, R029–R032)", (
         existing.rows[0].value && typeof existing.rows[0].value === "object"
           ? (existing.rows[0].value as Record<string, unknown>)
           : {};
-      if (val.physicalPrizes !== true) {
+      if (val.physicalPrizes !== true || val.giveaways !== true || val.memberGiveaways !== true) {
         await migrationPool.query(
           `UPDATE "settings" SET "value" = $2::jsonb WHERE "id" = $1`,
-          [existing.rows[0].id, JSON.stringify({ ...val, physicalPrizes: true })],
+          [
+            existing.rows[0].id,
+            JSON.stringify({
+              ...val,
+              giveaways: true,
+              memberGiveaways: true,
+              physicalPrizes: true,
+            }),
+          ],
         );
       }
     } else {
       savedFeaturesSetting = { existed: false };
       await migrationPool.query(
         `INSERT INTO "settings" ("config_key", "value", "state", "revision")
-         VALUES ('features', '{"physicalPrizes":true}'::jsonb, 'published', 1)`,
+         VALUES ('features', '{"giveaways":true,"memberGiveaways":true,"physicalPrizes":true}'::jsonb, 'published', 1)`,
       );
     }
+    clearRuntimeSettingsCache("features");
   }
 
   beforeAll(async () => {
@@ -351,6 +361,7 @@ describe("M5 giveaway-ops PostgreSQL 集成测试 (X016–X026, R029–R032)", (
           .query(`DELETE FROM "settings" WHERE "config_key" = 'features' AND "state" = 'published'`)
           .catch(() => undefined);
       }
+      clearRuntimeSettingsCache("features");
       await migrationPool.end().catch(() => undefined);
       await closeAllPools().catch(() => undefined);
     }

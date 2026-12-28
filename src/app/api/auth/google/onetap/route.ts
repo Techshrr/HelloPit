@@ -6,6 +6,7 @@ import {
   resolveSessionCookiePolicy,
 } from "@/modules/identity";
 import { verifyAndConsumeOneTap } from "@/modules/identity/onetap";
+import { readPublicRegistrationContext } from "@/modules/identity/registration";
 import {
   DEFAULT_PENDING_MINUTES,
   MFA_CHALLENGE_TTL_MS,
@@ -39,6 +40,11 @@ export const POST = withApiHandler(
       appUrl,
       policy: cookiePolicy,
     });
+
+    const regCtx = await readPublicRegistrationContext();
+    if (!regCtx.features.google || !regCtx.features.oneTap) {
+      throw new AppError("FORBIDDEN", { message: "当前站点未启用 Google One Tap 登录" });
+    }
 
     let body: unknown;
     try {

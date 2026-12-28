@@ -182,10 +182,10 @@ export default async function MyGiveawaysPage({
                         </p>
                       </div>
                       <Link
-                        href={`/giveaways/${encodeURIComponent(item.giveawayId)}`}
-                        className="text-[13px] text-[var(--link)] hover:underline"
+                        href={`/me/giveaways/${encodeURIComponent(item.giveawayId)}/claim`}
+                        className="text-[13px] font-medium text-[var(--link)] hover:underline"
                       >
-                        查看活动 →
+                        前往领奖 →
                       </Link>
                     </article>
                   ))}

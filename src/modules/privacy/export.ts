@@ -5,6 +5,8 @@ import { getAppPool } from "@/db/client";
 import { decryptEnvelope, encryptEnvelope } from "@/lib/crypto";
 import { AppError } from "@/lib/http/errors";
 import { writeAdminAudit } from "@/modules/admin/guard";
+import { enqueueMailJob } from "@/modules/mail";
+import { PgSiteRepository, SiteSettingsService } from "@/modules/site";
 
 export const EXPORT_TTL_HOURS = 24;
 export const EXPORT_FORMAT_VERSION = "1.2.0";
@@ -97,6 +99,18 @@ export async function requestAccountExport(params: {
       [params.userId, now],
     );
     const row = ins.rows[0]!;
+
+    await client.query(
+      `INSERT INTO "outbox" ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+       VALUES ($1, 'privacy.requested', $2, 1, $3::jsonb, 'pending', 0, $4)
+       ON CONFLICT ("event_key") DO NOTHING`,
+      [
+        `privacy.requested:${row.id}`,
+        row.id,
+        JSON.stringify({ jobId: row.id, userId: params.userId, kind: "export" }),
+        now,
+      ],
+    );
 
     await writeAdminAudit(client, {
       actorId: params.userId,
@@ -670,7 +684,16 @@ export async function buildAndStoreExportJob(
     const json = JSON.stringify(payload, null, 2);
     const objectKey = `exports/${crypto.randomBytes(16).toString("hex")}.json.enc`;
     await writeEncryptedExport(objectKey, jobId, json);
-    const expiresAt = new Date(now.getTime() + EXPORT_TTL_HOURS * 60 * 60 * 1000);
+    const siteService = new SiteSettingsService(new PgSiteRepository(getAppPool()));
+    const [privacyCfg, siteCfg] = await Promise.all([
+      siteService.getEffectiveSection("privacy").catch(() => null),
+      siteService.getEffectiveSection("site").catch(() => null),
+    ]);
+    const exportTtlHours =
+      privacyCfg?.values && typeof privacyCfg.values.exportHours === "number"
+        ? privacyCfg.values.exportHours
+        : EXPORT_TTL_HOURS;
+    const expiresAt = new Date(now.getTime() + exportTtlHours * 60 * 60 * 1000);
 
     const db = getAppPool();
     await db.query(
@@ -689,13 +712,36 @@ export async function buildAndStoreExportJob(
         `privacy.export_ready:${jobId}`,
         JSON.stringify({
           title: "个人数据导出已就绪",
-          excerpt: "您的个人数据导出文件已生成，请在 24 小时内完成一次性下载。",
+          excerpt: `您的个人数据导出文件已生成，请在 ${exportTtlHours} 小时内完成一次性下载。`,
           link: "/settings/privacy/confirm",
           jobId,
         }),
         now,
       ],
     );
+
+    // 同步入队强制必达邮件 export_ready（optional: false）
+    const userRes = await db.query<{ email: string }>(
+      `SELECT "email" FROM "users" WHERE "id" = $1 LIMIT 1`,
+      [userId],
+    );
+    const userEmail = userRes.rows[0]?.email;
+    if (userEmail && !userEmail.toLowerCase().endsWith("@erased.invalid")) {
+      await enqueueMailJob(db, {
+        eventKey: `export_ready:${jobId}`,
+        template: "export_ready",
+        expiresAt,
+        payload: {
+          to: userEmail,
+          template: "export_ready",
+          siteName: siteCfg?.values.name ?? "OpenForum",
+          contactEmail: siteCfg?.values.contactEmail ?? "support@example.invalid",
+          appUrl: process.env.APP_URL?.trim() || "http://127.0.0.1:3000",
+          timezone: siteCfg?.values.timezone ?? "Asia/Shanghai",
+          variables: {},
+        },
+      }).catch(() => undefined);
+    }
 
     return { status: "ready", expiresAt: expiresAt.toISOString() };
   } catch (err) {

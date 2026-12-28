@@ -9,6 +9,8 @@ import {
   type AuthResource,
 } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
+import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
+import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import { enqueueNotification } from "@/modules/notifications/service";
 import { clearAcceptanceIfMatches } from "@/modules/community/topics";
 import { settlePendingCommentEntryOnPublish } from "@/modules/giveaways/comment-entry-hook";
@@ -434,8 +436,9 @@ export async function createReport(params: {
   await assertAuthorized(params.actor, "report:create");
   const reporterId = params.actor.id!;
   const now = params.now ?? new Date();
-  const minReports = params.foldMinReports ?? FOLD_MIN_REPORTS;
-  const minRep = params.trustedReputation ?? TRUSTED_REPORTER_REPUTATION;
+  const moderationCfg = await getEffectiveRuntimeSection("moderation");
+  const minReports = params.foldMinReports ?? moderationCfg.foldMinReports ?? FOLD_MIN_REPORTS;
+  const minRep = params.trustedReputation ?? moderationCfg.trustedReputation ?? TRUSTED_REPORTER_REPUTATION;
 
   const client = await getAppPool().connect();
   try {
@@ -1065,11 +1068,22 @@ export async function decideCase(params: {
           target: {
             title: params.decision === "dismiss" ? "相关举报已驳回" : "治理裁决通知",
             excerpt: reason.slice(0, 160),
-            link: "/appeals",
+            link: `/appeals/${c.id}`,
           },
         },
         client,
       );
+
+      await enqueueDomainMailJob({
+        client,
+        userId: conflictCtx.reportedUserId,
+        template: isAppealStage ? "appeal_result" : "moderation_notice",
+        eventKey: `mail:${isAppealStage ? "appeal_result" : "moderation_notice"}:${c.id}:${params.decision}`,
+        variables: {
+          id: c.id,
+          decision: params.decision,
+        },
+      });
     }
 
     await client.query("COMMIT");
@@ -1644,11 +1658,17 @@ export async function executeModerationAction(params: {
            WHERE "category_id" = $1 AND "pin_scope" = 'category' AND ("pin_until" IS NULL OR "pin_until" > $2) AND "id" <> $3`,
           [topic.category_id, now, topic.id],
         );
-        if (Number(pinCnt.rows[0]?.cnt ?? 0) >= MAX_CATEGORY_PINS) {
-          throw new AppError("VALIDATION_ERROR", { message: `每个分类最多同时置顶 ${MAX_CATEGORY_PINS} 条主题` });
+        const [communityCfg, modCfg] = await Promise.all([
+          getEffectiveRuntimeSection("community"),
+          getEffectiveRuntimeSection("moderators"),
+        ]);
+        const maxCategoryPins = communityCfg.maxPinCount ?? MAX_CATEGORY_PINS;
+        const maxModPinDays = modCfg.maxPinDays ?? MAX_MOD_PIN_DAYS;
+        if (Number(pinCnt.rows[0]?.cnt ?? 0) >= maxCategoryPins) {
+          throw new AppError("VALIDATION_ERROR", { message: `每个分类最多同时置顶 ${maxCategoryPins} 条主题` });
         }
         const defaultUntil = new Date(now.getTime() + DEFAULT_MOD_PIN_HOURS * 3600_000);
-        const maxUntil = new Date(now.getTime() + MAX_MOD_PIN_DAYS * 24 * 3600_000);
+        const maxUntil = new Date(now.getTime() + maxModPinDays * 24 * 3600_000);
         const reqUntil = params.until ? new Date(params.until) : defaultUntil;
         const effectiveUntil = reqUntil.getTime() > maxUntil.getTime() ? maxUntil : reqUntil;
         await client.query(
@@ -1661,10 +1681,40 @@ export async function executeModerationAction(params: {
           [topic.id, now],
         );
       } else if (params.action === "feature") {
-        await client.query(
-          `UPDATE "topics" SET "featured" = true, "version" = "version" + 1, "updated_at" = $2 WHERE "id" = $1`,
+        const featRes = await client.query<{ author_id: string; title: string }>(
+          `UPDATE "topics"
+           SET "featured" = true, "version" = "version" + 1, "updated_at" = $2
+           WHERE "id" = $1
+           RETURNING "author_id"::text, "title"`,
           [topic.id, now],
         );
+        const featTopic = featRes.rows[0];
+        if (featTopic && featTopic.author_id !== params.actor.id) {
+          await enqueueNotification(
+            {
+              recipientId: featTopic.author_id,
+              actorId: params.actor.id ?? undefined,
+              eventKey: `topic:featured:${topic.id}`,
+              kind: "featured",
+              target: {
+                topicId: topic.id,
+                title: featTopic.title,
+                link: `/t/${topic.id}`,
+              },
+            },
+            client,
+          );
+          await enqueueDomainMailJob({
+            client,
+            userId: featTopic.author_id,
+            template: "notification_featured",
+            eventKey: `mail:notification_featured:${topic.id}`,
+            variables: {
+              id: topic.id,
+              title: featTopic.title,
+            },
+          });
+        }
       } else if (params.action === "unfeature") {
         await client.query(
           `UPDATE "topics" SET "featured" = false, "version" = "version" + 1, "updated_at" = $2 WHERE "id" = $1`,

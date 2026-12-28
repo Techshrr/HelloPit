@@ -15,6 +15,7 @@ import {
   requestEmailRegistration,
 } from "@/modules/identity/local-auth";
 import { readPublicRegistrationContext } from "@/modules/identity/registration";
+import { assertTurnstileIfEnabled } from "@/modules/identity/turnstile-guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,6 +63,13 @@ export const POST = withApiHandler(
     });
 
     const regCtx = await readPublicRegistrationContext();
+    await assertTurnstileIfEnabled({
+      enabled: regCtx.features.turnstile,
+      token: parsed.turnstile,
+      appUrl,
+      action: "register",
+      remoteIp: ip,
+    });
     const result = await requestEmailRegistration({
       email: parsed.email,
       inviteCode: parsed.invite ?? null,

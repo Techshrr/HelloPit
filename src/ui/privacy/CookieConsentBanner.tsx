@@ -23,10 +23,46 @@ export function CookieConsentBanner({
   initialRevision?: number;
   initiallyVisible?: boolean;
 }) {
-  const [visible, setVisible] = React.useState(initiallyVisible && initialRevision === 0);
+  const [visible, setVisible] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [revision, setRevision] = React.useState(initialRevision);
+  const [csrf, setCsrf] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!initiallyVisible || initialRevision > 0) return;
+    let active = true;
+    fetch("/api/preferences", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => r.json() as Promise<{ ok?: boolean; data?: { revision?: number } }>)
+      .then((json) => {
+        if (!active) return;
+        const rev = typeof json.data?.revision === "number" ? json.data.revision : 0;
+        setRevision(rev);
+        setVisible(rev === 0);
+      })
+      .catch(() => {
+        if (active) setVisible(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initiallyVisible, initialRevision]);
+
+  React.useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    fetch("/api/auth/context", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => r.json() as Promise<{ ok?: boolean; data?: { csrf?: string } }>)
+      .then((json) => {
+        if (active && json.ok && json.data?.csrf) {
+          setCsrf(json.data.csrf);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [visible]);
 
   if (!visible) return null;
 
@@ -34,9 +70,28 @@ export function CookieConsentBanner({
     setSaving(true);
     setError(null);
     try {
+      let token = csrf;
+      if (!token) {
+        const ctxRes = await fetch("/api/auth/context", {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        const ctxJson = (await ctxRes.json().catch(() => null)) as {
+          ok?: boolean;
+          data?: { csrf?: string };
+        } | null;
+        if (ctxJson?.ok && ctxJson.data?.csrf) {
+          token = ctxJson.data.csrf;
+          setCsrf(token);
+        }
+      }
       const res = await fetch("/api/preferences", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { "X-CSRF-Token": token } : {}),
+        },
         body: JSON.stringify({ choices, revision }),
       });
       const json = (await res.json()) as {

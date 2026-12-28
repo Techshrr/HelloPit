@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
 interface LegalDocSummary {
@@ -24,7 +25,13 @@ interface SignupContext {
   inviteBypassed?: boolean;
 }
 
-export function CompleteSignupClient() {
+export function CompleteSignupClient({
+  turnstileEnabled = false,
+  turnstileSiteKey = null,
+}: {
+  turnstileEnabled?: boolean;
+  turnstileSiteKey?: string | null;
+}) {
   const router = useRouter();
   const [csrf, setCsrf] = useState("");
   const [ctx, setCtx] = useState<SignupContext | null>(null);
@@ -33,6 +40,7 @@ export function CompleteSignupClient() {
   const [invite, setInvite] = useState("");
   const [accept, setAccept] = useState(false);
   const [privacyRead, setPrivacyRead] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +96,7 @@ export function CompleteSignupClient() {
           policyRevision: ctx.policyRevision,
           accept,
           privacyRead,
+          ...(turnstileToken ? { turnstile: turnstileToken } : {}),
         }),
       });
       const json = (await res.json()) as {
@@ -242,6 +251,13 @@ export function CompleteSignupClient() {
           </span>
         </label>
       </div>
+
+      <TurnstileWidget
+        enabled={turnstileEnabled}
+        siteKey={turnstileSiteKey}
+        action="complete_signup"
+        onTokenChange={setTurnstileToken}
+      />
 
       {error && (
         <div

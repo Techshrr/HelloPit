@@ -1,8 +1,8 @@
 import { UpdatePreferencesRequestSchema } from "@/contracts/account";
 import { apiOk, withApiHandler } from "@/lib/http/response";
-import { validateOriginAndFetchMetadata } from "@/lib/http/security";
 import {
   BROWSER_COOKIE_MAX_AGE_SECONDS,
+  assertWriteRequestSecurity,
   buildNamedSetCookieHeader,
   ensureBrowserId,
   getCurrentSessionFromRequest,
@@ -52,9 +52,8 @@ export const PUT = withApiHandler(
   async (request, { requestId }) => {
     const appUrl = resolveAppUrl(request);
     const names = resolveAuthCookieNames(appUrl);
-    validateOriginAndFetchMetadata(request, appUrl);
-
     const session = await getCurrentSessionFromRequest(request, appUrl);
+    assertWriteRequestSecurity({ request, names, session, appUrl });
     const browser = ensureBrowserId(request, names);
     const { data } = await parseRequestBody(request);
     const parsed = UpdatePreferencesRequestSchema.parse(data);

@@ -6,7 +6,7 @@ import type { DbQueryable } from "@/modules/identity/session";
 import { buildFloorLocation } from "@/modules/community/comments";
 import type { EntryDto, GiveawayState } from "@/contracts/giveaways";
 import type { ParticipationDto } from "@/contracts/roles";
-import { parseRulesSnapshot } from "./service";
+import { assertGiveawaysFeatureEnabled, parseRulesSnapshot } from "./service";
 
 const TICKET_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -152,6 +152,11 @@ export async function enterGiveawayByButton(params: {
     // 获取 DB 时间
     const clockRes = await client.query<{ db_now: Date }>(`SELECT now() AS db_now`);
     const dbNow = params.now ?? clockRes.rows[0]!.db_now;
+
+    // 强制校验抽奖功能开关（默认关闭 / 灾备对账冻结保护）
+    await assertGiveawaysFeatureEnabled(client, {
+      actionLabel: "提交报名",
+    });
 
     // 预读 topic_id 以保证锁序：主题 → 活动 → 用户 → 报名
     const metaRes = await client.query<{ topic_id: string | null }>(

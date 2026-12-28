@@ -61,6 +61,12 @@ export const POST = withApiHandler(
       ...(typeof rawAlt === "string" && rawAlt.trim().length > 0 ? { alt: rawAlt } : {}),
     });
 
+    if (meta.purpose === "brand" && session.user.role !== "admin" && session.user.role !== "owner") {
+      throw new AppError("FORBIDDEN", {
+        message: "仅管理员或所有者可上传站点品牌资源",
+      });
+    }
+
     const rawBuffer = Buffer.from(await fileEntry.arrayBuffer());
     const contentDigest = crypto.createHash("sha256").update(rawBuffer).digest("hex");
 

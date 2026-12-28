@@ -29,6 +29,7 @@ import {
   finalizeRegistration,
   readPublicRegistrationContext,
 } from "@/modules/identity/registration";
+import { assertTurnstileIfEnabled } from "@/modules/identity/turnstile-guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,11 +114,21 @@ export const POST = withApiHandler(
     const parsed = CompleteSignupRequestSchema.parse(data);
 
     const limiter = getAuthRateLimiter();
+    const ip = getClientIpAddress(request);
     await limiter.assertAllowed({
-      bucket: buildHashKeyForRateLimit("complete:ip", getClientIpAddress(request)),
+      bucket: buildHashKeyForRateLimit("complete:ip", ip),
       limit: 20,
       windowSeconds: 15 * 60,
       isAuthWrite: true,
+    });
+
+    const regCtx = await readPublicRegistrationContext();
+    await assertTurnstileIfEnabled({
+      enabled: regCtx.features.turnstile,
+      token: parsed.turnstile,
+      appUrl,
+      action: "complete_signup",
+      remoteIp: ip,
     });
 
     const inviteHintToken = readInviteCookie(request, names);

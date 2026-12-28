@@ -54,6 +54,8 @@ export default async function LoginPage({
           returnTo={returnTo}
           oneTapEnabled={oneTapEnabled}
           googleClientId={regCtx?.googleClientId ?? null}
+          turnstileEnabled={Boolean(regCtx?.features.turnstile && regCtx?.turnstileSiteKey)}
+          turnstileSiteKey={regCtx?.turnstileSiteKey ?? null}
         />
       </div>
     </main>

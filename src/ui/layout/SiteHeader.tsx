@@ -9,6 +9,7 @@ import {
   ChartNoAxesColumn,
   Gift,
   ListChecks,
+  LogOut,
   Menu,
   Moon,
   PenLine,
@@ -178,6 +179,35 @@ export function SiteHeader({
     router.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : "/search");
   };
 
+  const handleLogout = React.useCallback(async () => {
+    try {
+      const ctxRes = await fetch("/api/auth/context", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const ctxJson = (await ctxRes.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { csrf?: string };
+      } | null;
+      const csrf = ctxJson?.data?.csrf ?? "";
+      const res = await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: "{}",
+      });
+      if (res.ok) {
+        router.push("/");
+        router.refresh();
+      }
+    } catch {
+      // 网络失败保持当前页面
+    }
+  }, [router]);
+
   const userMenuItems = React.useMemo<DropdownItem[]>(() => {
     if (!user) return [];
     const items: DropdownItem[] = [
@@ -248,8 +278,16 @@ export function SiteHeader({
         icon: <Settings className="h-4 w-4" strokeWidth={1.8} />,
       });
     }
+    items.push({
+      id: "logout",
+      label: "退出登录",
+      danger: true,
+      dividerBefore: true,
+      icon: <LogOut className="h-4 w-4" strokeWidth={1.8} />,
+      onSelect: () => void handleLogout(),
+    });
     return items;
-  }, [user]);
+  }, [user, handleLogout]);
 
   const avatarInitial = user?.displayName.trim().slice(0, 1) || "?";
 

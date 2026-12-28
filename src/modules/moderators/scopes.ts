@@ -11,6 +11,8 @@ import {
   type ModeratorScopeState,
 } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
+import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
+import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import { enqueueNotification } from "@/modules/notifications/service";
 
 export const DEFAULT_TERM_DAYS = 90;
@@ -113,7 +115,9 @@ export async function inviteModerator(params: {
   if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt.getTime() <= startsAt.getTime()) {
     throw new AppError("VALIDATION_ERROR", { message: "任期结束时间必须晚于开始时间" });
   }
-  const acceptUntil = new Date(now.getTime() + DEFAULT_INVITATION_DAYS * MS_PER_DAY);
+  const modCfg = await getEffectiveRuntimeSection("moderators");
+  const invitationDays = modCfg.invitationDays ?? DEFAULT_INVITATION_DAYS;
+  const acceptUntil = new Date(now.getTime() + invitationDays * MS_PER_DAY);
 
   const client = await getAppPool().connect();
   try {
@@ -292,12 +296,19 @@ export async function inviteModerator(params: {
         kind: "system",
         target: {
           title: "你收到了一份版主任命邀请",
-          excerpt: `请在 7 日内前往设置中心完成二步验证后接受或拒绝。`,
+          excerpt: `请在 ${invitationDays} 日内前往设置中心完成二步验证后接受或拒绝。`,
           link: "/settings/moderation",
         },
       },
       client,
     );
+
+    await enqueueDomainMailJob({
+      client,
+      userId: params.userId,
+      template: "moderator_invite",
+      eventKey: `mail:moderator_invite:${params.userId}:${createdScopes[0]?.id ?? now.getTime()}`,
+    });
 
     await client.query("COMMIT");
     return { scopes: createdScopes, acceptUntil: acceptUntil.toISOString() };
@@ -722,8 +733,10 @@ export async function updateModeratorScope(params: {
         throw new AppError("VALIDATION_ERROR", { message: "续期结束时间必须晚于当前任期结束时间" });
       }
       // 续期放独立 auth_challenges(kind='scope_change')，不提前延长当前授权（docs/23）
+      const modCfg = await getEffectiveRuntimeSection("moderators");
+      const invitationDays = modCfg.invitationDays ?? DEFAULT_INVITATION_DAYS;
       const digest = crypto.randomBytes(32).toString("hex");
-      const challengeExpires = new Date(now.getTime() + DEFAULT_INVITATION_DAYS * MS_PER_DAY);
+      const challengeExpires = new Date(now.getTime() + invitationDays * MS_PER_DAY);
       await client.query(
         `INSERT INTO "auth_challenges"
            ("digest", "kind", "user_id", "sealed_payload", "expires_at", "created_at", "updated_at")
@@ -826,6 +839,13 @@ export async function updateModeratorScope(params: {
       },
       client,
     );
+
+    await enqueueDomainMailJob({
+      client,
+      userId: scope.user_id,
+      template: "moderator_scope_changed",
+      eventKey: `mail:moderator_scope_changed:${scope.id}:${params.action}:${now.getTime()}`,
+    });
 
     await client.query("COMMIT");
     return {
@@ -1144,14 +1164,16 @@ export async function resolveTopicRequest(params: {
           [tr.topic_id, now, [...ACTIVE_GIVEAWAY_STATES]],
         );
       } else if (tr.kind === "pin") {
+        const communityCfg = await getEffectiveRuntimeSection("community");
+        const maxCategoryPins = communityCfg.maxPinCount ?? MAX_CATEGORY_PINS;
         const pinCnt = await client.query<{ cnt: string }>(
           `SELECT count(*)::text AS cnt FROM "topics"
            WHERE "category_id" = $1 AND "pin_scope" = 'category' AND ("pin_until" IS NULL OR "pin_until" > $2) AND "id" <> $3`,
           [tr.topic_category_id, now, tr.topic_id],
         );
-        if (Number(pinCnt.rows[0]?.cnt ?? 0) >= MAX_CATEGORY_PINS) {
+        if (Number(pinCnt.rows[0]?.cnt ?? 0) >= maxCategoryPins) {
           throw new AppError("VALIDATION_ERROR", {
-            message: `每个分类最多同时置顶 ${MAX_CATEGORY_PINS} 条主题`,
+            message: `每个分类最多同时置顶 ${maxCategoryPins} 条主题`,
           });
         }
         const defaultUntil = new Date(now.getTime() + 24 * 3600_000);
@@ -1221,6 +1243,13 @@ export async function resolveTopicRequest(params: {
       },
       client,
     );
+
+    await enqueueDomainMailJob({
+      client,
+      userId: tr.author_id,
+      template: "topic_request_result",
+      eventKey: `mail:topic_request_result:${tr.id}:${nextStatus}`,
+    });
 
     await client.query("COMMIT");
     return {

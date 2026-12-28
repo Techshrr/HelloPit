@@ -15,6 +15,7 @@ import {
 } from "@/modules/identity";
 import { startGitHubOAuth } from "@/modules/identity/github";
 import { startGoogleOAuth } from "@/modules/identity/google";
+import { readPublicRegistrationContext } from "@/modules/identity/registration";
 import {
   BROWSER_COOKIE_TTL_SECONDS,
   CSRF_COOKIE_TTL_SECONDS,
@@ -36,6 +37,14 @@ export const POST = withApiHandler<{ provider: string }>(
     validateOriginAndFetchMetadata(request, appUrl);
 
     const { provider } = OAuthStartParamsSchema.parse(params);
+
+    const regCtx = await readPublicRegistrationContext();
+    if (provider === "google" && !regCtx.features.google) {
+      throw new AppError("FORBIDDEN", { message: "当前站点未启用 Google 登录" });
+    }
+    if (provider === "github" && !regCtx.features.github) {
+      throw new AppError("FORBIDDEN", { message: "当前站点未启用 GitHub 登录" });
+    }
 
     let body: unknown;
     try {

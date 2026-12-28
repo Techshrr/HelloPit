@@ -14,7 +14,11 @@ import {
   type ReleaseManifest,
   type VerifyManifestPolicy,
 } from "../../updater/manifest";
-import { UpgradeStateMachine, sanitizeEventMessage } from "../../updater/state-machine";
+import {
+  UpgradeStateMachine,
+  sanitizeEventMessage,
+  type UpdaterHooks,
+} from "../../updater/state-machine";
 import { ensureSafeTarget, runRestore } from "../../ops/restore/restore";
 
 const SECRET = "test-updater-internal-secret-32bytes-ok";
@@ -253,15 +257,19 @@ describe("M7 单元测试 · 受控升级器 HMAC / Ed25519 / 状态机 / 安全
 
   it("升级状态机: 正常流程、磁盘不足、候选失败自动回退、旧版亦失败停维护态 (Q049)", async () => {
     const manifest = makeManifest();
-
-    // 1. 正常完整流程
-    const okSm = new UpgradeStateMachine(PREV_DIGEST, {
+    const makeTestHooks = (overrides: Partial<UpdaterHooks> = {}): UpdaterHooks => ({
       probeDiskSpace: async () => ({ freeBytes: 2000, requiredBytes: 1000 }),
-      createSnapshot: async () => ({ backupRef: "bk_1" }),
+      createSnapshot: async (jobId) => ({ backupRef: `bk_${jobId}` }),
       runExpandMigration: async () => {},
       switchToCandidate: async () => {},
       probeCandidateHealth: async () => true,
+      rollbackToPrevious: async () => true,
+      probePreviousHealth: async () => true,
+      ...overrides,
     });
+
+    // 1. 正常完整流程
+    const okSm = new UpgradeStateMachine(PREV_DIGEST, makeTestHooks());
     const okJob = await okSm.runApply({ jobId: "j_ok", releaseId: "r_1", manifest });
     expect(okJob.stage).toBe("succeeded");
     expect(okJob.events.map((e) => e.stage)).toEqual([
@@ -277,30 +285,39 @@ describe("M7 单元测试 · 受控升级器 HMAC / Ed25519 / 状态机 / 安全
     expect(okSm.getState().currentDigest).toBe(GOOD_DIGEST);
 
     // 2. 磁盘余量不足预计需求 + 30%
-    const lowDiskSm = new UpgradeStateMachine(PREV_DIGEST, {
-      probeDiskSpace: async () => ({ freeBytes: 1200, requiredBytes: 1000 }),
-    });
+    const lowDiskSm = new UpgradeStateMachine(
+      PREV_DIGEST,
+      makeTestHooks({
+        probeDiskSpace: async () => ({ freeBytes: 1200, requiredBytes: 1000 }),
+      }),
+    );
     const lowDiskJob = await lowDiskSm.runApply({ jobId: "j_disk", releaseId: "r_1", manifest });
     expect(lowDiskJob.stage).toBe("rolled_back");
     expect(lowDiskJob.errorCode).toBe("DISK_SPACE_INSUFFICIENT");
 
     // 3. 候选健康第 2 次失败 -> 自动回退旧版并解除维护态
-    const rbSm = new UpgradeStateMachine(PREV_DIGEST, {
-      probeCandidateHealth: async (_j, _d, attempt) => attempt < 2,
-      rollbackToPrevious: async () => true,
-      probePreviousHealth: async () => true,
-    });
+    const rbSm = new UpgradeStateMachine(
+      PREV_DIGEST,
+      makeTestHooks({
+        probeCandidateHealth: async (_j, _d, attempt) => attempt < 2,
+        rollbackToPrevious: async () => true,
+        probePreviousHealth: async () => true,
+      }),
+    );
     const rbJob = await rbSm.runApply({ jobId: "j_rb", releaseId: "r_2", manifest });
     expect(rbJob.stage).toBe("rolled_back");
     expect(rbJob.maintenanceMode).toBe(false);
     expect(rbSm.getState().currentDigest).toBe(PREV_DIGEST);
 
     // 4. 候选失败且旧版亦不健康 -> 停留在安全维护态（503）
-    const maintSm = new UpgradeStateMachine(PREV_DIGEST, {
-      probeCandidateHealth: async () => false,
-      rollbackToPrevious: async () => false,
-      probePreviousHealth: async () => false,
-    });
+    const maintSm = new UpgradeStateMachine(
+      PREV_DIGEST,
+      makeTestHooks({
+        probeCandidateHealth: async () => false,
+        rollbackToPrevious: async () => false,
+        probePreviousHealth: async () => false,
+      }),
+    );
     const maintJob = await maintSm.runApply({ jobId: "j_maint", releaseId: "r_3", manifest });
     expect(maintJob.stage).toBe("maintenance");
     expect(maintJob.maintenanceMode).toBe(true);

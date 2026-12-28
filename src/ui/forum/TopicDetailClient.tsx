@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   Coins,
+  Flag,
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
@@ -166,8 +167,13 @@ export function ReactionActionBar({
   const [awards, setAwards] = React.useState(initialAwards);
   const [bookmarked, setBookmarked] = React.useState(initialBookmarked);
   const [tipped, setTipped] = React.useState(initialTipped);
-  const [busy, setBusy] = React.useState<"vote" | "bookmark" | "tip" | null>(null);
+  const [busy, setBusy] = React.useState<"vote" | "bookmark" | "tip" | "report" | null>(null);
   const [tipDialogOpen, setTipDialogOpen] = React.useState(false);
+  const [reportDialogOpen, setReportDialogOpen] = React.useState(false);
+  const [reportReason, setReportReason] = React.useState<
+    "spam" | "harassment" | "sensitive" | "copyright" | "off_topic" | "cheating" | "other"
+  >("spam");
+  const [reportDetail, setReportDetail] = React.useState("");
 
   const requireAuthRedirect = () => {
     router.push(`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
@@ -240,6 +246,33 @@ export function ReactionActionBar({
     setTipped(true);
     setAwards((v) => v + 1);
     push({ tone: "success", title: "已打赏 1 点积分", description: "感谢对优质内容的鼓励。" });
+  };
+
+  const handleSubmitReport = async () => {
+    setBusy("report");
+    const res = await apiRequest<{ caseId: string; duplicate?: boolean }>("/api/reports", {
+      method: "POST",
+      body: {
+        targetType,
+        targetId,
+        reason: reportReason,
+        ...(reportDetail.trim() ? { detail: reportDetail.trim() } : {}),
+      },
+    });
+    setBusy(null);
+    if (!res.ok) {
+      push({ tone: "danger", title: "举报提交失败", description: res.message });
+      return;
+    }
+    setReportDialogOpen(false);
+    setReportDetail("");
+    push({
+      tone: "success",
+      title: res.data.duplicate ? "你已举报过该内容" : "举报已提交",
+      description: res.data.duplicate
+        ? "我们会继续跟进既有案件。"
+        : "感谢协助维护社区氛围，版主或管理员将尽快复核。",
+    });
   };
 
   const btnCls = cn(
@@ -331,6 +364,28 @@ export function ReactionActionBar({
             <span>收到 {awards} 次打赏</span>
           </span>
         ) : null}
+
+        {!isSelf ? (
+          <button
+            type="button"
+            disabled={busy === "report"}
+            onClick={() => {
+              if (!isAuthenticated) {
+                requireAuthRedirect();
+                return;
+              }
+              setReportDialogOpen(true);
+            }}
+            className={cn(
+              btnCls,
+              "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] of-hover-surface",
+            )}
+            title="举报违规内容"
+          >
+            <Flag className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+            <span>举报</span>
+          </button>
+        ) : null}
       </div>
 
       <Dialog
@@ -352,6 +407,67 @@ export function ReactionActionBar({
         <p className="m-0 text-[14px] leading-6 text-[var(--muted)]">
           沙盒期账号无法打赏；余额不足时不会扣减或产生负数。
         </p>
+      </Dialog>
+
+      <Dialog
+        open={reportDialogOpen}
+        onOpenChange={setReportDialogOpen}
+        title={targetType === "topic" ? "举报主题" : "举报回复"}
+        description="请选择最符合的情况并可选补充说明，举报记录仅治理团队可见。"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setReportDialogOpen(false)}>
+              取消
+            </Button>
+            <Button variant="primary" loading={busy === "report"} onClick={() => void handleSubmitReport()}>
+              提交举报
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="举报原因" required id={`report-reason-${targetType}-${targetId}`}>
+            {(controlProps) => (
+              <select
+                {...controlProps}
+                value={reportReason}
+                onChange={(e) =>
+                  setReportReason(
+                    e.target.value as
+                      | "spam"
+                      | "harassment"
+                      | "sensitive"
+                      | "copyright"
+                      | "off_topic"
+                      | "cheating"
+                      | "other",
+                  )
+                }
+                className="w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[14px] text-[var(--text)]"
+              >
+                <option value="spam">垃圾广告 / 灌水</option>
+                <option value="harassment">人身攻击 / 骚扰</option>
+                <option value="sensitive">违法或敏感信息</option>
+                <option value="copyright">抄袭 / 侵权</option>
+                <option value="off_topic">严重偏题</option>
+                <option value="cheating">抽奖作弊 / 刷票</option>
+                <option value="other">其他原因</option>
+              </select>
+            )}
+          </Field>
+          <Field label="补充说明（可选）" id={`report-detail-${targetType}-${targetId}`}>
+            {(controlProps) => (
+              <Textarea
+                {...controlProps}
+                rows={3}
+                maxLength={500}
+                value={reportDetail}
+                onChange={(e) => setReportDetail(e.target.value)}
+                placeholder="可填写具体问题位置或线索…"
+              />
+            )}
+          </Field>
+        </div>
       </Dialog>
     </>
   );

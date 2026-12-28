@@ -1,7 +1,10 @@
 import type { PoolClient } from "pg";
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
+import { logger } from "@/lib/logger";
+import { getSiteContextFallback } from "@/modules/identity/http-helpers";
 import type { DbQueryable } from "@/modules/identity/session";
+import { enqueueInvitePenaltyWarningMail } from "@/modules/invites/service";
 
 export const INVITE_REVIEW_WINDOW_DAYS = 30;
 export const INVITE_FREEZE_DAYS = 14;
@@ -163,6 +166,42 @@ export async function applyInviteCoordinationPenalty(
       params.requestId,
     ],
   );
+
+  // 非致命入队强制系统邮件 invite_penalty_warning（SAVEPOINT 防邮件故障回滚主事务）
+  const savepointName = "sp_invite_penalty_warning_mail";
+  let savepointCreated = false;
+  try {
+    await client.query(`SAVEPOINT ${savepointName}`);
+    savepointCreated = true;
+    const inviterRes = await client.query<{ email: string | null }>(
+      `SELECT "email" FROM "users" WHERE "id" = $1 AND "deleted_at" IS NULL LIMIT 1`,
+      [params.inviterId],
+    );
+    const to = inviterRes.rows[0]?.email?.trim();
+    if (to) {
+      const siteCtx = getSiteContextFallback();
+      await enqueueInvitePenaltyWarningMail(client, {
+        userId: params.inviterId,
+        to,
+        caseId: params.caseId,
+        siteName: siteCtx.siteName,
+        contactEmail: siteCtx.contactEmail,
+        appUrl: siteCtx.appUrl,
+        timezone: siteCtx.timezone,
+      });
+    }
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+  } catch (err) {
+    if (savepointCreated) {
+      await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {});
+      await client.query(`RELEASE SAVEPOINT ${savepointName}`).catch(() => {});
+    }
+    logger.warn("invite_review.penalty_warning_mail_failed", {
+      caseId: params.caseId,
+      inviterId: params.inviterId,
+      error: err,
+    });
+  }
 
   return { freezeId, reputationApplied };
 }

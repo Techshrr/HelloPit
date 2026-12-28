@@ -1,7 +1,7 @@
 import { AppError } from "@/lib/http/errors";
 import { signUpdaterRequest, UPDATER_HEADERS } from "./manifest";
 import type { SignedReleaseEnvelope } from "./manifest";
-import type { UpgradeJobRecord } from "../../../updater/state-machine";
+import type { UpdaterCapabilityName, UpgradeJobRecord } from "../../../updater/state-machine";
 
 export interface UpdaterClientConfig {
   baseUrl?: string;
@@ -12,7 +12,20 @@ export interface UpdaterClientConfig {
 export interface UpdaterJobResponse {
   ok: boolean;
   data?: UpgradeJobRecord;
-  error?: { code: string; message: string };
+  error?: {
+    code: string;
+    message: string;
+    missingCapabilities?: UpdaterCapabilityName[];
+  };
+}
+
+export interface UpdaterHealthStatus {
+  ok: boolean;
+  mode: string;
+  stage: string;
+  maintenanceMode: boolean;
+  capabilities: Record<UpdaterCapabilityName, boolean>;
+  missingCapabilities: UpdaterCapabilityName[];
 }
 
 function resolveClientConfig(override: UpdaterClientConfig = {}) {
@@ -24,7 +37,7 @@ function resolveClientConfig(override: UpdaterClientConfig = {}) {
 
 /**
  * Web → Updater 内网受控 HMAC 客户端。
- * 严禁传递任意 URL、tag、命令或宿主挂载路径；仅允许固定四路由与 releaseId/jobId。
+ * 严禁传递任意 URL、tag、命令或宿主挂载路径；仅允许固定路由与 releaseId/jobId。
  */
 export class UpdaterClient {
   private readonly baseUrl: string;
@@ -47,6 +60,25 @@ export class UpdaterClient {
       throw new AppError("DEPENDENCY_UNAVAILABLE", {
         message: "受控升级器尚未启用或缺少内部通信密钥",
       });
+    }
+  }
+
+  async getHealth(timeoutMs = 1500): Promise<UpdaterHealthStatus | null> {
+    if (!this.baseUrl) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(300, timeoutMs));
+    try {
+      const response = await fetch(`${this.baseUrl}/internal/healthz`, {
+        method: "GET",
+        headers: { "cache-control": "no-store" },
+        signal: controller.signal,
+      });
+      if (!response.ok) return null;
+      return (await response.json()) as UpdaterHealthStatus;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -122,7 +154,6 @@ export class UpdaterClient {
     if (lastEventId) {
       headers["last-event-id"] = lastEventId;
     }
-    // 确保 GET 也携带 bodySha256 头（空体）
     if (!headers[UPDATER_HEADERS.bodySha256]) {
       headers[UPDATER_HEADERS.bodySha256] = signed.bodySha256;
     }

@@ -1,20 +1,27 @@
 import { DecimalIdSchema } from "@/contracts/common";
 import { withApiHandler } from "@/lib/http/response";
 import {
+  assertWriteRequestSecurity,
   requireAuthenticatedSession,
   resolveAppUrl,
+  resolveAuthCookieNames,
 } from "@/modules/identity/http-helpers";
 import { downloadExportJob } from "@/modules/privacy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const GET = withApiHandler<{ id: string }>(
+export const POST = withApiHandler<{ id: string }>(
   async (request, { requestId, params }) => {
     const id = DecimalIdSchema.parse(params.id);
+    const appUrl = resolveAppUrl(request);
+    const names = resolveAuthCookieNames(appUrl);
     const session = await requireAuthenticatedSession(request, {
-      appUrl: resolveAppUrl(request),
+      appUrl,
+      requireRecentElevation: true,
     });
+    assertWriteRequestSecurity({ request, names, session, appUrl });
+
     const file = await downloadExportJob({
       jobId: id,
       userId: session.user.id,

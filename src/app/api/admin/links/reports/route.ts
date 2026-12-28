@@ -1,6 +1,6 @@
 import { LinkReportsQuerySchema } from "@/contracts/outbound";
 import { apiOk, withApiHandler } from "@/lib/http/response";
-import { getActiveModeratorCategoryIds, requireAdminMfa } from "@/modules/admin";
+import { requireAdminMfa } from "@/modules/admin";
 import { listLinkReports } from "@/modules/outbound";
 
 export const runtime = "nodejs";
@@ -8,20 +8,17 @@ export const dynamic = "force-dynamic";
 
 export const GET = withApiHandler(
   async (request, { requestId }) => {
-    const { session } = await requireAdminMfa(request, { action: "mod:access" });
+    // 严格对齐契约 endpoints.csv:194（权限 A：仅管理员/所有者）
+    await requireAdminMfa(request, { action: "site:settings" });
     const url = new URL(request.url);
     const query = LinkReportsQuerySchema.parse({
       page: url.searchParams.get("page") ?? undefined,
       status: url.searchParams.get("status") ?? undefined,
     });
-    const isAdmin = session.user.role === "admin" || session.user.role === "owner";
-    const scopedCategoryIds = isAdmin
-      ? null
-      : await getActiveModeratorCategoryIds(session.user.id);
     const result = await listLinkReports({
       page: query.page,
       status: query.status,
-      scopedCategoryIds,
+      scopedCategoryIds: null,
     });
     return apiOk(result, requestId, { status: 200, noStore: true });
   },

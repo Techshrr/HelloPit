@@ -48,6 +48,11 @@ export const POST = withApiHandler(
     const { data } = await parseRequestBody(request);
     const parsed = CreateTopicRequestSchema.parse(data);
 
+    const remoteIp =
+      request.headers.get("cf-connecting-ip") ??
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      null;
+
     const idem = await executeIdempotent({
       scope: `u:${session.user.id}:POST:/api/topics`,
       idemKey,
@@ -63,6 +68,7 @@ export const POST = withApiHandler(
           },
           input: parsed,
           appUrl,
+          remoteIp,
         }),
     });
 

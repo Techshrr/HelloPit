@@ -3,20 +3,25 @@
   "compilerOptions": {
     "noEmit": false,
     "outDir": "./dist/worker",
-    "rootDir": "./src",
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "rootDir": ".",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
     "ignoreDeprecations": "6.0",
     "incremental": false,
     "jsx": "react-jsx"
   },
   "include": [
     "src/worker/**/*.ts",
-    "src/lib/**/*.ts"
+    "src/lib/**/*.ts",
+    "src/db/**/*.ts",
+    "src/contracts/**/*.ts",
+    "src/modules/**/*.ts"
   ],
   "exclude": [
     "node_modules",
     "dist",
-    "tests"
+    "tests",
+    "src/modules/account/server-auth.ts"
   ]
 }

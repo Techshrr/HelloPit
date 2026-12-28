@@ -4,6 +4,7 @@ import { getAppPool } from "@/db/client";
 import { hashToken } from "@/lib/crypto";
 import { AppError } from "@/lib/http/errors";
 import { enqueueMailJob } from "@/modules/mail";
+import { hasActiveInviteFreeze } from "@/modules/moderation/sandbox";
 import {
   INVITE_HINT_TTL_MS,
   VERIFY_EMAIL_TTL_MS,
@@ -220,6 +221,16 @@ export async function createPersonalInvite(params: {
     if (user.reputation < 0) {
       throw new AppError("FORBIDDEN", {
         message: "当前信誉异常，暂不可生成邀请码",
+      });
+    }
+    const freeze = await hasActiveInviteFreeze(client, params.userId, now);
+    if (freeze) {
+      throw new AppError("FORBIDDEN", {
+        message: "你的邀请发码权限当前处于冻结期，暂无法生成邀请码",
+        details: {
+          restrictionId: freeze.id,
+          endsAt: freeze.endsAt ? freeze.endsAt.toISOString() : null,
+        },
       });
     }
 
@@ -549,4 +560,44 @@ export async function submitWaitlistRequest(params: {
   } finally {
     client.release();
   }
+}
+
+/**
+ * 邀请处罚/冻结通知邮件入队辅助函数（optional: false 强制系统邮件）。
+ * 供治理模块在执行 invite_freeze / 邀请复核决定时调用。
+ */
+export async function enqueueInvitePenaltyWarningMail(
+  executor: DbQueryable,
+  params: {
+    userId: string;
+    to: string;
+    caseId: string;
+    siteName?: string;
+    contactEmail?: string;
+    appUrl?: string;
+    timezone?: string;
+    expiresAt?: Date;
+  },
+) {
+  if (!params.to || params.to.toLowerCase().endsWith("@erased.invalid")) {
+    return null;
+  }
+  const expiresAt = params.expiresAt ?? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  return enqueueMailJob(executor, {
+    eventKey: `invite_penalty_warning:${params.caseId}:${params.userId}`,
+    template: "invite_penalty_warning",
+    expiresAt,
+    payload: {
+      userId: params.userId,
+      to: params.to,
+      template: "invite_penalty_warning",
+      siteName: params.siteName ?? "OpenForum",
+      contactEmail: params.contactEmail ?? "support@example.invalid",
+      appUrl: params.appUrl ?? (process.env.APP_URL?.trim() || "http://127.0.0.1:3000"),
+      timezone: params.timezone ?? "Asia/Shanghai",
+      variables: {
+        id: params.caseId,
+      },
+    },
+  });
 }

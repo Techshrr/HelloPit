@@ -16,12 +16,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function getCsrfSecret(): string {
-  return (
+  const secret =
     process.env.CSRF_SECRET?.trim() ||
     process.env.SESSION_PEPPER?.trim() ||
-    process.env.APP_ENCRYPTION_KEY?.trim() ||
-    "openforum-outbound-dev-csrf-secret"
-  );
+    process.env.APP_ENCRYPTION_KEY?.trim();
+  if (!secret || secret.length < 16) {
+    throw new Error("缺少 CSRF 签名密钥配置（CSRF_SECRET / SESSION_PEPPER / APP_ENCRYPTION_KEY）");
+  }
+  return secret;
 }
 
 function verifyHiddenCsrf(token: string, subject: string): boolean {

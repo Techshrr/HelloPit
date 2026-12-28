@@ -31,6 +31,7 @@ export const POST = withApiHandler(
       confirm: parsed.confirm,
       recentlyElevated: session.recentlyElevated,
       requestId,
+      appUrl,
     });
 
     return apiOk(

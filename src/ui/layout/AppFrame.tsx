@@ -5,6 +5,8 @@ import { SiteHeader, type HeaderUser, type SearchSuggestion } from "./SiteHeader
 import { SiteFooter } from "./SiteFooter";
 import { ForumShell, type ForumCategoryItem, type ForumQuickNavItem } from "./ForumShell";
 import { PluginSlot, type PluginSlotRegistry } from "./PluginSlot";
+import { MandatoryConsentModal } from "@/ui/legal";
+import { CookieConsentBanner } from "@/ui/privacy";
 import type { SiteBrandProps } from "@/ui/brand/SiteBrand";
 
 export interface AppFrameProps {
@@ -48,6 +50,7 @@ export function AppFrame({
         activePath={activePath}
       />
       <PluginSlot name="header.after" registry={slotRegistry} />
+      <MandatoryConsentModal isAuthenticated={Boolean(user)} />
       <div className="flex-1">{children}</div>
       <SiteFooter
         siteName={brand.name}
@@ -55,6 +58,7 @@ export function AppFrame({
         policeRecord={brand.policeRecord}
         slotRegistry={slotRegistry}
       />
+      <CookieConsentBanner />
     </div>
   );
 }
@@ -103,6 +107,7 @@ export function ForumHomeFrame({
         onOpenMobileNav={() => setDrawerOpen(true)}
       />
       <PluginSlot name="header.after" registry={slotRegistry} />
+      <MandatoryConsentModal isAuthenticated={Boolean(user)} />
       <div className="flex-1">
         <ForumShell
           quickNav={quickNav}
@@ -122,6 +127,7 @@ export function ForumHomeFrame({
         policeRecord={brand.policeRecord}
         slotRegistry={slotRegistry}
       />
+      <CookieConsentBanner />
     </div>
   );
 }

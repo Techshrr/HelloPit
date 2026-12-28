@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { GoogleOneTap } from "@/ui/auth";
+import { GoogleOneTap, TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
 export function RegisterClient({
@@ -11,11 +11,15 @@ export function RegisterClient({
   initialInvite = "",
   oneTapEnabled = false,
   googleClientId = null,
+  turnstileEnabled = false,
+  turnstileSiteKey = null,
 }: {
   initialMode?: "open" | "hybrid" | "invite_only" | "closed";
   initialInvite?: string;
   oneTapEnabled?: boolean;
   googleClientId?: string | null;
+  turnstileEnabled?: boolean;
+  turnstileSiteKey?: string | null;
 }) {
   const router = useRouter();
   const [csrf, setCsrf] = useState("");
@@ -23,6 +27,7 @@ export function RegisterClient({
   const [methods, setMethods] = useState<string[]>(["password"]);
   const [email, setEmail] = useState("");
   const [invite, setInvite] = useState(initialInvite);
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [showInvite, setShowInvite] = useState(
     Boolean(initialInvite) || initialMode === "invite_only" || initialMode === "hybrid",
   );
@@ -82,6 +87,7 @@ export function RegisterClient({
         body: JSON.stringify({
           email: email.trim(),
           ...(invite.trim() ? { invite: invite.trim() } : {}),
+          ...(turnstileToken ? { turnstile: turnstileToken } : {}),
         }),
       });
       const json = (await res.json()) as {
@@ -246,6 +252,13 @@ export function RegisterClient({
           </Link>
           。
         </p>
+
+        <TurnstileWidget
+          enabled={turnstileEnabled}
+          siteKey={turnstileSiteKey}
+          action="register"
+          onTokenChange={setTurnstileToken}
+        />
 
         {error && (
           <div

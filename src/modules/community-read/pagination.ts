@@ -1,3 +1,4 @@
+import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
 import type { PageParseResult, TopicSort } from "./types";
 
 export const TOPIC_PAGE_SIZE = 35;
@@ -7,6 +8,22 @@ export const MAX_CATEGORY_PINS = 3;
 export const HOT_COMMENT_THRESHOLD = 5;
 export const HOT_COMMENT_LIMIT = 3;
 export const MAX_PAGE_NUMBER = 10_000;
+
+/**
+ * 读取社区分页与置顶动态配置（settings.community，缺省回退冻结常量）。
+ */
+export async function getCommunityReadLimits() {
+  const cfg = await getEffectiveRuntimeSection("community");
+  return {
+    topicsPerPage: cfg.topicsPerPage ?? TOPIC_PAGE_SIZE,
+    repliesPerPage: cfg.repliesPerPage ?? COMMENT_PAGE_SIZE,
+    maxTags: cfg.maxTags ?? 3,
+    hotThreshold: cfg.hotThreshold ?? HOT_COMMENT_THRESHOLD,
+    hotLimit: cfg.hotLimit ?? HOT_COMMENT_LIMIT,
+    maxPinCount: cfg.maxPinCount ?? MAX_CATEGORY_PINS,
+    maxImageBytes: cfg.maxImageBytes ?? 5 * 1024 * 1024,
+  };
+}
 
 /**
  * 严格解析列表/详情页的 page 查询参数：

@@ -8,3 +8,4 @@ export {
   triggerOneTapLogoutCooldown,
   type GoogleOneTapProps,
 } from "./GoogleOneTap";
+export { TurnstileWidget, type TurnstileWidgetProps } from "./TurnstileWidget";

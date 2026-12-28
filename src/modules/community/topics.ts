@@ -10,7 +10,18 @@ import {
 import type { DbQueryable } from "@/modules/identity/session";
 import { bindAssetLinks } from "@/modules/media/service";
 import { applyAcceptedReputation } from "@/modules/wallet/service";
+import { reverseXpEntry } from "@/modules/growth/service";
+import { persistRiskSignal } from "@/modules/moderation/scoring";
+import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
+import { enqueueNotification } from "@/modules/notifications/service";
+import { recordTaskEvent } from "@/modules/tasks/service";
 import type { TopicDto } from "@/contracts/forum";
+import {
+  assertMandatoryConsentsAccepted,
+  createRiskReviewCase,
+  runContentRiskPipeline,
+} from "./guard";
+import { getEffectiveRuntimeSection } from "./runtime-settings";
 import {
   applyOutboundJumpMap,
   createOutboundLinks,
@@ -54,11 +65,12 @@ export function validateTopicBody(raw: string): string {
 async function resolveAndValidateTagIds(
   client: DbQueryable,
   tagIds: readonly string[],
+  maxTags = MAX_TOPIC_TAGS,
 ): Promise<string[]> {
-  if (tagIds.length > MAX_TOPIC_TAGS) {
+  if (tagIds.length > maxTags) {
     throw new AppError("VALIDATION_ERROR", {
-      message: `每篇主题最多选择 ${MAX_TOPIC_TAGS} 个标签`,
-      details: { field: "tagIds", max: MAX_TOPIC_TAGS, received: tagIds.length },
+      message: `每篇主题最多选择 ${maxTags} 个标签`,
+      details: { field: "tagIds", max: maxTags, received: tagIds.length },
     });
   }
   const uniqueIds = [...new Set(tagIds)];
@@ -221,19 +233,23 @@ export interface CreateTopicInput {
   aiAssisted: boolean;
   draftId?: string;
   draftVersion?: number;
+  signals?: unknown;
+  turnstile?: string | null;
 }
 
 /**
- * 发布新主题（事务内校验分类/标签/附件、绑定 asset_links、写 outbound_links、仅删匹配草稿版本、写 outbox topic.published）。
+ * 发布新主题（事务内前置强制条款、禁言、沙盒限频、Turnstile、四维风控评分与任务/成长事件联动）。
  */
 export async function createTopic(params: {
   actor: AuthActor;
   input: CreateTopicInput;
   now?: Date;
   appUrl?: string;
-}): Promise<{ id: string; version: number; status: "published"; location: string }> {
+  remoteIp?: string | null;
+}): Promise<{ id: string; version: number; status: "published" | "pending_review"; location: string }> {
   await assertAuthorized(params.actor, "topic:create");
   const actorId = params.actor.id!;
+  await assertMandatoryConsentsAccepted(actorId);
   const title = validateTopicTitle(params.input.title);
   const bodyMd = validateTopicBody(params.input.body);
   const assetIds = [...new Set(params.input.assetIds ?? [])];
@@ -245,6 +261,7 @@ export async function createTopic(params: {
   }
 
   const now = params.now ?? new Date();
+  const communityCfg = await getEffectiveRuntimeSection("community");
   const rendered = await renderMarkdown(bodyMd, { appUrl: params.appUrl, isPreview: false });
 
   const client = await getAppPool().connect();
@@ -263,16 +280,35 @@ export async function createTopic(params: {
       });
     }
 
-    const validTagIds = await resolveAndValidateTagIds(client, params.input.tagIds);
+    // 统一前置风控管线：禁言 → 沙盒限频 → 遥测 → Turnstile → 四维评分
+    const riskResult = await runContentRiskPipeline({
+      client,
+      userId: actorId,
+      categoryId: cat.id,
+      kind: "topic",
+      bodyMd,
+      signals: params.input.signals,
+      turnstileToken: params.input.turnstile ?? null,
+      appUrl: params.appUrl,
+      remoteIp: params.remoteIp ?? null,
+      now,
+    });
+
+    const validTagIds = await resolveAndValidateTagIds(
+      client,
+      params.input.tagIds,
+      communityCfg.maxTags ?? MAX_TOPIC_TAGS,
+    );
     const kind = cat.is_qa ? "qa" : "discussion";
+    const topicStatus = riskResult.effectiveStatus;
 
     const insertRes = await client.query<{ id: string; version: string }>(
       `INSERT INTO "topics"
          ("category_id", "author_id", "title", "body_md", "body_html", "toc", "kind", "status",
-          "locked", "featured", "ai_assisted", "last_floor", "reply_count", "last_visible_floor",
+          "locked", "featured", "demoted", "ai_assisted", "last_floor", "reply_count", "last_visible_floor",
           "last_bump_at", "published_at", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'published',
-               false, false, $8, 0, 0, NULL, $9, $9, $9, $9)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8,
+               false, false, $9, $10, 0, 0, NULL, $11, $11, $12, $12)
        RETURNING "id"::text, "version"::text`,
       [
         cat.id,
@@ -282,7 +318,10 @@ export async function createTopic(params: {
         rendered.html,
         JSON.stringify(rendered.toc),
         kind,
+        topicStatus,
+        riskResult.demoted,
         params.input.aiAssisted,
+        topicStatus === "published" ? now : null,
         now,
       ],
     );
@@ -290,8 +329,27 @@ export async function createTopic(params: {
     const topicId = insertRes.rows[0]!.id;
     const version = Number(insertRes.rows[0]!.version);
 
+    // 持久化四维风控评分信号
+    await persistRiskSignal(client, {
+      kind: "topic",
+      resourceId: topicId,
+      result: riskResult.risk,
+      now,
+    });
+
+    // 若为待审：同步创建待审案件
+    if (topicStatus === "pending_review") {
+      await createRiskReviewCase(client, {
+        contentKind: "topic",
+        resourceId: topicId,
+        categoryId: cat.id,
+        turnstileManualQueue: riskResult.turnstileManualQueue,
+        now,
+      });
+    }
+
     // 写入 outbound_links 并回填真实 /jump/{ref}
-    if (rendered.outboundLinks.length > 0) {
+    if (rendered.outboundLinks.length > 0 && topicStatus === "published") {
       const jumpMap = await createOutboundLinks(client, {
         sourceType: "topic",
         sourceId: topicId,
@@ -308,7 +366,9 @@ export async function createTopic(params: {
         `INSERT INTO "topic_tags" ("topic_id", "tag_id") VALUES ($1, $2) ON CONFLICT DO NOTHING`,
         [topicId, tagId],
       );
-      await client.query(`UPDATE "tags" SET "usage" = "usage" + 1 WHERE "id" = $1`, [tagId]);
+      if (topicStatus === "published") {
+        await client.query(`UPDATE "tags" SET "usage" = "usage" + 1 WHERE "id" = $1`, [tagId]);
+      }
     }
 
     // 绑定附件并置资产状态为 ready
@@ -331,29 +391,85 @@ export async function createTopic(params: {
       );
     }
 
-    // 写入 outbox 事件 topic.published
-    await client.query(
-      `INSERT INTO "outbox"
-         ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
-       VALUES ($1, 'topic.published', $2, 1, $3::jsonb, 'pending', 0, $4)`,
-      [
-        `topic.published:${topicId}:v${version}`,
-        topicId,
-        JSON.stringify({
+    // 写入 outbox 事件（公开时发 topic.published + 24h 延时成长成熟事件；待审时发 topic.pending_review）
+    if (topicStatus === "published") {
+      await client.query(
+        `INSERT INTO "outbox"
+           ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+         VALUES ($1, 'topic.published', $2, 1, $3::jsonb, 'pending', 0, $4)`,
+        [
+          `topic.published:${topicId}:v${version}`,
           topicId,
-          authorId: actorId,
-          categoryId: cat.id,
-          kind,
-        }),
-        now,
-      ],
-    );
+          JSON.stringify({
+            topicId,
+            authorId: actorId,
+            categoryId: cat.id,
+            kind,
+          }),
+          now,
+        ],
+      );
+
+      // 延迟 24h 成熟结算 XP（不与同步路径重复加分）
+      const growthCfg = await getEffectiveRuntimeSection("growth");
+      const matureAt = new Date(now.getTime() + (growthCfg.events.matureHours ?? 24) * 3600_000);
+      await client.query(
+        `INSERT INTO "outbox"
+           ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+         VALUES ($1, 'content.matured', $2, 1, $3::jsonb, 'pending', 0, $4)
+         ON CONFLICT ("event_key") DO NOTHING`,
+        [
+          `content.matured:topic:${topicId}`,
+          actorId,
+          JSON.stringify({
+            userId: actorId,
+            sourceKey: `topic:${topicId}`,
+            rawXp: growthCfg.events.topic.xp,
+            reason: "主题公开满期成长奖励",
+          }),
+          matureAt,
+        ],
+      );
+
+      // 推进首次发帖任务（first_topic）
+      await client.query("SAVEPOINT sp_task_first_topic");
+      try {
+        await recordTaskEvent(client, {
+          userId: actorId,
+          event: "first_topic",
+          eventKey: `first_topic:${topicId}`,
+          delta: 1,
+          now,
+        });
+        await client.query("RELEASE SAVEPOINT sp_task_first_topic");
+      } catch {
+        await client.query("ROLLBACK TO SAVEPOINT sp_task_first_topic").catch(() => {});
+        await client.query("RELEASE SAVEPOINT sp_task_first_topic").catch(() => {});
+      }
+    } else {
+      await client.query(
+        `INSERT INTO "outbox"
+           ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+         VALUES ($1, 'topic.pending_review', $2, 1, $3::jsonb, 'pending', 0, $4)`,
+        [
+          `topic.pending_review:${topicId}:v${version}`,
+          topicId,
+          JSON.stringify({
+            topicId,
+            authorId: actorId,
+            categoryId: cat.id,
+            kind,
+          }),
+          now,
+        ],
+      );
+    }
 
     await client.query("COMMIT");
     return {
       id: topicId,
       version,
-      status: "published",
+      status: topicStatus,
       location: `/t/${topicId}`,
     };
   } catch (err) {
@@ -380,6 +496,9 @@ export async function listTopics(params: {
   }
   const sort = params.sort ?? "active";
   const now = params.now ?? new Date();
+  const communityCfg = await getEffectiveRuntimeSection("community");
+  const pageSize = communityCfg.topicsPerPage ?? TOPICS_PER_PAGE;
+  const maxTags = communityCfg.maxTags ?? MAX_TOPIC_TAGS;
   const db = getAppPool();
 
   const whereClauses: string[] = [`t."status" = 'published'`, `c."status" = 'active'`];
@@ -411,7 +530,7 @@ export async function listTopics(params: {
     values,
   );
   const total = Number(countRes.rows[0]?.count ?? 0);
-  const totalPages = Math.max(1, Math.ceil(total / TOPICS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   if (page > totalPages && !(page === 1 && total === 0)) {
     throw new AppError("NOT_FOUND", {
@@ -420,7 +539,7 @@ export async function listTopics(params: {
     });
   }
 
-  const offset = (page - 1) * TOPICS_PER_PAGE;
+  const offset = (page - 1) * pageSize;
   const nowParam = idx++;
   const limitParam = idx++;
   const offsetParam = idx++;
@@ -482,7 +601,7 @@ export async function listTopics(params: {
      WHERE ${whereSql}
      ORDER BY ${orderSql}
      LIMIT $${limitParam} OFFSET $${offsetParam}`,
-    [...values, now, TOPICS_PER_PAGE, offset],
+    [...values, now, pageSize, offset],
   );
 
   const topicIds = rowsRes.rows.map((r) => r.id);
@@ -498,7 +617,7 @@ export async function listTopics(params: {
     );
     for (const tr of tagRes.rows) {
       const list = tagsByTopic.get(tr.topic_id) ?? [];
-      if (list.length < MAX_TOPIC_TAGS) {
+      if (list.length < maxTags) {
         list.push({ id: tr.id, slug: tr.slug, name: tr.name });
         tagsByTopic.set(tr.topic_id, list);
       }
@@ -538,7 +657,7 @@ export async function listTopics(params: {
   return {
     items,
     page,
-    pageSize: TOPICS_PER_PAGE,
+    pageSize,
     hasMore: offset + items.length < total,
     total,
   };
@@ -1098,12 +1217,13 @@ export async function acceptTopicAnswer(params: {
       id: string;
       category_id: string;
       author_id: string;
+      title: string;
       kind: string;
       status: string;
       version: string;
       accepted_id: string | null;
     }>(
-      `SELECT "id"::text, "category_id"::text, "author_id"::text, "kind", "status", "version"::text, "accepted_id"::text
+      `SELECT "id"::text, "category_id"::text, "author_id"::text, "title", "kind", "status", "version"::text, "accepted_id"::text
        FROM "topics"
        WHERE "id" = $1
        FOR UPDATE`,
@@ -1163,6 +1283,7 @@ export async function acceptTopicAnswer(params: {
 
     let nextAcceptedId: string | null = null;
     let nextAcceptedAuthorId: string | null = null;
+    let nextAcceptedFloor: number | null = null;
     if (params.commentId) {
       const cmRes = await client.query<{
         id: string;
@@ -1192,6 +1313,7 @@ export async function acceptTopicAnswer(params: {
       }
       nextAcceptedId = comment.id;
       nextAcceptedAuthorId = comment.author_id;
+      nextAcceptedFloor = comment.floor ? Number(comment.floor) : null;
     }
 
     const nextVersion = currentVersion + 1;
@@ -1220,6 +1342,27 @@ export async function acceptTopicAnswer(params: {
             accepted: false,
             revisionTag: `v${nextVersion}`,
           });
+          // 尝试冲正原采纳回答成长经验（仅当存在原账目时才调用，避免空建 growth_accounts）
+          await client.query("SAVEPOINT sp_rev_accept_xp");
+          try {
+            const origXp = await client.query(
+              `SELECT 1 FROM "xp_entries" WHERE "user_id" = $1 AND "source_key" = $2 LIMIT 1`,
+              [prevAuthorId, `accepted:${topic.id}:${topic.accepted_id}`],
+            );
+            if (origXp.rowCount && origXp.rowCount > 0) {
+              await reverseXpEntry(client, {
+                userId: prevAuthorId,
+                originalSourceKey: `accepted:${topic.id}:${topic.accepted_id}`,
+                reversalSourceKey: `accepted_rev:${topic.id}:${topic.accepted_id}:v${nextVersion}`,
+                reason: "采纳状态被更换或撤销",
+                now,
+              });
+            }
+            await client.query("RELEASE SAVEPOINT sp_rev_accept_xp");
+          } catch {
+            await client.query("ROLLBACK TO SAVEPOINT sp_rev_accept_xp").catch(() => {});
+            await client.query("RELEASE SAVEPOINT sp_rev_accept_xp").catch(() => {});
+          }
         }
       }
       if (nextAcceptedId && nextAcceptedAuthorId) {
@@ -1230,6 +1373,81 @@ export async function acceptTopicAnswer(params: {
           accepted: true,
           revisionTag: `v${nextVersion}`,
         });
+
+        const communityCfg = await getEffectiveRuntimeSection("community");
+        const repliesPerPage = communityCfg.repliesPerPage ?? 30;
+        const floorNum = nextAcceptedFloor ?? 1;
+        const floorPage = Math.max(1, Math.ceil(floorNum / repliesPerPage));
+        const link = floorPage > 1
+          ? `/t/${topic.id}?page=${floorPage}#floor-${floorNum}`
+          : `/t/${topic.id}#floor-${floorNum}`;
+
+        // 采纳站内通知 + 可选邮件
+        await enqueueNotification(
+          {
+            recipientId: nextAcceptedAuthorId,
+            actorId: params.actor.id ?? undefined,
+            eventKey: `topic:accepted:${topic.id}:${nextAcceptedId}`,
+            kind: "accepted",
+            target: {
+              topicId: topic.id,
+              commentId: nextAcceptedId,
+              floor: floorNum,
+              title: topic.title,
+              link,
+            },
+          },
+          client,
+        );
+        await enqueueDomainMailJob({
+          client,
+          userId: nextAcceptedAuthorId,
+          template: "notification_accepted",
+          eventKey: `mail:notification_accepted:${topic.id}:${nextAcceptedId}`,
+          variables: {
+            id: topic.id,
+            title: topic.title,
+            page: floorPage,
+            floor: floorNum,
+          },
+        });
+
+        // 推进 useful_answers 任务（累计 5 次有用回答并授 helper 徽章）
+        await client.query("SAVEPOINT sp_task_useful_answers");
+        try {
+          await recordTaskEvent(client, {
+            userId: nextAcceptedAuthorId,
+            event: "useful_answers",
+            eventKey: `accepted:${topic.id}:${nextAcceptedId}`,
+            delta: 1,
+            now,
+          });
+          await client.query("RELEASE SAVEPOINT sp_task_useful_answers");
+        } catch {
+          await client.query("ROLLBACK TO SAVEPOINT sp_task_useful_answers").catch(() => {});
+          await client.query("RELEASE SAVEPOINT sp_task_useful_answers").catch(() => {});
+        }
+
+        // 延时 24h 成熟结算采纳 XP（不与同步路径重复加分）
+        const growthCfg = await getEffectiveRuntimeSection("growth");
+        const matureAt = new Date(now.getTime() + (growthCfg.events.matureHours ?? 24) * 3600_000);
+        await client.query(
+          `INSERT INTO "outbox"
+             ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+           VALUES ($1, 'answer.matured', $2, 1, $3::jsonb, 'pending', 0, $4)
+           ON CONFLICT ("event_key") DO NOTHING`,
+          [
+            `answer.matured:${topic.id}:${nextAcceptedId}`,
+            nextAcceptedAuthorId,
+            JSON.stringify({
+              userId: nextAcceptedAuthorId,
+              sourceKey: `accepted:${topic.id}:${nextAcceptedId}`,
+              rawXp: growthCfg.events.accepted.xp,
+              reason: "回答被采纳满期成长奖励",
+            }),
+            matureAt,
+          ],
+        );
       }
     }
 

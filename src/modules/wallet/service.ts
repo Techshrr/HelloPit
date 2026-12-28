@@ -2,6 +2,10 @@ import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { getAppPool } from "@/db/client";
 import { AppError, isAppError } from "@/lib/http/errors";
+import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
+import { reverseXpEntry } from "@/modules/growth/service";
+import { enqueueNotification } from "@/modules/notifications/service";
+import { recordTaskEvent } from "@/modules/tasks/service";
 import type {
   BookmarkListItem,
   PaginatedResult,
@@ -322,6 +326,51 @@ export async function setReaction(input: SetReactionInput): Promise<SetReactionR
             isLike ? "内容获得有效点赞" : "点赞撤销逆回",
           ],
         );
+
+        // 获赞成长事件联动：新增点赞延时 24h 成熟结算；撤销点赞尝试冲正原账目
+        const xpBaseKey = `like:${input.targetType}:${input.targetId}:u:${input.actorId}`;
+        if (isLike) {
+          const growthCfg = await getEffectiveRuntimeSection("growth");
+          const matureAt = new Date(Date.now() + (growthCfg.events.matureHours ?? 24) * 3600_000);
+          await client.query(
+            `INSERT INTO "outbox"
+               ("event_key", "kind", "aggregate_id", "revision", "payload", "state", "attempts", "next_at")
+             VALUES ($1, 'vote.matured', $2, $3, $4::jsonb, 'pending', 0, $5)
+             ON CONFLICT ("event_key") DO NOTHING`,
+            [
+              `vote.matured:${xpBaseKey}:v${nextEventVersion}`,
+              target.authorId,
+              nextEventVersion,
+              JSON.stringify({
+                userId: target.authorId,
+                sourceKey: xpBaseKey,
+                rawXp: growthCfg.events.like.xp,
+                reason: "内容获赞满期成长奖励",
+              }),
+              matureAt,
+            ],
+          );
+        } else {
+          await client.query("SAVEPOINT sp_rev_like_xp");
+          try {
+            const origXp = await client.query(
+              `SELECT 1 FROM "xp_entries" WHERE "user_id" = $1 AND "source_key" = $2 LIMIT 1`,
+              [target.authorId, xpBaseKey],
+            );
+            if (origXp.rowCount && origXp.rowCount > 0) {
+              await reverseXpEntry(client, {
+                userId: target.authorId,
+                originalSourceKey: xpBaseKey,
+                reversalSourceKey: `${xpBaseKey}:rev:v${nextEventVersion}`,
+                reason: "点赞撤销冲正",
+              });
+            }
+            await client.query("RELEASE SAVEPOINT sp_rev_like_xp");
+          } catch {
+            await client.query("ROLLBACK TO SAVEPOINT sp_rev_like_xp").catch(() => {});
+            await client.query("RELEASE SAVEPOINT sp_rev_like_xp").catch(() => {});
+          }
+        }
       }
     }
 
@@ -408,6 +457,21 @@ export async function setBookmark(input: SetBookmarkInput): Promise<{ ok: true }
        ON CONFLICT ("user_id", "kind", "resource_id") DO NOTHING`,
       [input.actorId, input.targetType, input.targetId],
     );
+
+    // 推进每日收藏任务（save_today）
+    await client.query("SAVEPOINT sp_task_save_today");
+    try {
+      await recordTaskEvent(client, {
+        userId: input.actorId,
+        event: "save_today",
+        eventKey: `bookmark:${input.targetType}:${input.targetId}`,
+        delta: 1,
+      });
+      await client.query("RELEASE SAVEPOINT sp_task_save_today");
+    } catch {
+      await client.query("ROLLBACK TO SAVEPOINT sp_task_save_today").catch(() => {});
+      await client.query("RELEASE SAVEPOINT sp_task_save_today").catch(() => {});
+    }
 
     await client.query("COMMIT");
     return { ok: true };
@@ -806,6 +870,31 @@ export async function tipWithPoint(input: TipAwardInput): Promise<TipAwardResult
           amount: 1,
         }),
       ],
+    );
+
+    // 实时写入打赏站内通知（award）
+    const awardLink =
+      input.targetType === "topic"
+        ? `/t/${input.targetId}`
+        : target.topicId && target.floor
+          ? `/t/${target.topicId}${target.floor > 30 ? `?page=${Math.ceil(target.floor / 30)}` : ""}#floor-${target.floor}`
+          : "/me/wallet";
+    await enqueueNotification(
+      {
+        recipientId: target.authorId,
+        actorId: input.actorId,
+        eventKey: `award.tipped:${transfer.id}`,
+        kind: "award",
+        target: {
+          topicId: input.targetType === "topic" ? input.targetId : target.topicId,
+          commentId: input.targetType === "comment" ? input.targetId : undefined,
+          floor: target.floor ?? undefined,
+          title: "收到 1 点积分打赏",
+          excerpt: `你的${input.targetType === "comment" ? "回复" : "主题"}收到了 1 点打赏。`,
+          link: awardLink,
+        },
+      },
+      client,
     );
 
     await client.query("COMMIT");

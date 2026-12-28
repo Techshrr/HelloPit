@@ -350,6 +350,7 @@ export async function readPublicRegistrationContext(
     };
     githubVeteran: boolean;
     googleClientId: string | null;
+    turnstileSiteKey: string | null;
   }> {
   const client = await pool.connect();
   try {
@@ -361,6 +362,7 @@ export async function readPublicRegistrationContext(
     );
     const featVal = featRes.rows[0]?.value ?? {};
     const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim() || null;
+    const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY?.trim() || null;
     return {
       mode: policy.mode,
       enabled: policy.enabled,
@@ -371,6 +373,7 @@ export async function readPublicRegistrationContext(
       mandatoryLegalDocs: policy.mandatoryLegalDocs,
       githubVeteran: policy.githubVeteran,
       googleClientId,
+      turnstileSiteKey,
       features: {
         google: Boolean(featVal.google),
         github: Boolean(featVal.github),

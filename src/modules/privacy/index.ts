@@ -33,6 +33,7 @@ export {
 
 export {
   applyAdminPrivacyJobAction,
+  assertNoPendingMandatoryConsents,
   createLegalDraft,
   getPendingMandatoryConsents,
   getPublicLegalDocument,

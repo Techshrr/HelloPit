@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
+import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import {
   addCalendarDays,
   ensureGrowthAccount,
@@ -304,6 +305,14 @@ export async function recordTaskEvent(
        WHERE "id" = $1`,
       [inst.id, nextProgress, nextState, now],
     );
+    if (nextState === "claimable") {
+      await enqueueDomainMailJob({
+        client,
+        userId: params.userId,
+        template: "task_ready",
+        eventKey: `mail:task_ready:${inst.id}`,
+      });
+    }
     updatedInstances += 1;
   }
 

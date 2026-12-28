@@ -393,6 +393,17 @@ export async function processMailJob(
     }
 
     if (classified.kind === "permanent_5xx" || classified.kind === "config_blocked") {
+      // 明确的永久 5xx 硬退信自动写入抑发名单，防止持续投递损害发信域信誉
+      if (classified.kind === "permanent_5xx") {
+        await pool
+          .query(
+            `INSERT INTO suppressions (recipient_hash, reason, until_at, created_at, updated_at)
+             VALUES ($1, $2, NULL, $3, $3)
+             ON CONFLICT (recipient_hash) DO NOTHING`,
+            [job.recipient_hash, classified.errorClass, now],
+          )
+          .catch(() => undefined);
+      }
       return finalize("failed", {
         maskedRecipient,
         errorClass: classified.errorClass,

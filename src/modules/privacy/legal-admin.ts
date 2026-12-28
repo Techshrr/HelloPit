@@ -1,6 +1,8 @@
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
 import { normalizePage, withPgTransaction, writeAdminAudit } from "@/modules/admin/guard";
+import { enqueueMailJob } from "@/modules/mail";
+import { PgSiteRepository, SiteSettingsService } from "@/modules/site";
 import {
   computeLegalChecksum,
   isLegalLocale,
@@ -368,6 +370,46 @@ export async function publishLegalDraftById(params: {
       result: "ok",
     });
 
+    // 重大必签条款发布时，向活跃成员入队强制通知邮件 legal_update（optional: false）
+    if (row.mandatory) {
+      const siteCfg = await new SiteSettingsService(new PgSiteRepository(getAppPool()))
+        .getEffectiveSection("site")
+        .catch(() => null);
+      const usersRes = await client.query<{ id: string; email: string }>(
+        `SELECT "id"::text, "email"
+         FROM "users"
+         WHERE "status" = 'active' AND "email" NOT LIKE '%@erased.invalid'
+         ORDER BY "id" ASC`,
+      );
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const appUrl = process.env.APP_URL?.trim() || "http://127.0.0.1:3000";
+      const siteName = siteCfg?.values.name ?? "OpenForum";
+      const contactEmail = siteCfg?.values.contactEmail ?? "support@example.invalid";
+      const timezone = siteCfg?.values.timezone ?? "Asia/Shanghai";
+      const effectiveDate = row.effective_at.toISOString().slice(0, 10);
+      for (const u of usersRes.rows) {
+        if (!u.email) continue;
+        await enqueueMailJob(client, {
+          eventKey: `legal_update:${draft.id}:${u.id}`,
+          template: "legal_update",
+          expiresAt,
+          payload: {
+            userId: u.id,
+            to: u.email,
+            template: "legal_update",
+            siteName,
+            contactEmail,
+            appUrl,
+            timezone,
+            variables: {
+              effectiveDate,
+              slug: draft.slug,
+            },
+          },
+        });
+      }
+    }
+
     return {
       id: row.id,
       slug: draft.slug,
@@ -412,6 +454,23 @@ export async function getPendingMandatoryConsents(userId: string) {
     revision: Number(r.revision),
     effectiveAt: r.effective_at?.toISOString() ?? null,
   }));
+}
+
+/**
+ * 写入拦截辅助函数：若用户存在未签署的强制条款更新，抛 409 POLICY_CHANGED。
+ * （绝不拦截阅读、导出、申诉、退出与注销。）
+ */
+export async function assertNoPendingMandatoryConsents(userId: string): Promise<void> {
+  const pending = await getPendingMandatoryConsents(userId);
+  if (pending.length > 0) {
+    throw new AppError("POLICY_CHANGED", {
+      message: "社区强制条款已更新，请先阅读并确认后再执行此操作",
+      details: {
+        reason: "LEGAL_CONSENT_REQUIRED",
+        pending,
+      },
+    });
+  }
 }
 
 /**

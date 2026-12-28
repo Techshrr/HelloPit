@@ -1,10 +1,100 @@
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
+import { logger } from "@/lib/logger";
 import { normalizePage, writeAdminAudit } from "@/modules/admin/guard";
 import type { AuthActor } from "@/modules/identity/authorize";
+import { getSiteContextFallback } from "@/modules/identity/http-helpers";
+import { enqueueMailJob } from "@/modules/mail/queue";
 import { UpdaterClient } from "./updater-client";
 import type { SignedReleaseEnvelope } from "./manifest";
 import { sanitizeEventMessage, type UpgradeEvent, type UpgradeJobRecord } from "../../../updater/state-machine";
+
+const UPGRADE_REPORT_RESULT_LABELS: Record<string, string> = {
+  succeeded: "升级成功",
+  rolled_back: "已回退至旧版本",
+  maintenance: "失败并停留在维护态（503）",
+};
+
+/**
+ * 在升级终态（succeeded / rolled_back / maintenance）时向全部活跃 owner 发送强制系统升级报告邮件。
+ * 失败仅记录告警日志，绝不阻断升级结果落库与维护态返回。
+ */
+async function enqueueSystemUpgradeReport(params: {
+  releaseId: string;
+  versionTag: string;
+  jobId: string;
+  stage: string;
+}): Promise<void> {
+  const resultLabel = UPGRADE_REPORT_RESULT_LABELS[params.stage];
+  if (!resultLabel) return;
+
+  try {
+    const pool = getAppPool();
+    const ownersRes = await pool.query<{ id: string; email: string }>(
+      `SELECT "id"::text, "email"
+       FROM "users"
+       WHERE "role" = 'owner'
+         AND "status" = 'active'
+         AND "deleted_at" IS NULL
+         AND "email" IS NOT NULL
+       ORDER BY "id" ASC`,
+    );
+    if (ownersRes.rows.length === 0) return;
+
+    const fallback = getSiteContextFallback();
+    let siteName = fallback.siteName;
+    let contactEmail = fallback.contactEmail;
+    let timezone = fallback.timezone;
+    const siteRes = await pool.query<{ value: unknown }>(
+      `SELECT "value"
+       FROM "settings"
+       WHERE "config_key" = 'site' AND "state" = 'published'
+       ORDER BY "revision" DESC, "id" DESC
+       LIMIT 1`,
+    );
+    const siteVal = siteRes.rows[0]?.value;
+    if (siteVal && typeof siteVal === "object" && !Array.isArray(siteVal)) {
+      const obj = siteVal as Record<string, unknown>;
+      if (typeof obj.name === "string" && obj.name.trim()) siteName = obj.name.trim();
+      if (typeof obj.contactEmail === "string" && obj.contactEmail.trim()) {
+        contactEmail = obj.contactEmail.trim();
+      }
+      if (typeof obj.timezone === "string" && obj.timezone.trim()) timezone = obj.timezone.trim();
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+    for (const owner of ownersRes.rows) {
+      await enqueueMailJob(pool, {
+        eventKey: `mail:system_upgrade_report:${params.releaseId}:${params.jobId}:${params.stage}:${owner.id}`,
+        template: "system_upgrade_report",
+        expiresAt,
+        nextAt: now,
+        payload: {
+          userId: owner.id,
+          to: owner.email,
+          template: "system_upgrade_report",
+          variables: {
+            version: params.versionTag,
+            result: resultLabel,
+          },
+          siteName,
+          contactEmail,
+          appUrl: fallback.appUrl,
+          timezone,
+        },
+      });
+    }
+  } catch (err) {
+    logger.warn("releases.upgrade_report_mail_failed", {
+      releaseId: params.releaseId,
+      jobId: params.jobId,
+      stage: params.stage,
+      error: err,
+    });
+  }
+}
 
 export interface ReleaseRow {
   id: string;
@@ -70,12 +160,16 @@ function assertOwnerUpgradeActor(actor: AuthActor, requireRecentElevation: boole
 export async function listReleases(params: {
   actor: AuthActor;
   page?: number;
+  updaterClient?: UpdaterClient;
 }): Promise<{
   items: ReleaseRow[];
   total: number;
   page: number;
   pageSize: number;
   updaterConfigured: boolean;
+  updaterMode: string;
+  maintenanceMode: boolean;
+  missingCapabilities: string[];
 }> {
   assertOwnerUpgradeActor(params.actor, false);
   const pool = getAppPool();
@@ -104,13 +198,21 @@ export async function listReleases(params: {
     [pageSize, offset],
   );
 
-  const client = new UpdaterClient();
+  const client = params.updaterClient ?? new UpdaterClient();
+  const configured = client.isConfigured();
+  const health = configured ? await client.getHealth() : null;
+  const items = res.rows.map(mapReleaseRow);
+  const anyMaintState = items.some((item) => item.state === "maintenance");
+
   return {
-    items: res.rows.map(mapReleaseRow),
+    items,
     total,
     page,
     pageSize,
-    updaterConfigured: client.isConfigured(),
+    updaterConfigured: configured,
+    updaterMode: health?.mode ?? (configured ? "unreachable" : "disabled"),
+    maintenanceMode: Boolean(health?.maintenanceMode) || anyMaintState,
+    missingCapabilities: health?.missingCapabilities ?? [],
   };
 }
 
@@ -258,10 +360,17 @@ export async function runReleaseCheck(params: {
   });
 
   if (!resp.body.ok) {
-    throw new AppError("VALIDATION_ERROR", {
+    const errCode = resp.body.error?.code;
+    const isUnavailable =
+      resp.status === 503 || errCode === "CAPABILITY_MISSING" || errCode === "EXECUTION_MODE_DISABLED";
+    throw new AppError(isUnavailable ? "DEPENDENCY_UNAVAILABLE" : "VALIDATION_ERROR", {
       status: resp.status >= 400 ? resp.status : 422,
       message: resp.body.error?.message ?? "升级预检未通过",
-      details: { code: resp.body.error?.code, jobId },
+      details: {
+        code: errCode,
+        missingCapabilities: resp.body.error?.missingCapabilities,
+        jobId,
+      },
     });
   }
 
@@ -280,7 +389,13 @@ export async function applyReleaseUpgrade(params: {
   reason: string;
   signedManifest?: SignedReleaseEnvelope;
   updaterClient?: UpdaterClient;
-}): Promise<{ jobId: string; releaseId: string; stage: string; job?: UpgradeJobRecord }> {
+}): Promise<{
+  jobId: string;
+  releaseId: string;
+  stage: string;
+  backupRef: string | null;
+  job?: UpgradeJobRecord;
+}> {
   assertOwnerUpgradeActor(params.actor, true);
   const pool = getAppPool();
   const rel = await fetchReleaseById(params.releaseId);
@@ -296,15 +411,22 @@ export async function applyReleaseUpgrade(params: {
 
   const envelope = params.signedManifest ?? extractSignedManifestEnvelope(rel.manifest);
   const resp = await client.apply(rel.id, jobId, envelope);
-  const stage = resp.body.data?.stage ?? (resp.body.ok ? "succeeded" : "maintenance");
+  const stage =
+    resp.body.data?.stage ??
+    (resp.body.ok ? "succeeded" : resp.body.error?.code ? "failed" : "maintenance");
+  const backupRef = resp.body.data?.backupRef?.trim() || null;
+
   if (resp.body.data) {
     await persistJobEvents(rel.id, resp.body.data.events);
   }
   await pool.query(
     `UPDATE "releases"
-     SET "state" = $2, "finished_at" = now(), "updated_at" = now()
+     SET "state" = $2,
+         "backup_ref" = COALESCE($3, "backup_ref"),
+         "finished_at" = now(),
+         "updated_at" = now()
      WHERE "id" = $1`,
-    [rel.id, stage],
+    [rel.id, stage, backupRef],
   );
 
   await writeAdminAudit(pool, {
@@ -312,23 +434,59 @@ export async function applyReleaseUpgrade(params: {
     action: "upgrade.apply",
     target: `release:${rel.id}`,
     reason: params.reason,
-    maskedDiff: { jobId, versionTag: rel.version_tag, stage },
+    maskedDiff: {
+      jobId,
+      versionTag: rel.version_tag,
+      stage,
+      backupRef,
+      errorCode: resp.body.error?.code ?? null,
+    },
     requestId: params.requestId,
     result: stage === "succeeded" ? "ok" : "error",
   });
 
-  if (resp.status === 503 || stage === "maintenance") {
+  if (stage === "succeeded" || stage === "rolled_back" || stage === "maintenance") {
+    await enqueueSystemUpgradeReport({
+      releaseId: rel.id,
+      versionTag: rel.version_tag,
+      jobId,
+      stage,
+    });
+  }
+
+  if (stage === "maintenance") {
     throw new AppError("MAINTENANCE_MODE", {
       message: resp.body.error?.message ?? "升级失败，系统已停留在安全维护态（503）",
       retryAfter: 15,
-      details: { jobId, stage },
+      details: { jobId, stage, backupRef },
     });
+  }
+
+  if (!resp.body.ok && (stage === "failed" || resp.body.error?.code)) {
+    const errCode = resp.body.error?.code;
+    throw new AppError(
+      resp.status === 503 || errCode === "CAPABILITY_MISSING" || errCode === "EXECUTION_MODE_DISABLED"
+        ? "DEPENDENCY_UNAVAILABLE"
+        : "VALIDATION_ERROR",
+      {
+        status: resp.status >= 400 ? resp.status : 422,
+        message: resp.body.error?.message ?? "升级被拒绝或失败",
+        details: {
+          code: errCode,
+          missingCapabilities: resp.body.error?.missingCapabilities,
+          jobId,
+          stage,
+          backupRef,
+        },
+      },
+    );
   }
 
   return {
     jobId,
     releaseId: rel.id,
     stage,
+    backupRef,
     job: resp.body.data,
   };
 }
@@ -349,7 +507,9 @@ export async function rollbackReleaseUpgrade(params: {
 
   const envelope = params.signedManifest ?? extractSignedManifestEnvelope(rel.manifest);
   const resp = await client.rollback(rel.id, jobId, envelope);
-  const stage = resp.body.data?.stage ?? (resp.body.ok ? "rolled_back" : "maintenance");
+  const stage =
+    resp.body.data?.stage ??
+    (resp.body.ok ? "rolled_back" : resp.body.error?.code ? "failed" : "maintenance");
   if (resp.body.data) {
     await persistJobEvents(rel.id, resp.body.data.events);
   }
@@ -365,17 +525,50 @@ export async function rollbackReleaseUpgrade(params: {
     action: "upgrade.rollback",
     target: `release:${rel.id}`,
     reason: params.reason,
-    maskedDiff: { jobId, versionTag: rel.version_tag, stage },
+    maskedDiff: {
+      jobId,
+      versionTag: rel.version_tag,
+      stage,
+      errorCode: resp.body.error?.code ?? null,
+    },
     requestId: params.requestId,
     result: stage === "rolled_back" ? "ok" : "error",
   });
 
-  if (resp.status === 503 || stage === "maintenance") {
+  if (stage === "rolled_back" || stage === "maintenance") {
+    await enqueueSystemUpgradeReport({
+      releaseId: rel.id,
+      versionTag: rel.version_tag,
+      jobId,
+      stage,
+    });
+  }
+
+  if (stage === "maintenance") {
     throw new AppError("MAINTENANCE_MODE", {
-      message: "回滚健康校验失败，系统停留在安全维护态（503）",
+      message: resp.body.error?.message ?? "回滚健康校验失败，系统停留在安全维护态（503）",
       retryAfter: 15,
       details: { jobId, stage },
     });
+  }
+
+  if (!resp.body.ok && (stage === "failed" || resp.body.error?.code)) {
+    const errCode = resp.body.error?.code;
+    throw new AppError(
+      resp.status === 503 || errCode === "CAPABILITY_MISSING" || errCode === "EXECUTION_MODE_DISABLED"
+        ? "DEPENDENCY_UNAVAILABLE"
+        : "VALIDATION_ERROR",
+      {
+        status: resp.status >= 400 ? resp.status : 422,
+        message: resp.body.error?.message ?? "回滚被拒绝或失败",
+        details: {
+          code: errCode,
+          missingCapabilities: resp.body.error?.missingCapabilities,
+          jobId,
+          stage,
+        },
+      },
+    );
   }
 
   return {

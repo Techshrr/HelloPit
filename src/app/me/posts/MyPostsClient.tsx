@@ -36,6 +36,18 @@ function statusBadge(status: string) {
   }
 }
 
+export interface MyTopicRequestRow {
+  id: string;
+  topicId: string;
+  topicTitle: string;
+  kind: string;
+  targetCategoryName: string | null;
+  status: "submitted" | "accepted" | "rejected" | "withdrawn";
+  reason: string;
+  decisionReason: string | null;
+  createdAt: string;
+}
+
 export function MyPostsClient({
   initialItems,
   activeStatus,
@@ -48,6 +60,39 @@ export function MyPostsClient({
   const [items, setItems] = React.useState(initialItems);
   const [withdrawTarget, setWithdrawTarget] = React.useState<MyPostListItem | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [requests, setRequests] = React.useState<MyTopicRequestRow[]>([]);
+  const [reqBusyId, setReqBusyId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    void apiRequest<{ items: MyTopicRequestRow[] }>("/api/account/topic-requests", {
+      method: "GET",
+    }).then((res) => {
+      if (alive && res.ok && Array.isArray(res.data.items)) {
+        setRequests(res.data.items);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleWithdrawRequest = async (id: string) => {
+    setReqBusyId(id);
+    const res = await apiRequest<{ ok: boolean }>(
+      `/api/account/topic-requests/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    );
+    setReqBusyId(null);
+    if (!res.ok) {
+      push({ tone: "danger", title: "撤销申请失败", description: res.message });
+      return;
+    }
+    setRequests((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, status: "withdrawn" } : row)),
+    );
+    push({ tone: "success", title: "已撤销主题管理申请" });
+  };
 
   const confirmWithdraw = async () => {
     if (!withdrawTarget) return;
@@ -153,6 +198,72 @@ export function MyPostsClient({
           </div>
         )}
       </div>
+
+      {requests.length > 0 ? (
+        <section aria-label="我的主题管理申请" className="of-panel overflow-hidden">
+          <div className="border-b border-[var(--border)] px-4 py-3 sm:px-5">
+            <h2 className="m-0 text-[15px] font-semibold text-[var(--text)]">我的主题管理申请</h2>
+            <p className="mt-0.5 mb-0 text-[12px] text-[var(--muted)]">
+              向版主发起的锁帖、置顶、精华、移动或移除申请记录。
+            </p>
+          </div>
+          <div className="divide-y divide-[var(--border)]">
+            {requests.map((req) => (
+              <div
+                key={req.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/t/${encodeURIComponent(req.topicId)}`}
+                      className="text-[14px] font-medium text-[var(--text)] of-hover-link"
+                    >
+                      {req.topicTitle}
+                    </Link>
+                    <Badge tone="neutral">{req.kind}</Badge>
+                    <Badge
+                      tone={
+                        req.status === "accepted"
+                          ? "good"
+                          : req.status === "rejected"
+                            ? "danger"
+                            : req.status === "withdrawn"
+                              ? "neutral"
+                              : "warn"
+                      }
+                    >
+                      {req.status === "submitted"
+                        ? "处理中"
+                        : req.status === "accepted"
+                          ? "已通过"
+                          : req.status === "rejected"
+                            ? "已驳回"
+                            : "已撤回"}
+                    </Badge>
+                  </div>
+                  <p className="m-0 text-[12px] text-[var(--muted)]">
+                    申请原因：{req.reason}
+                    {req.targetCategoryName ? ` · 目标分区：${req.targetCategoryName}` : ""}
+                    {req.decisionReason ? ` · 处理依据：${req.decisionReason}` : ""}
+                  </p>
+                </div>
+                {req.status === "submitted" ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={reqBusyId === req.id}
+                    onClick={() => void handleWithdrawRequest(req.id)}
+                  >
+                    撤销申请
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <Dialog
         open={Boolean(withdrawTarget)}

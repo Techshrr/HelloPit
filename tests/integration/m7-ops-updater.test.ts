@@ -129,8 +129,16 @@ describe("M7 集成测试 · 备份恢复 / 受控升级器 / 灾备对账与自
         );
       }
 
-      // 清理本测试创建的审计/发布/抽奖/账本/用户数据
+      // 清理本测试创建的审计/邮件/发布/抽奖/账本/用户数据
       if (createdReleaseIds.length > 0) {
+        const mailKeys = createdReleaseIds.map((id) => `mail:system_upgrade_report:${id}:%`);
+        for (const pattern of mailKeys) {
+          await migrationPool.query(
+            `DELETE FROM "mail_logs" WHERE "job_id" IN (SELECT "id" FROM "mail_jobs" WHERE "event_key" LIKE $1)`,
+            [pattern],
+          );
+          await migrationPool.query(`DELETE FROM "mail_jobs" WHERE "event_key" LIKE $1`, [pattern]);
+        }
         await migrationPool.query(`DELETE FROM "release_events" WHERE "release_id" = ANY($1::bigint[])`, [createdReleaseIds]);
         await migrationPool.query(`DELETE FROM "releases" WHERE "id" = ANY($1::bigint[])`, [createdReleaseIds]);
       }
@@ -301,16 +309,22 @@ describe("M7 集成测试 · 备份恢复 / 受控升级器 / 灾备对账与自
     const releaseId = relRes.rows[0]!.id;
     createdReleaseIds.push(releaseId);
 
-    // 启动隔离本地 updater 服务
+    // 启动隔离本地 updater 服务（传入完整受控 hooks 以匹配严格 CAPABILITY_MISSING 语义）
     const { server } = createUpdaterServer({
       internalSecret,
       trustedPublicKeys: { k1: publicKeyPem },
       allowedRepos: [allowedRepo],
       currentVersion: "1.2.0",
       currentSequence: 10,
+      executionMode: "custom",
       hooks: {
         probeDiskSpace: async () => ({ freeBytes: 5000, requiredBytes: 1000 }),
+        createSnapshot: async (jobId) => ({ backupRef: `bk_${jobId}` }),
+        runExpandMigration: async () => {},
+        switchToCandidate: async () => {},
         probeCandidateHealth: async () => true,
+        rollbackToPrevious: async () => true,
+        probePreviousHealth: async () => true,
       },
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -364,6 +378,21 @@ describe("M7 集成测试 · 备份恢复 / 受控升级器 / 灾备对账与自
         updaterClient: client,
       });
       expect(rbRes.stage).toBe("rolled_back");
+
+      // 验证 RC1-F007：升级成功与回滚均向活跃 owner 入队强制 system_upgrade_report 邮件
+      if (process.env.APP_ENCRYPTION_KEY?.trim()) {
+        const reportJobs = await migrationPool.query<{ template: string; event_key: string; status: string }>(
+          `SELECT "template", "event_key", "status"
+           FROM "mail_jobs"
+           WHERE "event_key" LIKE $1
+           ORDER BY "id" ASC`,
+          [`mail:system_upgrade_report:${releaseId}:%`],
+        );
+        expect(reportJobs.rows.length).toBeGreaterThanOrEqual(2);
+        expect(reportJobs.rows.every((r) => r.template === "system_upgrade_report")).toBe(true);
+        expect(reportJobs.rows.some((r) => r.event_key.includes(`:${applyRes.jobId}:succeeded:`))).toBe(true);
+        expect(reportJobs.rows.some((r) => r.event_key.includes(`:${rbRes.jobId}:rolled_back:`))).toBe(true);
+      }
 
       // 验证持久化 release_events: check(2) + apply(6) + rollback(4) = 12 条且 seq 严格 1..12
       const allDbEvents = await getReleaseEventsForStream({ releaseId, lastEventSeq: 0 });

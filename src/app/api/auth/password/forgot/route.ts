@@ -12,6 +12,7 @@ import {
 import { buildHashKeyForRateLimit } from "@/modules/identity/local-auth";
 import { requestPasswordReset } from "@/modules/identity/password-email";
 import { readPublicRegistrationContext } from "@/modules/identity/registration";
+import { assertTurnstileIfEnabled } from "@/modules/identity/turnstile-guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,9 +36,10 @@ export const POST = withApiHandler(
 
     const parsed = ForgotPasswordRequestSchema.parse(data);
 
+    const ip = getClientIpAddress(request);
     const limiter = getAuthRateLimiter();
     await limiter.assertAllowed({
-      bucket: buildHashKeyForRateLimit("forgot:ip", getClientIpAddress(request)),
+      bucket: buildHashKeyForRateLimit("forgot:ip", ip),
       limit: 20,
       windowSeconds: 15 * 60,
       isAuthWrite: true,
@@ -50,6 +52,13 @@ export const POST = withApiHandler(
     });
 
     const regCtx = await readPublicRegistrationContext();
+    await assertTurnstileIfEnabled({
+      enabled: regCtx.features.turnstile,
+      token: parsed.turnstile,
+      appUrl,
+      action: "password_forgot",
+      remoteIp: ip,
+    });
     const result = await requestPasswordReset({
       email: parsed.email,
       siteName: regCtx.siteName,

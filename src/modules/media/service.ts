@@ -3,6 +3,7 @@ import { AppError } from "@/lib/http/errors";
 import { authorize, type AuthActor } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
 import type { AssetDto } from "@/contracts/forum";
+import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
 import { processAndSanitizeImage, type UploadPurpose } from "./images";
 import {
   createStorageAdapterFromEnv,
@@ -31,7 +32,10 @@ export async function uploadImageAsset(
   const storage = input.storage ?? createStorageAdapterFromEnv();
   const db = input.client ?? getAppPool();
 
-  const processed = await processAndSanitizeImage(input.rawBuffer, input.purpose);
+  const communityCfg = await getEffectiveRuntimeSection("community");
+  const processed = await processAndSanitizeImage(input.rawBuffer, input.purpose, {
+    maxBytes: communityCfg.maxImageBytes,
+  });
   const prefix =
     input.purpose === "avatar"
       ? "avatars"
@@ -189,7 +193,9 @@ async function isLinkVisibleToViewer(
     );
     const topic = res.rows[0];
     if (!topic) return false;
-    const isPublic = topic.status === "published" && topic.cat_status === "active";
+    const isPublic =
+      (topic.status === "published" || topic.status === "locked") &&
+      topic.cat_status === "active";
     if (isPublic) return true;
     const decision = await authorize(
       viewer,
@@ -225,7 +231,7 @@ async function isLinkVisibleToViewer(
     if (!cm) return false;
     const isPublic =
       cm.status === "published" &&
-      cm.topic_status === "published" &&
+      (cm.topic_status === "published" || cm.topic_status === "locked") &&
       cm.cat_status === "active";
     if (isPublic) return true;
     const decision = await authorize(

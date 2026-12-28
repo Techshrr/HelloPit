@@ -37,6 +37,9 @@ export function SiteFooter({
           <Link href="/about" className="of-hover-link">
             关于
           </Link>
+          <Link href="/ruling" className="of-hover-link">
+            公开裁决
+          </Link>
           <Link href="/legal/terms" className="of-hover-link">
             服务条款
           </Link>

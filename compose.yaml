@@ -1,9 +1,6 @@
-name: openforum
-
 services:
   postgres:
     image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
-    container_name: openforum-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-openforum}
@@ -13,9 +10,9 @@ services:
       OPENFORUM_APP_PASSWORD: ${OPENFORUM_APP_PASSWORD:-}
       OPENFORUM_CLEANER_PASSWORD: ${OPENFORUM_CLEANER_PASSWORD:-}
     ports:
-      - "127.0.0.1:5434:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     volumes:
-      - openforum_pg_data:/var/lib/postgresql/data
+      - pg_data:/var/lib/postgresql/data
       - ./ops/db/init-roles.sql:/opt/openforum/init-roles.sql:ro
       - ./ops/db/01-init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
     networks:
@@ -29,13 +26,12 @@ services:
 
   redis:
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
-    container_name: openforum-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
     ports:
-      - "127.0.0.1:6381:6379"
+      - "127.0.0.1:${REDIS_PORT:-6381}:6379"
     volumes:
-      - openforum_redis_data:/data
+      - redis_data:/data
     networks:
       - app_net
     healthcheck:
@@ -47,16 +43,15 @@ services:
 
   meilisearch:
     image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
-    container_name: openforum-meilisearch
     restart: unless-stopped
     environment:
       MEILI_ENV: ${MEILI_ENV:-development}
       MEILI_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:?MEILISEARCH_MASTER_KEY must be set in .env}
       MEILI_NO_ANALYTICS: "true"
     ports:
-      - "127.0.0.1:7702:7700"
+      - "127.0.0.1:${MEILISEARCH_PORT:-7702}:7700"
     volumes:
-      - openforum_meili_data:/meili_data
+      - meili_data:/meili_data
     networks:
       - app_net
     healthcheck:
@@ -69,11 +64,10 @@ services:
   mailpit:
     profiles: ["dev"]
     image: axllent/mailpit:v1.21.8@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
-    container_name: openforum-mailpit
     restart: unless-stopped
     ports:
-      - "127.0.0.1:1027:1025"
-      - "127.0.0.1:8027:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1027}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8027}:8025"
     networks:
       - app_net
     healthcheck:
@@ -89,7 +83,6 @@ services:
       context: .
       dockerfile: Dockerfile
       target: web
-    container_name: openforum-web
     restart: unless-stopped
     env_file:
       - path: .env
@@ -100,10 +93,18 @@ services:
       DATABASE_URL: postgresql://openforum_app:${OPENFORUM_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-openforum}
       REDIS_URL: redis://redis:6379/0
       MEILISEARCH_URL: http://meilisearch:7700
+      UPDATER_URL: ${UPDATER_URL:-http://updater:9100}
+      UPDATER_INTERNAL_SECRET: ${UPDATER_INTERNAL_SECRET:-}
+      UPDATER_MAINTENANCE_FILE: /data/backups/.maintenance.json
+      UPLOAD_DIR: /data/uploads
+      BACKUP_DIR: /data/backups
+      BOOTSTRAP_SMTP_URL: ${BOOTSTRAP_SMTP_URL:-smtp://mailpit:1025}
+      BOOTSTRAP_FROM: ${BOOTSTRAP_FROM:-OpenForum <noreply@example.invalid>}
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
     volumes:
-      - openforum_uploads:/data/uploads
+      - uploads_data:/data/uploads
+      - backups_data:/data/backups:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -113,6 +114,7 @@ services:
         condition: service_healthy
     networks:
       - app_net
+      - updater_net
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -130,7 +132,6 @@ services:
       context: .
       dockerfile: Dockerfile
       target: worker
-    container_name: openforum-worker
     restart: unless-stopped
     env_file:
       - path: .env
@@ -139,9 +140,13 @@ services:
       DATABASE_URL: postgresql://openforum_app:${OPENFORUM_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-openforum}
       REDIS_URL: redis://redis:6379/0
       MEILISEARCH_URL: http://meilisearch:7700
+      UPLOAD_DIR: /data/uploads
+      BACKUP_DIR: /data/backups
+      BOOTSTRAP_SMTP_URL: ${BOOTSTRAP_SMTP_URL:-smtp://mailpit:1025}
+      BOOTSTRAP_FROM: ${BOOTSTRAP_FROM:-OpenForum <noreply@example.invalid>}
     volumes:
-      - openforum_uploads:/data/uploads
-      - openforum_backups:/data/backups
+      - uploads_data:/data/uploads
+      - backups_data:/data/backups
     depends_on:
       postgres:
         condition: service_healthy
@@ -159,25 +164,43 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: worker
-    container_name: openforum-updater
+      target: updater
     restart: unless-stopped
     environment:
       APP_ENV: ${APP_ENV:-development}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      UPDATER_HOST: "0.0.0.0"
+      UPDATER_PORT: "9100"
+      UPDATER_EXECUTION_MODE: ${UPDATER_EXECUTION_MODE:-disabled}
       UPDATER_INTERNAL_SECRET: ${UPDATER_INTERNAL_SECRET:-}
       ALLOWED_IMAGE_REPO: ${ALLOWED_IMAGE_REPO:-}
       RELEASE_MANIFEST_URL: ${RELEASE_MANIFEST_URL:-}
       RELEASE_PUBLIC_KEY: ${RELEASE_PUBLIC_KEY:-}
+      RELEASE_PUBLIC_KEY_ID: ${RELEASE_PUBLIC_KEY_ID:-default}
+      UPDATER_MAINTENANCE_FILE: /data/backups/.maintenance.json
+      UPDATER_ACTIVE_STATE_FILE: /data/backups/.active-state.json
+      DATABASE_URL: postgresql://openforum_app:${OPENFORUM_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-openforum}
+      MIGRATION_DATABASE_URL: postgresql://openforum_migrator:${OPENFORUM_MIGRATOR_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-openforum}
+      BACKUP_DIR: /data/backups
+      UPLOAD_DIR: /data/uploads
     ports:
-      - "127.0.0.1:9102:9100"
+      - "127.0.0.1:${UPDATER_PORT:-9102}:9100"
     volumes:
-      - openforum_backups:/data/backups
+      - backups_data:/data/backups
+      - uploads_data:/data/uploads:ro
     networks:
       - updater_net
+      - app_net
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9100/internal/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
 
 networks:
   app_net:
@@ -187,13 +210,8 @@ networks:
     internal: true
 
 volumes:
-  openforum_pg_data:
-    name: openforum_pg_data
-  openforum_redis_data:
-    name: openforum_redis_data
-  openforum_meili_data:
-    name: openforum_meili_data
-  openforum_uploads:
-    name: openforum_uploads
-  openforum_backups:
-    name: openforum_backups
+  pg_data:
+  redis_data:
+  meili_data:
+  uploads_data:
+  backups_data:

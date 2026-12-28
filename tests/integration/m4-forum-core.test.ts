@@ -83,8 +83,9 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
     const email = `${tag}_${suffix}@example.invalid`;
     const res = await migrationPool.query<{ id: string }>(
       `INSERT INTO "users"
-         ("username", "email", "email_key", "display_name", "role", "status", "auth_epoch", "sandbox_until", "reputation", "received_likes")
-       VALUES ($1, $2, $2, $3, $4, 'active', 0, now() - interval '10 days', 80, 0)
+         ("username", "email", "email_key", "display_name", "role", "status", "auth_epoch",
+          "sandbox_until", "reputation", "received_likes", "created_at")
+       VALUES ($1, $2, $2, $3, $4, 'active', 0, now() - interval '10 days', 80, 3, now() - interval '10 days')
        RETURNING "id"::text`,
       [uname, email, `测试用户_${suffix}`, role],
     );
@@ -149,6 +150,18 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
         await migrationPool.query(`DELETE FROM "giveaways" WHERE "id" = ANY($1::bigint[])`, [createdGiveawayIds]);
       }
       if (createdTopicIds.length > 0) {
+        await migrationPool.query(
+          `DELETE FROM "risk_signals"
+           WHERE ("kind" = 'topic' AND "resource_id" = ANY($1::bigint[]))
+              OR ("kind" = 'comment' AND "resource_id" IN (SELECT "id" FROM "comments" WHERE "topic_id" = ANY($1::bigint[])))`,
+          [createdTopicIds],
+        );
+        await migrationPool.query(
+          `DELETE FROM "cases"
+           WHERE ("kind" LIKE '%topic%' AND "resource_id" = ANY($1::bigint[]))
+              OR ("kind" LIKE '%comment%' AND "resource_id" IN (SELECT "id" FROM "comments" WHERE "topic_id" = ANY($1::bigint[])))`,
+          [createdTopicIds],
+        );
         await migrationPool.query(`DELETE FROM "giveaways" WHERE "topic_id" = ANY($1::bigint[])`, [createdTopicIds]);
         await migrationPool.query(`UPDATE "topics" SET "accepted_id" = NULL, "recommended_id" = NULL WHERE "id" = ANY($1::bigint[])`, [createdTopicIds]);
         await migrationPool.query(
@@ -181,6 +194,13 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
         await migrationPool.query(`DELETE FROM "topics" WHERE "id" = ANY($1::bigint[])`, [createdTopicIds]);
       }
       if (createdUserIds.length > 0) {
+        await migrationPool.query(
+          `DELETE FROM "progress_events"
+           WHERE "instance_id" IN (SELECT "id" FROM "task_instances" WHERE "user_id" = ANY($1::bigint[]))`,
+          [createdUserIds],
+        );
+        await migrationPool.query(`DELETE FROM "task_instances" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]);
+        await migrationPool.query(`DELETE FROM "notifications" WHERE "recipient_id" = ANY($1::bigint[])`, [createdUserIds]);
         await migrationPool.query(`DELETE FROM "reputation_events" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]);
         await migrationPool.query(`DELETE FROM "drafts" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]);
         await migrationPool.query(`DELETE FROM "tag_suggestions" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]);
@@ -318,6 +338,13 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
   });
 
   it("M4-04 分类/标签别名归一去重、3 vs 4 标签、草稿版本冲突与精确删除", async () => {
+    // 模拟真实发帖冷却间隔已过（normalTopicCooldownSeconds=60s）
+    if (createdTopicIds.length > 0) {
+      await migrationPool.query(
+        `UPDATE "topics" SET "created_at" = now() - interval '2 minutes' WHERE "id" = ANY($1::bigint[])`,
+        [createdTopicIds],
+      );
+    }
     const t1 = await migrationPool.query<{ id: string }>(
       `INSERT INTO "tags" ("slug", "name", "usage", "status") VALUES ($1, $2, 5, 'active') RETURNING "id"::text`,
       [`${tag}-ts`, `TS_${tag}`],
@@ -423,6 +450,13 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
   });
 
   it("M4-05 编辑 30 分钟进复审仍显旧版、编辑不顶帖、锁帖拒回复、有回复禁撤回、采纳隐藏自动清空", async () => {
+    // 模拟真实发帖冷却间隔已过（normalTopicCooldownSeconds=60s）
+    if (createdTopicIds.length > 0) {
+      await migrationPool.query(
+        `UPDATE "topics" SET "created_at" = now() - interval '2 minutes' WHERE "id" = ANY($1::bigint[])`,
+        [createdTopicIds],
+      );
+    }
     const qaTopic = await createTopic({
       actor: authorUser,
       input: {
@@ -570,7 +604,11 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
 
-    // 无回复主题可直接撤回
+    // 无回复主题可直接撤回（先模拟发帖冷却已过）
+    await migrationPool.query(
+      `UPDATE "topics" SET "created_at" = now() - interval '2 minutes' WHERE "id" = ANY($1::bigint[])`,
+      [createdTopicIds],
+    );
     const emptyTopic = await createTopic({
       actor: authorUser,
       input: {
@@ -590,6 +628,17 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
   });
 
   it("M4-06 100 独立用户并发回复无重号 + 删除 #30 + #31 稳居第 2 页 + 待审通过才取号", async () => {
+    // 模拟真实发帖/回复冷却间隔已过
+    if (createdTopicIds.length > 0) {
+      await migrationPool.query(
+        `UPDATE "topics" SET "created_at" = now() - interval '2 minutes' WHERE "id" = ANY($1::bigint[])`,
+        [createdTopicIds],
+      );
+    }
+    await migrationPool.query(
+      `UPDATE "comments" SET "created_at" = now() - interval '2 minutes' WHERE "author_id" = $1`,
+      [otherUser.id],
+    );
     const topic = await createTopic({
       actor: authorUser,
       input: {
@@ -608,9 +657,10 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
     const names = Array.from({ length: 100 }, (_, idx) => `并发用户_${idx + 1}`);
     const uRes = await migrationPool.query<{ id: string }>(
       `INSERT INTO "users"
-         ("username", "email", "email_key", "display_name", "role", "status", "auth_epoch", "sandbox_until", "reputation", "received_likes")
+         ("username", "email", "email_key", "display_name", "role", "status", "auth_epoch",
+          "sandbox_until", "reputation", "received_likes", "created_at")
        SELECT unnest($1::text[]), unnest($2::text[]), unnest($2::text[]), unnest($3::text[]),
-              'user', 'active', 0, now() - interval '10 days', 80, 0
+              'user', 'active', 0, now() - interval '10 days', 80, 3, now() - interval '10 days'
        RETURNING "id"::text`,
       [usernames, emails, names],
     );
@@ -696,32 +746,66 @@ describe("M4 forum-core PostgreSQL 集成测试 (Q024–Q028)", () => {
     expect(approvedRow.rows[0]?.body_html).toContain(`href="/jump/${pendingRef}"`);
     expect(approvedRow.rows[0]?.body_html).not.toContain("data-outbound-token=");
 
-    // 兼容性测试：button 模式活动传 participation 返回 ENTRY_METHOD_MISMATCH
-    const gaRes = await migrationPool.query<{ id: string }>(
-      `INSERT INTO "giveaways"
-         ("owner_id", "title", "description", "entry_mode", "result_visibility", "topic_id", "state",
-          "starts_at", "closes_at", "draw_at", "max_entries", "minimum", "official", "allow_op", "rules_snapshot")
-       VALUES ($1, '测试按钮抽奖', 'desc', 'button', 'masked', $2, 'open',
-               now() - interval '1 hour', now() + interval '1 day', now() + interval '2 days', 100, 1, false, false, '{}'::jsonb)
-       RETURNING "id"::text`,
-      [authorUser.id, topic.id],
+    // 兼容性测试：button 模式活动传 participation 返回 ENTRY_METHOD_MISMATCH（临时开启 giveaways 开关对齐生产默认关闭保护）
+    const existingFeat = await migrationPool.query<{ id: string; value: unknown }>(
+      `SELECT "id"::text, "value" FROM "settings" WHERE "config_key" = 'features' AND "state" = 'published' ORDER BY "revision" DESC LIMIT 1`,
     );
-    createdGiveawayIds.push(gaRes.rows[0]!.id);
-    await expect(
-      createComment({
-        actor: otherUser,
-        topicId: topic.id,
-        input: {
-          body: "试图在按钮模式抽奖里走评论报名",
-          aiAssisted: false,
-          participation: {
-            giveawayId: gaRes.rows[0]!.id,
-            rulesRevision: 1,
-            accept: true,
-            eligible: true,
+    const savedFeat = existingFeat.rows[0]
+      ? { existed: true as const, id: existingFeat.rows[0].id, value: existingFeat.rows[0].value }
+      : { existed: false as const };
+    try {
+      if (savedFeat.existed) {
+        const val =
+          savedFeat.value && typeof savedFeat.value === "object"
+            ? (savedFeat.value as Record<string, unknown>)
+            : {};
+        await migrationPool.query(
+          `UPDATE "settings" SET "value" = $2::jsonb WHERE "id" = $1`,
+          [savedFeat.id, JSON.stringify({ ...val, giveaways: true, memberGiveaways: true })],
+        );
+      } else {
+        await migrationPool.query(
+          `INSERT INTO "settings" ("config_key", "value", "state", "revision")
+           VALUES ('features', '{"giveaways":true,"memberGiveaways":true}'::jsonb, 'published', 1)`,
+        );
+      }
+      const gaRes = await migrationPool.query<{ id: string }>(
+        `INSERT INTO "giveaways"
+           ("owner_id", "title", "description", "entry_mode", "result_visibility", "topic_id", "state",
+            "starts_at", "closes_at", "draw_at", "max_entries", "minimum", "official", "allow_op", "rules_snapshot")
+         VALUES ($1, '测试按钮抽奖', 'desc', 'button', 'masked', $2, 'open',
+                 now() - interval '1 hour', now() + interval '1 day', now() + interval '2 days', 100, 1, false, false, '{}'::jsonb)
+         RETURNING "id"::text`,
+        [authorUser.id, topic.id],
+      );
+      createdGiveawayIds.push(gaRes.rows[0]!.id);
+      await expect(
+        createComment({
+          actor: otherUser,
+          topicId: topic.id,
+          input: {
+            body: "试图在按钮模式抽奖里走评论报名",
+            aiAssisted: false,
+            participation: {
+              giveawayId: gaRes.rows[0]!.id,
+              rulesRevision: 1,
+              accept: true,
+              eligible: true,
+            },
           },
-        },
-      }),
-    ).rejects.toMatchObject({ code: "ENTRY_METHOD_MISMATCH" });
+        }),
+      ).rejects.toMatchObject({ code: "ENTRY_METHOD_MISMATCH" });
+    } finally {
+      if (savedFeat.existed) {
+        await migrationPool.query(
+          `UPDATE "settings" SET "value" = $2::jsonb WHERE "id" = $1`,
+          [savedFeat.id, JSON.stringify(savedFeat.value ?? {})],
+        );
+      } else {
+        await migrationPool.query(
+          `DELETE FROM "settings" WHERE "config_key" = 'features' AND "state" = 'published'`,
+        );
+      }
+    }
   }, 30_000);
 });

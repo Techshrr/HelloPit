@@ -13,7 +13,7 @@ RUN pnpm install --frozen-lockfile
 
 FROM deps AS builder
 COPY . .
-RUN pnpm build && pnpm worker:build
+RUN pnpm build && pnpm worker:build && pnpm updater:build
 
 FROM base AS runtime-base
 ENV NODE_ENV=production
@@ -26,15 +26,35 @@ FROM runtime-base AS web
 COPY --from=builder --chown=openforum:openforum /app/.next/standalone ./
 COPY --from=builder --chown=openforum:openforum /app/.next/static ./.next/static
 COPY --from=builder --chown=openforum:openforum /app/public ./public
+COPY --from=builder --chown=openforum:openforum /app/mail ./mail
+COPY --from=builder --chown=openforum:openforum /app/legal ./legal
 USER openforum
 EXPOSE 3000
 ENV HOSTNAME="0.0.0.0"
 ENV PORT="3000"
+ENV UPLOAD_DIR="/data/uploads"
+ENV BACKUP_DIR="/data/backups"
 CMD ["node", "server.js"]
 
 FROM runtime-base AS worker
 COPY --from=builder --chown=openforum:openforum /app/node_modules ./node_modules
 COPY --from=builder --chown=openforum:openforum /app/dist/worker ./dist/worker
+COPY --from=builder --chown=openforum:openforum /app/mail ./mail
+COPY --from=builder --chown=openforum:openforum /app/legal ./legal
+COPY --from=builder --chown=openforum:openforum /app/assets ./assets
+COPY --from=builder --chown=openforum:openforum /app/public ./public
 COPY --from=builder --chown=openforum:openforum /app/package.json ./package.json
 USER openforum
-CMD ["node", "dist/worker/worker/main.js"]
+CMD ["node", "dist/worker/src/worker/main.js"]
+
+FROM runtime-base AS updater
+COPY --from=builder --chown=openforum:openforum /app/node_modules ./node_modules
+COPY --from=builder --chown=openforum:openforum /app/dist/updater ./dist/updater
+COPY --from=builder --chown=openforum:openforum /app/drizzle ./drizzle
+COPY --from=builder --chown=openforum:openforum /app/ops/db ./ops/db
+COPY --from=builder --chown=openforum:openforum /app/package.json ./package.json
+USER openforum
+EXPOSE 9100
+ENV UPDATER_HOST="0.0.0.0"
+ENV UPDATER_PORT="9100"
+CMD ["node", "dist/updater/updater/server.js"]
