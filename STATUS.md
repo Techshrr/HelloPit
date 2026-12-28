@@ -152,3 +152,28 @@
   - `giveaway-ops-draw`：数字码 AES-256-GCM 独立 HKDF AAD 加密入库、活动审核强制近期二步与主办自审 `RECUSAL_REQUIRED`、截止不可变快照 `cutoff_at=closes_at`、`crypto.randomInt` Fisher-Yates 无偏开奖（并发单提交/流标/余量返还/禁重排）、领奖近期二步/到期竞争候补胜出/最多 2 轮 7 日递补共用游标、数字码零明文查看、实物地址加密与结案无争议 30 日清理、对齐 M2 邮件偏好与 `award_reminder` 加密队列、`/me/giveaways/[id]/claim`。
 - 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (136/136)、`test:integration` (69/69)、`build`、`worker:build`、PG 25 表彻底零残留且 `settings.features.physicalPrizes=false` 已还原。
 - 下一任务：Wave 5B（M5-01, M5-06~10 / Q032, Q037–Q040, Q060, X015）管理后台全量 API 与页面。
+
+
+## 2026-12-28 13:00 +08:00 · 规范暂停断点（Gemini 额度 13% 逼近 10% 红线）
+- **暂停原因**：Gemini 5 小时额度降至 **`13%`**（重置时间 `2026-12-28T08:01:36Z` / 北京时间 `16:01`），且 `verifier`（原误切至第三方 `claude-opus-5-5-high`）报 `RESOURCE_EXHAUSTED (429)`；`admin-core-api` 亦处于 `waiting` 停下状态。为严守 10% 保护线，立即保存完整断点并暂停，不执行耗时全量验收。
+- **环境与 Git 断点**：
+  - 工作目录：`d:\Project\www.hellopit.com` · 分支：`main` · HEAD：`e4b7e0a`（无远端）
+  - 已完成且已独立验收提交：**51 / 77 工作包**（M0–M4 全部 + Wave 5A 全部）
+  - 隔离 Docker 服务：`openforum-postgres` (5434)、`openforum-redis` (6381)、`openforum-meilisearch` (7702)、`openforum-mailpit` (1027/8027) 全部 `healthy`。
+- **未提交工作树（Wave 5B 已落盘待收尾与独立验收，共 20 个未跟踪条目，`TASKS.md` 中 M5-01, M5-06~10 保持 `[ ]`）**：
+  - `admin-ui-pages`（#95，已完成并自测）：`src/app/admin/**`（25 个后台路由 + `layout.tsx`/`_guard.tsx`）、`src/ui/admin/**`（23 导航项零死链、20 个业务视图）；作者自测 `pnpm typecheck` 与 scoped `eslint` 均 exit 0。
+  - `admin-core-api`（已落盘，**尚未在 board 发 `[done]` 汇报自测结果**）：`src/modules/admin/`、`src/app/api/admin/{overview,users,categories,tags,badges,announcements,invites,settings,integrations,mail,growth,tasks,rankings,audit,jobs}/`、`tests/{unit,integration}/m5-admin.test.ts`。
+- **无损恢复指令与下一步命令**：
+  1. 额度重置后读取 `AGENTS.md`、`STATUS.md`、`TASKS.md`，确保 `monitor` 与 `verifier` 使用 Gemini 模型（`gemini-helium-high` / `gemini-4-neon-xhigh`）。
+  2. 先核查 `admin-core-api` 测试与实现完整度，再运行：
+     `pnpm verify:contracts && pnpm typecheck && pnpm lint && pnpm test && pnpm test:integration && pnpm build && pnpm worker:build`
+  3. 由 `verifier` 独立验收 Wave 5B（Q032, Q037–Q040, Q060, X015），确认 PG 零残留后更新 `TASKS.md` / `qa/*.csv` / `STATUS.md` 并 `git commit` Wave 5B。
+  4. 随后依次推进：Wave 6（M6 检索/SEO/GEO/法律隐私/外链 `/jump`）→ Wave 7（M7 备份恢复/受控升级）→ Wave 8（M8 三引擎 Playwright E2E + 最终独立复核）。
+
+
+## 2026-12-28 13:21 +08:00 · Wave 5B 完成（M5-01, M5-06~10 / Q032, Q037–Q040, Q060, X015 PASS）
+- 累计完成并独立验收提交：**57 / 77 工作包（M0–M5 全量完成）**。
+- 额度：Gemini 主力模型剩余 **`38%`**（重置时间 `2026-12-28T10:02:56Z`，高于 10% 红线，继续推进 Wave 6）。
+- 交付摘要：35 条 `/api/admin/**` Route Handlers + `src/modules/admin/`（11 文件）+ 25 个 `/admin/**` 页面 + 20 个业务视图（23 导航项零死链，统一 `AdminShell` 与版主实时任期守卫）。闭环修复：设置 `publishedVersion` 贯通草稿→发布→回退、成长阈值发布/回退同事务重算线上 `growth_accounts.level`、排行榜单榜开关在前台生效、`ModerationView` 批量审核 `resourceId` 与 `/t/` 链接修正、全量前后端字段对齐及 `datetime-local` 时区修复。
+- 独立验收结果（均 exit 0）：`verify:contracts`、`typecheck`、`lint` (0 error / 0 warning)、`test` (142/142)、`test:integration` (75/75)、`build`、`worker:build`、PG 25 表零残留且种子完整。
+- 下一任务：Wave 6（M6-01 ~ M6-10 / Q041–Q046, Q065–Q067, Q077, X027–X036, R033–R035），并行 `search-seo-geo` 与 `privacy-outbound`。

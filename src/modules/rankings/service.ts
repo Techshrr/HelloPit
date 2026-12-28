@@ -277,6 +277,22 @@ export async function rebuildRankingSnapshot(
  * - 前 100 名，每页 25 条
  * - 绝不暴露精确 XP 给非公开字段；公开行字段严格对齐 docs/20
  */
+async function assertBoardEnabled(
+  pool: ReturnType<typeof getAppPool>,
+  board: RankingBoard,
+): Promise<void> {
+  const res = await pool.query<{ value: unknown }>(
+    `SELECT "value" FROM "settings"
+     WHERE "config_key" = 'rankings:boards' AND "state" = 'published'
+     ORDER BY "revision" DESC, "id" DESC
+     LIMIT 1`,
+  );
+  const raw = res.rows[0]?.value;
+  if (raw && typeof raw === "object" && (raw as Record<string, unknown>)[board] === false) {
+    throw new AppError("NOT_FOUND", { message: "该排行榜当前已关闭" });
+  }
+}
+
 export async function getPublicRankings(params: {
   board: RankingBoard;
   period: RankingPeriod;
@@ -288,6 +304,7 @@ export async function getPublicRankings(params: {
   if (!cfg.features.rankings) {
     throw new AppError("NOT_FOUND", { message: "排行榜当前未开启" });
   }
+  await assertBoardEnabled(pool, params.board);
 
   const { day: todayDay } = await getDbClockAndDay(pool, cfg.timezone);
   const startDay = startDayForPeriod(params.period, todayDay);
@@ -416,6 +433,7 @@ export async function getMyRank(params: {
   if (!cfg.features.rankings) {
     throw new AppError("NOT_FOUND", { message: "排行榜当前未开启" });
   }
+  await assertBoardEnabled(pool, params.board);
 
   const { day: todayDay } = await getDbClockAndDay(pool, cfg.timezone);
   const startDay = startDayForPeriod(params.period, todayDay);

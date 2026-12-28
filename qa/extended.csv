@@ -13,7 +13,7 @@ X011,M4-12,成就和管理员同授一徽章再撤成就,手授来源仍生效,P
 X012,M4-13,同分两人、第三人较低,名次 1、1、3，跨页顺序稳定,PASS,wave4b-verified
 X013,M4-13,退出参榜后读旧分页,立即不可见，无个人分数外泄,PASS,wave4b-verified
 X014,M4-14,Lv.3 注册 29 日发起活动,拒绝且显示还差的条件,PASS,wave4b-verified
-X015,M5-10,修改阈值通过预览但未发布,线上等级不变,NOT_RUN,
+X015,M5-10,修改阈值通过预览但未发布,线上等级不变,PASS,wave5b-verified
 X016,M5-11,主办人审核自己的普通活动,拒绝，审计留原因,PASS,wave5a-verified
 X017,M5-11,100 人竞争最后一个名额,一人成功，不超总数,PASS,wave5a-verified
 X018,M5-11,截止瞬间报名及报名后重复点击,边界拒绝，重复请求不增加名额,PASS,wave5a-verified
