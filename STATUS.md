@@ -434,3 +434,16 @@
   5. **Impeccable 项目级配置**：新增 `.impeccable/config.json` 与 `.gitignore` 运行缓存规则（`doctor --json` 对配置 0 告警，`detect src public --json` 返回 `[]`），保留原始 `PRODUCT.md`/`DESIGN.md` 零改动，不改全局环境、不引入无关依赖。
   6. **隔离资源清理与合规**：`openforum-rc315-*` 4 容器、`openforum-rc315-net` 及临时进程已彻底销毁，原 `openforum-{postgres,redis,meilisearch,mailpit}` 4 容器均 `healthy`；`legal/operator.json` 22 项全 `null`；`M8-03`/`Q053` 与 `qa/provider-matrix.csv` 保持外部凭据 `PENDING`。
 - **下一步**：执行最终快速本地门禁与脱敏检查 → `git commit` & 常规 `git push origin fix/rc22-ci-brand` → 跟踪 GitHub Actions 至最终 `HEAD` 全部 4 个 Job 全绿 → 停在修复分支等待用户最终合并确认。
+
+
+## 2026-12-30 06:18 +08:00 · 合并 main 与 RC.4 测试服务器部署、全量真机验收及备份演练完成
+- **合并与 CI**：`fix/rc22-ci-brand`（`80b86cac531e50d3df2febdb5fcb783b9e9d1597`）已严格 `--ff-only` 合并至 `main` 并推送 `origin/main`（保留原开发分支）。GitHub Actions **#9**（`https://github.com/Techshrr/HelloPit/actions/runs/52610861187`）**4/4 Job `success`**（`quality` 1m24s / `integration` 1m45s / `docker` 1m39s / `e2e` 14m22s）。
+- **测试服务器部署（`https://www.hellopit.com`，测试态 `site.public=false`、`X-Robots-Tag: noindex, nofollow`）**：
+  - Ubuntu 24.04.5 LTS（2 vCPU / 7.7 GiB RAM / 2 GiB Swap / 30 GB ext4，剩余 17 GB），UFW 仅放行 22/80/443，Docker `29.10.2` / Caddy `v2.11.9`。
+  - `/opt/hellopit-docker` 精确运行 `80b86ca`；7 容器全部 `healthy`（无 `docker.sock`、`updater` `disabled`）；三角色迁移与权限边界、双 Seed、`pnpm reindex` 通过；`legal/operator.json` 22 项全 `null`。
+  - Let's Encrypt 证书已签发（`www.hellopit.com` 与 `hellopit.com`，有效期至 `2027-03-29`，自动续期），HTTP 308 → HTTPS，HSTS 生效。
+  - 正式 `pnpm site:claim` → 隔离 Mailpit → `/api/install/enroll|claim` 完成测试站长认领与 MFA 绑定（凭据仅存服务器 `/etc/openforum-staging/staging-owner-credentials.txt` `600`），重放返回 `409`。
+- **公网 Playwright 验收**：1–11 项全部 PASS（0 console / 0 hydration / 0 pageerror / 0 5xx / 0 failed network），覆盖认证/重置失效、上传持久化、Meilisearch、成长/签到/补签、治理/双身份回避、四模式抽奖/Worker 自动开奖/再认证领奖/候补递补、外链拦截、中文动态 OG `1200×630`、后台/品牌修改及 `web`/`worker` 重启持久化；全部 `rc4qa_` 测试数据与 `/data/uploads` 已精确清理并复核（仅保留站长、`settings` 全回 `rev=1`、`PORT_18027_FREE`）。
+- **加密备份与隔离恢复演练**：每日 `03:15 UTC` cron 与 logrotate 就绪；实跑加密备份 `openforum-backup-2026-12-29T21-03-59-709Z-acc45b`（96K）与配置快照；隔离库 `openforum_restore_drill` 解密恢复 `86/86` 表一致，**RPO 7s / RTO 1.756s**，演练库已清理。
+- **交付文档与截图**：新增 `docs/RC4-STAGING-{DEPLOYMENT,VERIFICATION,OPERATIONS}.md`、`docs/RC4-PROVIDER-STATUS.md` 及 `artifacts/rc4-staging/`（8 张脱敏截图）。
+- **边界与待办**：外部第三方凭据（Google OAuth/One Tap、GitHub OAuth、Turnstile、正式 SMTP、Cloudflare R2、授权镜像仓库）与真实运营主体签署仍为 `PENDING`，当前**不满足正式公开运营条件**，未发布 Release、未开启 `site.public=true`。
