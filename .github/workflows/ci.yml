@@ -296,7 +296,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install Playwright Chromium
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-droid-fallback fonts-dejavu-core fonts-noto-cjk
+          test -f /usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf && echo "Found DroidSansFallbackFull.ttf" || echo "WARN: DroidSansFallbackFull.ttf not found"
+          find /usr/share/fonts -type f \( -name "*.ttf" -o -name "*.otf" \) | head -n 20
           pnpm exec playwright install --with-deps chromium
       - name: Build Worker, Updater & Next.js standalone
         run: |
@@ -346,6 +348,11 @@ jobs:
               tail -n 120 "$RUNNER_TEMP/e2e-phase1.log" | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi'
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            ANN_MSG="$( (grep -E 'Error:|✘|x  |failed|Timeout|Expected|Received|AssertionError' "$RUNNER_TEMP/e2e-phase1.log" || true) | tail -n 20 | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi' | sed -E 's/\x1b\[[0-9;]*m//g' | tr '\r\n' ' ' | cut -c1-1200)"
+            if [ -z "$ANN_MSG" ]; then
+              ANN_MSG="$(tail -n 15 "$RUNNER_TEMP/e2e-phase1.log" | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi' | sed -E 's/\x1b\[[0-9;]*m//g' | tr '\r\n' ' ' | cut -c1-1200)"
+            fi
+            echo "::error title=E2E-Phase1-Failure::${ANN_MSG}"
             exit "$E2E_EXIT"
           fi
           kill "$WEB_PID" || true
@@ -429,6 +436,11 @@ jobs:
               tail -n 120 "$RUNNER_TEMP/e2e-phase2.log" | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi'
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            ANN_MSG="$( (grep -E 'Error:|✘|x  |failed|Timeout|Expected|Received|AssertionError' "$RUNNER_TEMP/e2e-phase2.log" || true) | tail -n 20 | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi' | sed -E 's/\x1b\[[0-9;]*m//g' | tr '\r\n' ' ' | cut -c1-1200)"
+            if [ -z "$ANN_MSG" ]; then
+              ANN_MSG="$(tail -n 15 "$RUNNER_TEMP/e2e-phase2.log" | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi' | sed -E 's/\x1b\[[0-9;]*m//g' | tr '\r\n' ' ' | cut -c1-1200)"
+            fi
+            echo "::error title=E2E-Phase2-Failure::${ANN_MSG}"
             exit "$E2E_EXIT"
           fi
       - name: Cleanup background processes

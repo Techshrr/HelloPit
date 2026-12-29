@@ -390,5 +390,14 @@ describe("M6 SEO / JSON-LD / Robots / Sitemap / MD / RSS / OG 单元测试", () 
     expect(cardMeta.format).toBe("png");
     expect(cardMeta.width).toBe(OG_WIDTH);
     expect(cardMeta.height).toBe(OG_HEIGHT);
+
+    const cardRebranded = await renderTopicOgPng({
+      title: "OpenForum 搜索降级与 SEO 结构化数据验证",
+      categoryName: "技术讨论",
+      categoryColor: "#334155",
+      authorName: "测试作者",
+      siteName: "山野同行",
+    });
+    expect(Buffer.compare(card, cardRebranded)).not.toBe(0);
   });
 });
