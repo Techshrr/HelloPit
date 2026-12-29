@@ -181,6 +181,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate compose config (all profiles)
+        env:
+          POSTGRES_PASSWORD: "ci_ephemeral_pg_password_not_real"
+          MEILISEARCH_MASTER_KEY: "ci-ephemeral-meili-key-not-real"
         run: docker compose --profile dev --profile app --profile updater config --quiet
       - name: Build web image target
         run: docker build --target web -t openforum-web:ci .
@@ -292,7 +295,9 @@ jobs:
       - name: Install dependencies (frozen)
         run: pnpm install --frozen-lockfile
       - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          pnpm exec playwright install --with-deps chromium
       - name: Build Worker, Updater & Next.js standalone
         run: |
           pnpm worker:build
@@ -316,7 +321,7 @@ jobs:
           sh ops/db/bootstrap-ci-db.sh --verify-post-migrate
           pnpm db:seed && pnpm db:seed
 
-          HOSTNAME=127.0.0.1 PORT=3000 APP_URL=http://127.0.0.1:3000 node .next/standalone/server.js > "$RUNNER_TEMP/web-fixtures.log" 2>&1 &
+          (cd .next/standalone && HOSTNAME=127.0.0.1 PORT=3000 APP_URL=http://127.0.0.1:3000 node server.js) > "$RUNNER_TEMP/web-fixtures.log" 2>&1 &
           WEB_PID=$!
           echo "FIXTURES_WEB_PID=$WEB_PID" >> "$GITHUB_ENV"
           for i in $(seq 1 60); do
@@ -325,12 +330,24 @@ jobs:
           done
           curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null
 
+          set +e
           E2E_BASE_URL=http://127.0.0.1:3000 pnpm exec playwright test \
             tests/e2e/01-matrix-compat.spec.ts \
             tests/e2e/02-responsive-x038.spec.ts \
             tests/e2e/03-theme-a11y-offline.spec.ts \
             tests/e2e/04-rebrand-and-screenshots.spec.ts \
-            --project=chromium
+            --project=chromium 2>&1 | tee "$RUNNER_TEMP/e2e-phase1.log"
+          E2E_EXIT=${PIPESTATUS[0]}
+          set -e
+          if [ "$E2E_EXIT" -ne 0 ]; then
+            {
+              echo "### Phase 1 Fixture E2E Failure Summary"
+              echo '```text'
+              tail -n 120 "$RUNNER_TEMP/e2e-phase1.log" | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$E2E_EXIT"
+          fi
           kill "$WEB_PID" || true
           wait "$WEB_PID" 2>/dev/null || true
           curl -fsS -X DELETE http://127.0.0.1:8025/api/v1/messages >/dev/null || true
@@ -396,12 +413,24 @@ jobs:
 
           pnpm site:claim --email "$RC2_OWNER_EMAIL"
 
+          set +e
           E2E_BASE_URL=http://127.0.0.1:3001 \
             RC2_MAILPIT_URL=http://127.0.0.1:8025 \
             RC2_ARTIFACTS_DIR=artifacts/rc3-ci \
             pnpm exec playwright test \
               tests/e2e/rc2-user-journeys.spec.ts \
-              --project=chromium
+              --project=chromium 2>&1 | tee "$RUNNER_TEMP/e2e-phase2.log"
+          E2E_EXIT=${PIPESTATUS[0]}
+          set -e
+          if [ "$E2E_EXIT" -ne 0 ]; then
+            {
+              echo "### Phase 2 Real User Journeys Failure Summary"
+              echo '```text'
+              tail -n 120 "$RUNNER_TEMP/e2e-phase2.log" | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$E2E_EXIT"
+          fi
       - name: Cleanup background processes
         if: always()
         run: |

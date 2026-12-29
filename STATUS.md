@@ -322,3 +322,21 @@
   - `M8-03` / `Q053`：真实 Google/GitHub OAuth、One Tap、SMTP、Turnstile、S3/R2、授权镜像仓库、运营主体签署保持 `[ ]` / `PENDING`。
 - **完整报告**：`docs/RC3-VERIFICATION.md`。
 - **下一步**：等待用户审核并授权合并 `fix/rc22-ci-brand` → `main` 与推送至 GitHub 触发 Actions #3 复验。
+
+
+## 2026-12-29 15:32 +08:00 · RC.3.8 最终补充验收、50 张评审截图与 RC.4 部署准备（待推 Actions #4）
+- **分支**：`fix/rc22-ci-brand`（基线 `55b9504`，已推送 `460d62a` 触发 Actions #3：`quality`/`integration` PASS，`docker`/`e2e` 失败待本批修复推送复验）。**不合并 `main`、不建 Release、不部署生产。**
+- **本轮新增与修复**：
+  - `.github/workflows/ci.yml`：`docker` Job 补 `POSTGRES_PASSWORD` 与 `MEILISEARCH_MASTER_KEY` 占位非真实值；`e2e` Job 补 `fonts-noto-cjk`、统一 Phase 1 standalone 启动 cwd，并对 Phase 1/2 失败附加脱敏尾部 120 行 `$GITHUB_STEP_SUMMARY`。
+  - `src/ui/admin/format.ts` & `src/ui/admin/views/MailView.tsx`：补齐审核枚举与邮件日志模板/状态全中文化。
+  - `src/ui/giveaways/GiveawayDetailClient.tsx` & `src/ui/giveaways/GiveawayEntryCard.tsx`：将 `router.refresh()` 包裹入 `React.startTransition(...)`，消除 Firefox 跳转中断 RSC 流的 `Error in input stream` 异常。
+  - 新增 `tests/e2e/rc38-comprehensive-and-screenshots.spec.ts`、`tests/e2e/rc38-cross-engine-auth.spec.ts`、`tests/integration/rc38-giveaway-expiry.test.ts`、`docs/RC4-STAGING-PREPARATION.md` 与 `artifacts/rc3-final/`（50 张自然中文截图 + `README.md`）。
+- **已验证（全 exit 0）**：
+  - `rc2-user-journeys.spec.ts`（Chromium，隔离库 `openforum_rc38_journeys`）：**16/16 块（全部 20 项闭环，10.1m）**。
+  - `rc38-comprehensive-and-screenshots.spec.ts`（Chromium，隔离库 `openforum_rc38_final`）：**1/1（8.9m，40 主题分页 + 双管理员审核 + 50 截图）**。
+  - `rc38-giveaway-expiry.test.ts`：**1/1（542ms，真实调度开奖→过期→2 轮候补递补）**。
+  - `rc38-cross-engine-auth.spec.ts`：**Firefox 1/1（34.8s，驳回 `cases#5`）& WebKit 1/1（34.5s，驳回 `cases#4`）**，0 pageerror / 0 console.error / 0 5xx。
+  - CI `e2e` Phase 1 本地等价复现（`openforum_rc38_fixtures`）：**11/11（1.1m）**。
+  - 全量门禁：`verify:contracts`、`typecheck`、`lint`、`test`（23/23, 187/187）、`worker:build`、`updater:build`、`build`；`openforum-rc38-*` 4 容器与网络已清理，原 4 容器健康运行，`legal/operator.json` 保持全 `null`。
+- **仍为 `PENDING`**：外部真实凭据（`M8-03` / `Q053` / `qa/provider-matrix.csv`）及真实 Staging 服务器部署。
+- **下一步**：提交并常规推送 `origin fix/rc22-ci-brand`，持续跟踪远端 GitHub Actions 直至最终 HEAD 4 Job 全绿后统一汇报。

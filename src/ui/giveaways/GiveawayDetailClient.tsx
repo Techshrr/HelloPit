@@ -110,7 +110,9 @@ export function GiveawayDetailClient({
     if (partRes && partRes.ok) {
       setParticipation(partRes.data);
     }
-    router.refresh();
+    React.startTransition(() => {
+      router.refresh();
+    });
   }, [currentUserId, detail.id, router]);
 
   const handleEnterButton = async () => {
@@ -203,7 +205,9 @@ export function GiveawayDetailClient({
         tone: "ok",
         text: `草稿已保存（新规则版本 v${res.data.rulesRevision}）。如关联他人主题，请等待楼主重新授权。`,
       });
-      router.refresh();
+      React.startTransition(() => {
+        router.refresh();
+      });
     } finally {
       setBusy(false);
     }
@@ -256,7 +260,9 @@ export function GiveawayDetailClient({
       setState("submitted");
       setVersion(res.data.version);
       setMsg({ tone: "ok", text: "已提交审核，等待无冲突管理员复核。" });
-      router.refresh();
+      React.startTransition(() => {
+        router.refresh();
+      });
     } finally {
       setBusy(false);
     }

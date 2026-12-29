@@ -85,7 +85,9 @@ export function GiveawayEntryCard({
     if (res.ok && typeof res.data.entryCount === "number") {
       setEntryCount(res.data.entryCount);
     }
-    router.refresh();
+    React.startTransition(() => {
+      router.refresh();
+    });
   }, [giveaway.id, router]);
 
   const handleButtonEnter = async () => {

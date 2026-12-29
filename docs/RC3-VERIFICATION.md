@@ -157,3 +157,39 @@
    - 禁止在共享数据库、生产数据库或真实邮箱上运行任何测试引导、清空或种子覆盖脚本。
    - 禁止在未提供真实凭据并完成实收/回调存证前将 Google/GitHub/One Tap/Turnstile/SMTP/S3/授权镜像标为 `PASS`。
    - 禁止跳过 `M8-03` / `Q053` 核验直接宣称全量外部集成就绪。
+
+---
+
+## 七、RC.3.8 最终补充验收、跨引擎登录态与新版全量评审截图
+
+本轮在 `fix/rc22-ci-brand` 分支上补齐 RC.3 阶段标注的所有测试边界、修复人工视觉复核发现的 2 处后台中文化遗漏、产出 50 张自然中文全量评审截图并完成 RC.4 Staging 部署准备文档。
+
+### 1. 本轮新增与修复文件
+
+- `.github/workflows/ci.yml`：
+  - `docker` Job 的 `Validate compose config (all profiles)` 补充临时 `POSTGRES_PASSWORD`，消除无 `.env` 校验失败；
+  - `e2e` Job 补装 `fonts-noto-cjk` 中文字体，统一 Phase 1 standalone 启动目录为 `(cd .next/standalone && ... node server.js)`，并对 Phase 1 / Phase 2 失败输出追加脱敏尾部 120 行 `$GITHUB_STEP_SUMMARY` 诊断摘要（不减弱任何测试或断言）。
+- `src/ui/admin/format.ts`：`CASE_KIND_LABELS` 补齐 `risk_comment`、`risk_topic`、`turnstile_*`、`report_*`、`invite_review`、`topic_request` 等 10 项全中文枚举映射。
+- `src/ui/admin/views/MailView.tsx`：邮件日志表格的模板列与状态列全中文化（如「重置密码」「版主任命邀请」「验证邮箱」「已接收」）。
+- `src/ui/giveaways/GiveawayDetailClient.tsx`、`src/ui/giveaways/GiveawayEntryCard.tsx`：将 `router.refresh()` 包裹进 `React.startTransition(...)`，消除 Firefox 快速跳转中断 RSC 流触发的 `Error in input stream` 未捕获异常。
+- `tests/e2e/rc38-comprehensive-and-screenshots.spec.ts`：覆盖 40 条自然中文主题（超单页 35 条容量）与分页、`reindex`、7 角色、双管理员审核口令抽奖、评论待审入池并生成 50 张 `artifacts/rc3-final/*.png`。
+- `tests/e2e/rc38-cross-engine-auth.spec.ts`：补齐 Firefox & WebKit 登录态业务闭环（按钮抽奖报名/退出、普通回复、指定口令评论参抽、带 MFA 分区版主 `/mod` 真实驳回举报）。
+- `tests/integration/rc38-giveaway-expiry.test.ts`：通过真实 `runGiveawaySchedulerTick(pool, { now })` + `createGiveawayConsumer` 验证 `open → frozen → drawn → round 1 offered + 通知 → expired → round 2 waitlist offered + 通知` 全闭环。
+- `docs/RC4-STAGING-PREPARATION.md`：覆盖 Staging 服务器配置、Docker Compose、域名/HTTPS、PG 三角色迁移、Redis/Meili/Worker/Updater、OAuth/Turnstile/SMTP/R2、备份恢复升级回退、环境隔离及用户凭据清单（不操作真实服务器）。
+
+### 2. RC.3.8 实测结果
+
+| 测试项 | 范围 / 命令 | 结果 |
+| --- | --- | --- |
+| 真实用户 20 项闭环全量重跑 | `tests/e2e/rc2-user-journeys.spec.ts`（独立隔离库 `openforum_rc38_journeys` + 真实 standalone Web + 真实 Worker，Chromium，零 Cookie 注入/零直改 DB） | **PASS（16/16 块 / 全部 20 项闭环，10.1m）** |
+| 40 主题分页 + 双管理员审核 + 50 截图 | `tests/e2e/rc38-comprehensive-and-screenshots.spec.ts`（独立隔离库 `openforum_rc38_final`，Chromium） | **PASS（1/1，8.9m；40 主题分页第 1/2 页、`reindex` 40/40 swapped、双管理员禁自审+二审通过）** |
+| 抽奖开奖、过期与候补递补闭环 | `tests/integration/rc38-giveaway-expiry.test.ts` | **PASS（1/1，542ms；真实调度与消费者驱动）** |
+| Firefox 登录态闭环 | `tests/e2e/rc38-cross-engine-auth.spec.ts --project=firefox --workers=1` | **PASS（1/1，34.8s；真实驳回 `cases#5`，0 pageerror / 0 console.error / 0 5xx）** |
+| WebKit 登录态闭环 | `tests/e2e/rc38-cross-engine-auth.spec.ts --project=webkit --workers=1` | **PASS（1/1，34.5s；真实驳回 `cases#4`，0 pageerror / 0 console.error / 0 5xx）** |
+| CI `e2e` Phase 1 本地等价复现 | 独立库 `openforum_rc38_fixtures` + `bootstrap-ci-db.sh` + 双迁移/双 seed + `openforum_app` standalone + `01..04.spec.ts` | **PASS（11/11，1.1m）** |
+| 视觉人工复核 | `artifacts/rc3-final/` 共 50 张截图（索引见 `artifacts/rc3-final/README.md`），其中 27 张初始图 + 5 张修复后刷新图（`04`、`16`、`17`、`24`、`31`）逐张复核 | **PASS**（原 `artifacts/rc2/`、`artifacts/rc3/`、`artifacts/2026-12-28/` 完整保留未覆盖） |
+
+### 3. 仍保持 `PENDING` 的外部边界
+
+- Google OAuth、GitHub OAuth、Google One Tap、正式 SMTP、Cloudflare Turnstile、S3/R2、授权外部镜像仓库、真实运营主体签署（`legal/operator.json` 仍保持全 `null`）及真实 Staging 服务器部署继续保持 `PENDING`（对应 `M8-03` / `Q053` 与 `qa/provider-matrix.csv`）。
+- 远端 GitHub Actions 最终状态以本批修复推送后 `fix/rc22-ci-brand` 分支对应 HEAD SHA 的运行结果为准。

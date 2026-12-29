@@ -78,6 +78,21 @@ interface MailLogRow {
   createdAt?: string;
 }
 
+const MAIL_STATUS_LABELS: Record<string, string> = {
+  queued: "待发送",
+  sending: "发送中",
+  accepted: "已接收",
+  retry_wait: "等待重试",
+  failed: "失败",
+  unknown: "未知",
+  suppressed: "已抑制",
+  cancelled: "已取消",
+};
+
+const MAIL_TEMPLATE_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  MAIL_TEMPLATES.map((t) => [t.id, t.label]),
+);
+
 export function MailView() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -274,11 +289,13 @@ export function MailView() {
               {logs.items.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell className="of-num font-mono">#{row.id}</TableCell>
-                  <TableCell className="font-mono text-[13px]">{row.template}</TableCell>
+                  <TableCell className="text-[13px]">
+                    <span>{MAIL_TEMPLATE_LABEL_MAP[row.template] ?? row.template}</span>
+                  </TableCell>
                   <TableCell className="font-mono text-[13px] text-[var(--muted)]">{row.maskedRecipient ?? "—"}</TableCell>
                   <TableCell>
                     <Badge tone={row.status === "accepted" ? "good" : row.status === "failed" ? "danger" : "warn"}>
-                      {row.status}
+                      {MAIL_STATUS_LABELS[row.status] ?? row.status}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-[12px] text-[var(--muted)]">{row.errorClass ?? "—"}</TableCell>
