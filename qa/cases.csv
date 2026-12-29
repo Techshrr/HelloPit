@@ -49,10 +49,10 @@ Q047,M7-01,备份、恢复和告警,空白实例恢复 PG 与附件，校验账�
 Q048,M7-02,受控升级器与清单,离线样本签名、过期、错误仓库、不可逆迁移,仅可信兼容包进入预检，无通用命令接口,PASS,wave7-verified
 Q049,M7-03,切换回退与进度,SSE 断线、候选健康失败、worker 不兼容,任务持续，旧版恢复或安全停在维护态,PASS,wave7-verified
 Q050,M7-04,故障演练与运维文档,隔离关闭搜索、缓存、邮件、PG 和存储,与降级矩阵相符，恢复后队列无重复,PASS,wave7-verified
-Q051,M8-01,全栈构建及权限回归,从空库连续构建和启动，逐接口成功与拒绝,路由无缺漏，CI 记录关联提交,PASS,m8-01-verified+rc2.2-local-ci-repro(docs/RC3-VERIFICATION.md;remote-pending-push)
-Q052,M8-02,浏览器与设计回归,三引擎、移动桌面、键盘、长文、弱网、明暗,可见无溢出，交互可完成，记录控制台,PASS,wave8-playwright-3engines-14shots+docs/RC3-VERIFICATION.md(12-rc3-shots+50-rc3-final-shots+ff-wk-auth)
+Q051,M8-01,全栈构建及权限回归,从空库连续构建和启动，逐接口成功与拒绝,路由无缺漏，CI 记录关联提交,PASS,m8-01-verified+rc2.2-local-ci-repro+docs/RC3.14-FINAL-ACCEPTANCE.md+docs/RC3.15-FINAL-CHECK.md
+Q052,M8-02,浏览器与设计回归,三引擎、移动桌面、键盘、长文、弱网、明暗,可见无溢出，交互可完成，记录控制台,PASS,wave8-playwright-3engines-14shots+docs/RC3-VERIFICATION.md+docs/RC3.15-FINAL-CHECK.md(3engines-independent-exit0+82-polished-shots)
 Q053,M8-03,正式集成验证,逐个在授权测试环境验证 Google、GitHub、One Tap、SMTP、Turnstile、对象桶,真实与模拟分列，有证据才过,PENDING_REAL_CREDENTIALS,provider-matrix.csv
-Q054,M8-04,发布评审与移交,复核风险、版本、许可、主体、备份和缺口,列出可发布范围与未验项，不执行生产发布,PASS,wave8-final-audit-with-external-list
+Q054,M8-04,发布评审与移交,复核风险、版本、许可、主体、备份和缺口,列出可发布范围与未验项，不执行生产发布,PASS,wave8-final-audit-with-external-list+docs/RC3.14-FINAL-ACCEPTANCE.md+docs/RC3.15-FINAL-CHECK.md
 Q055,M4-10,成长账本与个人等级,阈值 99/100，跨级降级，重复事件并回冲,等级权益一致，同一来源不重复赚取,PASS,wave4b-verified
 Q056,M4-11,签到、月历与补签,双设备跨月补签、午夜重试、实签第 7 天,一日一条，断签可修复，不补奖励,PASS,wave4b-verified
 Q057,M4-12,任务中心及成就,领取并发、下架、撤销、重复事件,奖励和关联徽章只有一份,PASS,wave4b-verified
@@ -60,19 +60,19 @@ Q058,M4-13,榜单与隐私,同分、跨周、退出与封禁,同分同名次，�
 Q059,M4-14,活动入口及发起,官方、会员和等级不足者提交同一条件,按资格显示和校验，待审不公开,PASS,wave4b-verified+docs/RC3-VERIFICATION.md(rc3-11)
 Q060,M5-10,成长与任务后台,阈值批改、旧版回退、越权调分,先预览再发布，审计可还原,PASS,wave5b-verified
 Q061,M5-11,活动审核与报名,驳回重提及同一末位并发报名,规则锁定，库存足，末位只有一人,PASS,wave5a-verified+docs/RC3-VERIFICATION.md(rc3-09/rc3-10;rc38-dual-admin)
-Q062,M5-12,冻结与定时开奖,两个 worker 同时启动同场开奖,只提交一批结果且无重复中奖,PASS,wave5a-verified
-Q063,M5-13,领奖、递补与履约,到期竞争领取、未领满两轮、码重试,不重发不重抽，收件信息仅授权人可见,PASS,wave5a-verified+tests/integration/rc38-giveaway-expiry.test.ts
-Q064,M5-14,活动争议与邮件,停用邮件后中奖、撤回、发货争议,站内可查，投递去重，纠纷不重抽,PASS,wave5a-verified
+Q062,M5-12,冻结与定时开奖,两个 worker 同时启动同场开奖,只提交一批结果且无重复中奖,PASS,wave5a-verified+docs/RC3.15-FINAL-CHECK.md(auto-draw-worker-e2e)
+Q063,M5-13,领奖、递补与履约,到期竞争领取、未领满两轮、码重试,不重发不重抽，收件信息仅授权人可见,PASS,wave5a-verified+tests/integration/rc38-giveaway-expiry.test.ts+docs/RC3.15-FINAL-CHECK.md(code+badge+physical)
+Q064,M5-14,活动争议与邮件,停用邮件后中奖、撤回、发货争议,站内可查，投递去重，纠纷不重抽,PASS,wave5a-verified+docs/RC3.15-FINAL-CHECK.md(winner-notification-exact)
 Q065,M6-07,独立外链提示页,帖子、评论、资料、公告和抽奖内点外链,全部进入同一页，用户确认前无外部导航,PASS,wave6-verified
 Q066,M6-08,域名策略与站外举报,精确域与子域差异，旧确认时规则变更,旧确认拒绝，举报留案，规则可回退,PASS,wave6-verified
 Q067,M6-09,隐私和新模块导出,参榜、退出、注销、奖品配送后清理,榜单及时更新，导出无秘密，履约资料按时删,PASS,wave6-verified
 Q068,M7-05,新作业与灾备,从已发奖前快照恢复，重放成长和签到,未对账不发奖，账本不重复,PASS,wave7-verified
-Q069,M8-05,新增模块端到端回归,执行 extended.csv 全部检查与真实浏览器验证,逐条有证据，未测不能报通过,PASS,wave8-playwright-x038-and-roles-draw+rc2-user-journeys(16/16)+rc38-cross-engine-auth(2/2)
+Q069,M8-05,新增模块端到端回归,执行 extended.csv 全部检查与真实浏览器验证,逐条有证据，未测不能报通过,PASS,wave8-playwright-x038-and-roles-draw+rc2-user-journeys(17/17)+rc38-cross-engine-auth(cr+ff+wk-exit0)+docs/RC3.15-FINAL-CHECK.md
 Q070,M4-15,主题身份与楼主管理,本人和他人分别打开主题、切换分类,标签与真实权限一致，不能删别人的评论,PASS,wave4b-verified
 Q071,M4-16,推荐、追加与申请,推荐已采纳楼，追加审核，撤销申请,摘要不重复，无排序奖励，申请有记录,PASS,wave4b-verified
 Q072,M4-17,四种参加方式与发起表单,逐模式核验字段与主题授权,不允许错配，旧授权不得跨版本,PASS,wave4b-verified
 Q073,M4-18,回复报名和待审意图,重试、正常讨论、口令和延迟通过,一次一票，入口不互相绕过,PASS,wave4b-verified+docs/RC3-VERIFICATION.md(rc3-12)
 Q074,M5-15,版主任命及任期,接受、续期、缩权、撤权和到期,即时生效且保留历史,PASS,wave5a-verified
-Q075,M5-16,分区操作及回避,本人主题、跨区、双区移动和批量处理,逐项授权，冲突必须移交,PASS,wave5a-verified+docs/RC3-VERIFICATION.md(rc3-02;rc38-ff-wk-mod)
+Q075,M5-16,分区操作及回避,本人主题、跨区、双区移动和批量处理,逐项授权，冲突必须移交,PASS,wave5a-verified+docs/RC3-VERIFICATION.md(rc3-02)+docs/RC3.15-FINAL-CHECK.md(cr+ff+wk-independent-cases)
 Q076,M5-17,资格复核与快照,改评、删评、撤回、改判和截止并发,按截止时状态冻结，可核对可审计,PASS,wave5a-verified
 Q077,M6-10,公开身份、通知和隐私,同意公开楼号、后续删帖、注销和导出,无旧楼回显，秘密票号不公开,PASS,wave6-verified

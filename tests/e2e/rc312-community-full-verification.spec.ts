@@ -297,6 +297,7 @@ async function registerAndVerify(
   email: string,
   username: string,
   password: string,
+  onRegistered?: (page: Page) => Promise<void>,
 ): Promise<void> {
   const { ctx, page } = await newCtx(browser, { width: 1280, height: 800 });
   try {
@@ -321,6 +322,10 @@ async function registerAndVerify(
     }
     await page.getByRole("button", { name: /完成注册/ }).click();
     await page.waitForURL((u) => !u.pathname.startsWith("/complete-signup"), { timeout: 20_000 });
+    await page.waitForLoadState("networkidle");
+    if (onRegistered) {
+      await onRegistered(page);
+    }
   } finally {
     await ctx.close();
   }
@@ -527,13 +532,20 @@ function writeReadmeIndex(): void {
   const changeNotes: Record<string, string> = {
     "04-topic-detail.png": "代码块升级独立顶部工具栏 `.of-code-block` + Shiki 双主题高亮 + 楼层范围精确化",
     "05-editor-new.png": "新增 Markdown 格式工具栏（加粗/行内代码/代码块/引用/链接）",
+    "09-notifications.png": "自动到期开奖后唯一中奖者精确站内中奖通知（含活动标题、奖品名与领奖直达链接）",
     "13-rankings.png": "周期修正为「全部时间」，彻底消除 `1970-01-01`",
+    "17-giveaway-claim.png": "真实自动开奖唯一中奖者待领取态（`data-award-status=\"offered\"`，含「确认领取」按钮）",
+    "17a-giveaway-claim-offered.png": "领奖三态留证（一）：中奖待领取态（`offered`，与 `17-giveaway-claim.png` 同步）",
+    "17b-giveaway-claimed.png": "领奖三态留证（二）：真实 UI 近期再认证跳回并确认领取后的已领取待履约脱敏态（未展开明文兑换码）",
+    "17c-giveaway-not-selected.png": "领奖三态留证（三）：唯一未中奖者页面（`data-entry-state=\"not_selected\"`，中文「当前状态：未中奖」，无领奖按钮）",
     "22-auth-reset-password.png": "默认隐藏重置令牌并清除 URL fragment，DOM 无明文 token（同步修复旧版）",
     "26-admin-users.png": "用户状态彻底中文化（`active`→「正常」等），列宽防折行",
-    "29-admin-settings.png": "全面可视化配置表单（13 分区），状态徽章中文化（`published`→「已发布」），JSON 默认折叠",
+    "29-admin-settings.png": "全面可视化配置表单（13 分区）+ 中文草稿差异预览（「站点简介：」，无 `site.description:` 前缀），状态徽章中文化，JSON 默认折叠",
     "32-admin-growth.png": "Lv.1–10 行内可视化表格编辑器 + 影响评估试算，JSON 默认折叠",
     "33-admin-giveaways.png": "抽奖状态/模式全面中文化，操作流程清晰",
     "33b-admin-giveaway-detail.png": "彻底去除 `JSON.stringify` 统计与收件地址，改为结构化中文徽章与地址卡片",
+    "33e-admin-audit.png": "审计日志表格全量覆盖中文动作副标题",
+    "33g-admin-jobs.png": "后台任务队列全量覆盖中文任务类型副标题",
     "36a-mobile-390-topic.png": "390px 代码块复制按钮独立置顶工具栏，零遮挡正文",
     "36b-mobile-320-topic.png": "320px 极窄屏代码块工具栏与长标题零溢出、零遮挡",
     "mail-preview-index.png": "41 封事务邮件可视化预览索引页（实投 Mailpit 11030/18030）",
@@ -583,11 +595,11 @@ const TOPICS_SEED: Array<{
   },
   { cat: "any", title: "Tailwind CSS v4 使用 CSS 变量组织明暗主题令牌的几点实践", body: "把色板语义抽到 `:root` 与 `[data-theme='dark']` 能让代码整洁很多，也方便运行时更换品牌主题色。" },
   { cat: "any", title: "冬季轻量化徒步三日重装清单复盘：把基础负重压进 6.8kg", body: "今年冬天重新梳理了睡袋、防潮垫与炉具组合，实测零下 6 度营地体验依然很踏实。" },
-  { cat: "any", title: "为什么我把团队里的定时任务从应用内 node-cron 迁到了独立 Worker 进程？", body: "Web 服务重启或扩缩容时很容易出现任务漏跑或双跑。改成独立 Worker + 数据库 SKIP LOCKED 队列后稳了不少。" },
-  { cat: "any", title: "Docker 镜像瘦身记录：如何把 Node.js 工具容器从 1.5GB 压到 1.1GB 以下", body: "通过拆分 `prod-deps` 阶段、剔除 `devDependencies` 与开发期缓存，拉取和回滚速度明显加快。" },
+  { cat: "general", title: "为什么我把团队里的定时任务从应用内 node-cron 迁到了独立 Worker 进程？", body: "Web 服务重启或扩缩容时很容易出现任务漏跑或双跑。改成独立 Worker + 数据库 SKIP LOCKED 队列后稳了不少。" },
+  { cat: "general", title: "Docker 镜像瘦身记录：如何把 Node.js 工具容器从 1.5GB 压到 1.1GB 以下", body: "通过拆分 `prod-deps` 阶段、剔除 `devDependencies` 与开发期缓存，拉取和回滚速度明显加快。" },
   { cat: "any", title: "聊聊双分录账本在社区积分与打赏系统里的价值：为什么千万不要直接 UPDATE balance", body: "单字段加减一旦遇到并发重试或事后冲正就很难对账。用不可变借贷分录加延迟触发器校验，心里踏实很多。" },
-  { cat: "any", title: "在笔记本上跑全套 Chromium / Firefox / WebKit E2E 测试时的一些提速技巧", body: "合理拆分纯夹具用例与真用户串联用例，只在核心回归里开三引擎，能把日常反馈时间缩短一半以上。" },
-  { cat: "any", title: "做暗色模式不是简单反转黑白：谈谈背景层次、边框透明度与文字对比度", body: "纯黑底配纯白字容易刺眼，使用带一点冷灰蓝倾向的深色表面层和柔和分割线读起来更舒服。" },
+  { cat: "general", title: "在笔记本上跑全套 Chromium / Firefox / WebKit E2E 测试时的一些提速技巧", body: "合理拆分纯夹具用例与真用户串联用例，只在核心回归里开三引擎，能把日常反馈时间缩短一半以上。" },
+  { cat: "general", title: "做暗色模式不是简单反转黑白：谈谈背景层次、边框透明度与文字对比度", body: "纯黑底配纯白字容易刺眼，使用带一点冷灰蓝倾向的深色表面层和柔和分割线读起来更舒服。" },
   { cat: "any", title: "自建邮箱发送事务邮件时，SPF、DKIM、DMARC 配置自查清单", body: "很多人 SMTP 连得通但用户收不到信，十有八九是域名 DNS 记录缺了对齐。开发和测试环境推荐接 Mailpit。" },
   { cat: "any", title: "OAuth 登录回调防重放与账号合并红线：为什么绝不能只凭邮箱相同自动绑定", body: "必须要求用户在已有账号内重新鉴权确认，杜绝未验证邮箱导致的账号接管。" },
   { cat: "any", title: "用 Playwright 验收 320px 极窄屏移动布局时最容易忽略的几个小细节", body: "长域名、长标题、弹窗底部按钮、代码块复制按钮、固定定位 Cookie 横幅，都要做真实视口几何断言。" },
@@ -640,6 +652,10 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
       su: { email: "sumingche@rc314.example.invalid", username: "sumingche", name: "苏明澈", password: memberPw, id: "" },
       shen: { email: "shenyan@rc314.example.invalid", username: "shenyan", name: "沈砚", password: memberPw, id: "" },
       tang: { email: "tangweimian@rc314.example.invalid", username: "tangweimian", name: "唐未眠", password: memberPw, id: "" },
+      // 三引擎独立跨引擎非沙盒成员（Chromium / Firefox / WebKit）
+      luCr: { email: "luhuaiyuan@rc314.example.invalid", username: "lu_ce_cr", name: "陆怀远", password: memberPw, id: "" },
+      guFf: { email: "guqingyan@rc314.example.invalid", username: "gu_ce_ff", name: "顾清晏", password: memberPw, id: "" },
+      yeWk: { email: "yezhiqiu@rc314.example.invalid", username: "ye_ce_wk", name: "叶知秋", password: memberPw, id: "" },
     };
 
     // 1. 站长认领、MFA、发布法律条款、上传品牌 Logo、系统配置
@@ -781,19 +797,13 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
       }
     }
 
-    // 2. 注册所有中文角色成员并完善资料、签到、MFA
-    for (const u of [users.coAdmin, users.mod, users.chen, users.su, users.shen, users.tang]) {
-      await registerAndVerify(browser, u.email, u.username, u.password);
-    }
-
-    const setupProfile = async (
-      u: { email: string; password: string; name: string; id?: string; totp?: string },
+    // 2. 注册所有中文角色成员（含三引擎独立成员）并在注册后登录态内直接完善资料、签到与 MFA（避免无意义重复登录触碰 30次/15m 限流）
+    const registerAndSetup = async (
+      u: { email: string; username: string; password: string; name: string; id?: string; totp?: string },
       bio: string,
       needMfa = false,
     ) => {
-      const { ctx, page } = await newCtx(browser);
-      try {
-        await loginViaUi(page, u.email, u.password);
+      await registerAndVerify(browser, u.email, u.username, u.password, async (page) => {
         await acceptLegalConsents(page);
         const { id } = await patchOwnProfile(page, { displayName: u.name, bio });
         u.id = id;
@@ -804,17 +814,18 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         if (needMfa) {
           u.totp = await enrollTotpAndElevate(page, u.password);
         }
-      } finally {
-        await ctx.close();
-      }
+      });
     };
 
-    await setupProfile(users.coAdmin, "社区联席管理员 · 负责活动复核与平台稳定性。", true);
-    await setupProfile(users.mod, "综合讨论区版主 · 维护友好高效的交流氛围。", true);
-    await setupProfile(users.chen, "全栈开发者 · 喜欢 PostgreSQL、TypeScript 与静态排版。", false);
-    await setupProfile(users.su, "界面设计师 · 关注设计系统、暗色模式与无障碍细节。", false);
-    await setupProfile(users.shen, "开源爱好者 · 热衷工具链优化、容器部署与读书笔记。", false);
-    await setupProfile(users.tang, "新入站成员 · 正在学习全栈开发与户外徒步。", false);
+    await registerAndSetup(users.coAdmin, "社区联席管理员 · 负责活动复核与平台稳定性。", true);
+    await registerAndSetup(users.mod, "综合讨论区版主 · 维护友好高效的交流氛围。", true);
+    await registerAndSetup(users.chen, "全栈开发者 · 喜欢 PostgreSQL、TypeScript 与静态排版。", false);
+    await registerAndSetup(users.su, "界面设计师 · 关注设计系统、暗色模式与无障碍细节。", false);
+    await registerAndSetup(users.shen, "开源爱好者 · 热衷工具链优化、容器部署与读书笔记。", false);
+    await registerAndSetup(users.tang, "新入站成员 · 正在学习全栈开发与户外徒步。", false);
+    await registerAndSetup(users.luCr, "前端工程师 · 关注浏览器渲染一致性与组件可访问性。", false);
+    await registerAndSetup(users.guFf, "系统运维工程师 · 习惯在多内核浏览器下核验 Web 工具链。", false);
+    await registerAndSetup(users.yeWk, "跨平台开发者 · 关注移动端与 Safari 兼容性体验。", false);
 
     // 3. 提权周临渊为管理员，任命许清禾为 general 版主，准备 ≥40 条自然中文主题
     let categories: Array<{ id: string; slug: string; name: string }> = [];
@@ -828,12 +839,12 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
     {
       const { ctx: ownerCtx, page: ownerPage } = await newCtx(browser);
       const { ctx: coCtx, page: coPage } = await newCtx(browser);
+      const { ctx: modStep3Ctx, page: modStep3Page } = await newCtx(browser);
       const dbUrl = `postgresql://openforum_app:${secrets.appPassword}@127.0.0.1:${secrets.pgPort}/${secrets.dbName}`;
       const appPool = new Pool({ connectionString: dbUrl });
       try {
         await loginViaUi(ownerPage, users.owner.email, users.owner.password, users.owner.totp);
         await elevateSession(ownerPage, users.owner.password, users.owner.totp);
-        await loginViaUi(coPage, users.coAdmin.email, users.coAdmin.password, users.coAdmin.totp);
 
         const roleRes = await apiJson(ownerPage, `/api/admin/users/${users.coAdmin.id}/role`, {
           method: "PUT",
@@ -841,7 +852,7 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         });
         expect(roleRes.ok, `提升管理员失败: ${JSON.stringify(roleRes.raw)}`).toBe(true);
 
-        // 角色变更会递增 auth_epoch 并撤销旧会话（安全基线），因此重新登录周临渊
+        // 角色变更后登录周临渊并完成近期二步提权
         await loginViaUi(coPage, users.coAdmin.email, users.coAdmin.password, users.coAdmin.totp);
         await elevateSession(coPage, users.coAdmin.password, users.coAdmin.totp);
 
@@ -868,20 +879,14 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         });
         expect(modGrant.ok, `任命版主失败: ${JSON.stringify(modGrant.raw)}`).toBe(true);
 
-        // 许清禾登录并接受版主任命
-        {
-          const { ctx: modAcceptCtx, page: modAcceptPage } = await newCtx(browser);
-          try {
-            await loginViaUi(modAcceptPage, users.mod.email, users.mod.password, users.mod.totp);
-            await modAcceptPage.goto("/settings/moderation", { waitUntil: "networkidle" });
-            const acceptBtn = modAcceptPage.getByRole("button", { name: /接受任命/ }).first();
-            await expect(acceptBtn).toBeVisible({ timeout: 10_000 });
-            await acceptBtn.click();
-            await expect(modAcceptPage.getByText(/生效中|已接受/).first()).toBeVisible({ timeout: 10_000 });
-          } finally {
-            await modAcceptCtx.close();
-          }
-        }
+        // 许清禾登录并接受版主任命（接受任命会变更角色递增 auth_epoch 撤销旧会话，随后重新登录并发布单回复问答帖）
+        await loginViaUi(modStep3Page, users.mod.email, users.mod.password, users.mod.totp);
+        await modStep3Page.goto("/settings/moderation", { waitUntil: "networkidle" });
+        const acceptBtn = modStep3Page.getByRole("button", { name: /接受任命/ }).first();
+        await expect(acceptBtn).toBeVisible({ timeout: 10_000 });
+        await acceptBtn.click();
+        await expect(modStep3Page.getByText(/生效中|已接受/).first()).toBeVisible({ timeout: 10_000 });
+        await loginViaUi(modStep3Page, users.mod.email, users.mod.password, users.mod.totp);
 
         // 置顶欢迎帖（林栖）、旗舰帖（周临渊，作为楼主身份演示）、问答帖（单回复楼层范围验证）
         const t0 = await apiJson<{ id: string; version: number }>(ownerPage, "/api/topics", {
@@ -917,26 +922,20 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         await modAction(ownerPage, "feature", flagshipTopicId, t1.data!.version ?? 1, "优质深度经验分享", "topic");
 
         // 使用许清禾（版主）发布单回复问答帖，避免触发站长 60s 发帖冷却，同时覆盖不同楼主身份
-        const { ctx: modPostCtx, page: modPostPage } = await newCtx(browser);
-        try {
-          await loginViaUi(modPostPage, users.mod.email, users.mod.password, users.mod.totp);
-          const t2 = await apiJson<{ id: string; version: number }>(modPostPage, "/api/topics", {
-            method: "POST",
-            idempotencyKey: makeIdempotencyKey("t-single"),
-            body: {
-              categoryId: qaCatId,
-              title: TOPICS_SEED[2]!.title,
-              body: TOPICS_SEED[2]!.body,
-              tagIds: [],
-              aiAssisted: false,
-            },
-          });
-          expect(t2.ok, `发单回复问答帖失败: ${JSON.stringify(t2.raw)}`).toBe(true);
-          singleFloorTopicId = t2.data!.id;
-          topicIds.push(singleFloorTopicId);
-        } finally {
-          await modPostCtx.close();
-        }
+        const t2 = await apiJson<{ id: string; version: number }>(modStep3Page, "/api/topics", {
+          method: "POST",
+          idempotencyKey: makeIdempotencyKey("t-single"),
+          body: {
+            categoryId: qaCatId,
+            title: TOPICS_SEED[2]!.title,
+            body: TOPICS_SEED[2]!.body,
+            tagIds: [],
+            aiAssisted: false,
+          },
+        });
+        expect(t2.ok, `发单回复问答帖失败: ${JSON.stringify(t2.raw)}`).toBe(true);
+        singleFloorTopicId = t2.data!.id;
+        topicIds.push(singleFloorTopicId);
 
         // 若有待审核心主题，通过后台审核放行
         const qCore = await apiJson<{
@@ -994,7 +993,7 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           if (i === 3) archivedTopicId = tid;
         }
 
-        // 设置非新沙盒老成员的账号资历与成长层次（唐未眠保留新用户沙盒状态！）
+        // 设置非新沙盒老成员的账号资历与成长层次（唐未眠保留新用户沙盒状态！三引擎独立成员均设为非沙盒）
         const veterans: Array<[string, number, number, number]> = [
           [users.owner.id, 1850, 7, 18],
           [users.coAdmin.id, 1320, 6, 14],
@@ -1002,10 +1001,13 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           [users.chen.id, 640, 4, 8],
           [users.su.id, 420, 3, 5],
           [users.shen.id, 260, 2, 3],
+          [users.luCr.id, 340, 3, 4],
+          [users.guFf.id, 330, 3, 4],
+          [users.yeWk.id, 320, 3, 4],
         ];
         for (const [uid, xp, lvl, streak] of veterans) {
           await appPool.query(
-            `UPDATE "users" SET "created_at" = now() - interval '45 days', "sandbox_until" = now() - interval '1 day' WHERE "id" = $1`,
+            `UPDATE "users" SET "created_at" = now() - interval '45 days', "sandbox_until" = now() - interval '1 day', "received_likes" = GREATEST("received_likes", 5) WHERE "id" = $1`,
             [uid],
           );
           await appPool.query(
@@ -1028,13 +1030,33 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         await appPool.end();
         await ownerCtx.close();
         await coCtx.close();
+        await modStep3Ctx.close();
       }
     }
 
-    // 4. 添加评论、OP 追加、点赞/收藏/关注、重建搜索索引、创建 3 条举报、验证楼层范围
+    // 4. 添加评论、OP 追加、点赞/收藏/关注、重建搜索索引、创建 3 条演示举报 + 3 条三引擎独立举报、验证楼层范围
     let flagshipJumpWarn = "";
     let flagshipJumpDeny = "";
     let commentByChenId = "";
+    let chromiumReportCaseId = "";
+    let firefoxReportCaseId = "";
+    let webkitReportCaseId = "";
+    const crossEngineTopicId = topicIds[6]!;
+    const chromiumReportTopicId = topicIds[7]!;
+    const firefoxReportTopicId = topicIds[9]!;
+    const webkitReportTopicId = topicIds[10]!;
+    expect(
+      new Set([
+        topicIds[0],
+        archivedTopicId,
+        topicIds[4],
+        crossEngineTopicId,
+        chromiumReportTopicId,
+        firefoxReportTopicId,
+        webkitReportTopicId,
+      ]).size,
+      "第 4 节举报主题、跨引擎抽奖主题与三引擎独立举报主题必须完全互不重复",
+    ).toBe(7);
     {
       const { ctx: ownerCtx, page: ownerPage } = await newCtx(browser);
       const { ctx: coCtx, page: coPage } = await newCtx(browser);
@@ -1083,8 +1105,8 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           },
         });
 
-        // 单条回复主题：使用苏明澈回复 1 条（避免触发陈知行 10s 回复冷却） -> 核验 `#1` 楼层区间与 `only_op=1` 空态区间提示！
-        await new Promise((r) => setTimeout(r, 11_000));
+        // 单条回复主题：使用苏明澈回复 1 条（等待非沙盒成员 15s 回复冷却） -> 核验 `#1` 楼层区间与 `only_op=1` 空态区间提示！
+        await new Promise((r) => setTimeout(r, 16_000));
         await apiJson(suPage, `/api/topics/${singleFloorTopicId}/comments`, {
           method: "POST",
           idempotencyKey: makeIdempotencyKey("c-single"),
@@ -1175,7 +1197,7 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           },
         );
 
-        // 创建 3 条真实举报（供版主工作台截图 + Firefox + WebKit 各处理 1 条）
+        // 创建 3 条演示举报（供版主工作台截图预览）
         await apiJson(chenPage, "/api/reports", {
           method: "POST",
           idempotencyKey: makeIdempotencyKey("rpt-1"),
@@ -1191,6 +1213,50 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           idempotencyKey: makeIdempotencyKey("rpt-3"),
           body: { targetType: "topic", targetId: topicIds[4] || topicIds[0]!, reason: "other", detail: "请核查分类归属。" },
         });
+
+        // 三引擎独立举报：陆怀远 / 顾清晏 / 叶知秋分别对 general 分类 3 条不同公开主题提交举报（作者均非许清禾、非举报人、不与前 3 条重复）
+        const submitEngineReport = async (
+          reporter: { email: string; password: string; name: string },
+          targetTopicId: string,
+          detail: string,
+        ): Promise<string> => {
+          const { ctx: rCtx, page: rPage } = await newCtx(browser);
+          try {
+            await loginViaUi(rPage, reporter.email, reporter.password);
+            const rpt = await apiJson<{ caseId?: string }>(rPage, "/api/reports", {
+              method: "POST",
+              idempotencyKey: makeIdempotencyKey(`rpt-ce-${targetTopicId}`),
+              body: { targetType: "topic", targetId: targetTopicId, reason: "other", detail },
+            });
+            expect(
+              rpt.ok && Boolean(rpt.data?.caseId),
+              `${reporter.name} 提交跨引擎举报失败: ${JSON.stringify(rpt.raw)}`,
+            ).toBe(true);
+            return rpt.data!.caseId!;
+          } finally {
+            await rCtx.close();
+          }
+        };
+
+        chromiumReportCaseId = await submitEngineReport(
+          users.luCr,
+          chromiumReportTopicId,
+          "Chromium 跨引擎核验：请版主复核本帖容器优化数据标注是否清晰。",
+        );
+        firefoxReportCaseId = await submitEngineReport(
+          users.guFf,
+          firefoxReportTopicId,
+          "Firefox 跨引擎核验：请版主确认本帖多浏览器提速步骤表述准确。",
+        );
+        webkitReportCaseId = await submitEngineReport(
+          users.yeWk,
+          webkitReportTopicId,
+          "WebKit 跨引擎核验：请版主检查本帖暗色模式对比度建议是否符合社区指引。",
+        );
+        expect(
+          new Set([chromiumReportCaseId, firefoxReportCaseId, webkitReportCaseId]).size,
+          "三引擎独立举报必须生成 3 个不同的 caseId",
+        ).toBe(3);
       } finally {
         await ownerCtx.close();
         await coCtx.close();
@@ -1200,19 +1266,23 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
       }
     }
 
-    // 5. 4 种抽奖模式全闭环 + 双管理员禁自审 + 评论参抽全状态机 + 真实调度开奖 + 领奖页
+    // 5. 4 种抽奖模式全闭环 + 双管理员禁自审 + 评论参抽全状态机 + 全新自动到期开奖与真实领奖闭环 + 跨引擎保持 open 口令活动
     let phraseGiveawayId = "";
     let buttonGiveawayId = "";
     let commentModeGiveawayId = "";
     let keywordGiveawayId = "";
+    let autoDrawGiveawayId = "";
+    let crossEnginePhraseGiveawayId = "";
     const phraseText = "向山野与开源致敬";
     const keywordText = "轻量化";
+    const crossEnginePhraseText = "山野同行跨引擎核验";
 
     {
       const { ctx: ownerCtx, page: ownerPage } = await newCtx(browser);
       const { ctx: coCtx, page: coPage } = await newCtx(browser);
       const { ctx: shenCtx, page: shenPage } = await newCtx(browser);
       const { ctx: tangCtx, page: tangPage } = await newCtx(browser);
+      const { ctx: chenCtx2, page: chenPage2 } = await newCtx(browser, { width: 1440, height: 900 });
       try {
         await loginViaUi(ownerPage, users.owner.email, users.owner.password, users.owner.totp);
         await elevateSession(ownerPage, users.owner.password, users.owner.totp);
@@ -1443,9 +1513,11 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           ifMatchVersion: kwRes.data!.version,
           idempotencyKey: makeIdempotencyKey("sub-kw"),
         });
+        let shenLoggedIn = false;
         if (!kwSubmitCheck.ok) {
           // topicIds[5] 的作者 index = 5 % 6 = 5 (shen)
           await loginViaUi(shenPage, users.shen.email, users.shen.password);
+          shenLoggedIn = true;
           const kwDetForPerm = await apiJson<{ version: number }>(ownerPage, `/api/giveaways/${keywordGiveawayId}`);
           const kwPerm = await apiJson(shenPage, `/api/giveaways/${keywordGiveawayId}/topic-permission`, {
             method: "POST",
@@ -1527,7 +1599,10 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         }
 
         // (a) 沈砚登录 -> 普通评论不参抽
-        await loginViaUi(shenPage, users.shen.email, users.shen.password);
+        if (!shenLoggedIn) {
+          await loginViaUi(shenPage, users.shen.email, users.shen.password);
+          shenLoggedIn = true;
+        }
         await shenPage.goto(`/t/${flagshipTopicId}`, { waitUntil: "networkidle" });
         const fillBtn = shenPage.getByRole("button", { name: "填入回复框" });
         await expect(fillBtn).toBeVisible({ timeout: 10_000 });
@@ -1554,7 +1629,7 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         expect(countAfterPlain, "普通评论不得入池").toBe(0);
 
         // (b) 沈砚口令参抽 -> 若待审则验证发起人强回避 + 第二管理员审核放行且案件同步关闭 -> 入池为 1、记录私有票号
-        await new Promise((r) => setTimeout(r, 11_000));
+        await new Promise((r) => setTimeout(r, 16_000));
         await fillBtn.click();
         await shenPage.getByLabel(/我已阅读活动规则并符合参与条件/).check();
         const shenEntryComment = await submitCommentAndWait(shenPage, "回复并参加抽奖");
@@ -1618,7 +1693,7 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         expect(shenPart.ok && Boolean(shenPart.data?.ticket), `沈砚应获唯一私有票号: ${JSON.stringify(shenPart.raw)}`).toBe(true);
 
         // (c) 沈砚重复参与不重计票（经真实评论接口再提交一次参抽）
-        await new Promise((r) => setTimeout(r, 11_000)); // 等回复冷却 10s
+        await new Promise((r) => setTimeout(r, 16_000)); // 等非沙盒回复冷却 15s
         const dupJoin = await apiJson<{ id?: string; status?: string; version?: number }>(
           shenPage,
           `/api/topics/${flagshipTopicId}/comments`,
@@ -1667,30 +1742,25 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         const afterWdTxt = await shenPage.locator("main").innerText();
         expect(afterWdTxt, "退出报名不应删除已发评论").toContain("RSC 边界");
 
-        // (e) 陈知行（非沙盒）正式入池（若环境无 Turnstile 触发复核则由第二管理员审核放行，不跳过入池断言）
-        const { ctx: chenCtx2, page: chenPage2 } = await newCtx(browser);
-        try {
-          await loginViaUi(chenPage2, users.chen.email, users.chen.password);
-          await chenPage2.goto(`/t/${flagshipTopicId}`, { waitUntil: "networkidle" });
-          await chenPage2.getByRole("button", { name: "填入回复框" }).click();
-          await chenPage2.getByLabel(/我已阅读活动规则并符合参与条件/).check();
-          const chenComment = await submitCommentAndWait(chenPage2, "回复并参加抽奖");
-          if (chenComment.status === "pending_review") {
-            const approveChen = await modAction(
-              coPage,
-              "approve",
-              chenComment.id,
-              chenComment.version ?? 1,
-              "陈知行合规评论复核通过入池",
-              "comment",
-            );
-            expect(approveChen.ok, `审核通过陈知行评论失败: ${JSON.stringify(approveChen.raw)}`).toBe(true);
-          } else {
-            expect(chenComment.status).toBe("published");
-            await expect(chenPage2.getByText(/已参与|私有票号/).first()).toBeVisible({ timeout: 15_000 });
-          }
-        } finally {
-          await chenCtx2.close();
+        // (e) 陈知行（非沙盒）正式入池（保持未提权登录会话，稍后复用于 (i) 自动开奖验证真实 UI 提权跳回流程）
+        await loginViaUi(chenPage2, users.chen.email, users.chen.password);
+        await chenPage2.goto(`/t/${flagshipTopicId}`, { waitUntil: "networkidle" });
+        await chenPage2.getByRole("button", { name: "填入回复框" }).click();
+        await chenPage2.getByLabel(/我已阅读活动规则并符合参与条件/).check();
+        const chenComment = await submitCommentAndWait(chenPage2, "回复并参加抽奖");
+        if (chenComment.status === "pending_review") {
+          const approveChen = await modAction(
+            coPage,
+            "approve",
+            chenComment.id,
+            chenComment.version ?? 1,
+            "陈知行合规评论复核通过入池",
+            "comment",
+          );
+          expect(approveChen.ok, `审核通过陈知行评论失败: ${JSON.stringify(approveChen.raw)}`).toBe(true);
+        } else {
+          expect(chenComment.status).toBe("published");
+          await expect(chenPage2.getByText(/已参与|私有票号/).first()).toBeVisible({ timeout: 15_000 });
         }
         const afterChen = await apiJson<{ entryCount: number }>(
           ownerPage,
@@ -1876,47 +1946,448 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           },
         );
 
-        // 核验结果公示（使用 admin/giveaways 或 /giveaways/[id] 的真实渲染）
+        // 核验结果公示（使用 /giveaways/[id] 的真实渲染）
         await tangPage.goto(`/giveaways/${phraseGiveawayId}`, { waitUntil: "networkidle" });
         const resultTxt = await tangPage.locator("main").innerText();
         expect(resultTxt, "开奖后详情应显示已开奖/结果公示").toMatch(/已开奖|开奖结果|中奖|履约中/);
 
-        // 找出真实中奖者（陈知行或唐未眠），验证站内通知与领奖页
-        const { ctx: chenCtx3, page: chenPage3 } = await newCtx(browser);
-        try {
-          await loginViaUi(chenPage3, users.chen.email, users.chen.password);
-          await chenPage3.goto(`/me/giveaways/${phraseGiveawayId}/claim`, { waitUntil: "networkidle" });
-          const chenClaimTxt = await chenPage3.locator("main").innerText();
-          const winnerPage =
-            chenClaimTxt.includes("立即领取") || chenClaimTxt.includes("待领取") ? chenPage3 : tangPage;
-          if (winnerPage === tangPage) {
-            await tangPage.goto(`/me/giveaways/${phraseGiveawayId}/claim`, { waitUntil: "networkidle" });
+        // (i) 全新隔离自动到期开奖活动 autoDrawGiveawayId：真实独立 Worker 自动开奖 + 精确识别唯一中奖/未中奖者 + 通知精确断言 + 真实 UI 再认证领奖全闭环
+        {
+          // 刷新两位管理员的近期二步提权，避免 5 分钟有效期过期
+          await elevateSession(ownerPage, users.owner.password, users.owner.totp);
+          await elevateSession(coPage, users.coAdmin.password, users.coAdmin.totp);
+
+          // 准备陈知行（复用上方未提权会话）与苏明澈的干净登录会话（均不预先 reauth，以便验证中奖者真实 UI 提权跳回流程）
+          const chenAutoPage = chenPage2;
+          const { ctx: suAutoCtx, page: suAutoPage } = await newCtx(browser, { width: 1440, height: 900 });
+          try {
+            await loginViaUi(suAutoPage, users.su.email, users.su.password);
+
+            const autoTitle = "秋季徒步路书电子兑换码自动开奖验收";
+            const autoPrizeLabel = "开源路书纪念兑换码";
+            const autoSecretCode = "RC315-TRAIL-BOOK-2026";
+            const autoNowMs = Date.now();
+
+            const autoDraft = await apiJson<{ id: string; version: number }>(
+              ownerPage,
+              "/api/giveaways?official=1",
+              {
+                method: "POST",
+                idempotencyKey: makeIdempotencyKey("ga-autodraw-draft"),
+                body: {
+                  fields: {
+                    title: autoTitle,
+                    description: "用于验证独立后台 Worker 正常到期自动快照、开奖、站内通知与真实 UI 近期再认证领奖全闭环的官方活动。",
+                    startsAt: new Date(autoNowMs - 2 * 3600_000).toISOString(),
+                    closesAt: new Date(autoNowMs + 25_000).toISOString(),
+                    drawAt: new Date(autoNowMs + 27_000).toISOString(),
+                    limit: 10,
+                    minimum: 2,
+                    eligibility: { minLevel: 1, minAccountDays: 0 },
+                    prizes: [{ kind: "code", label: autoPrizeLabel, quantity: 1 }],
+                    contact: "站内联系林栖",
+                    rulesText: "每人限免费报名一次，由后台独立定时任务到期自动随机开奖。",
+                    entryPolicy: { mode: "button", allowOp: false, resultVisibility: "masked" },
+                  },
+                },
+              },
+            );
+            expect(autoDraft.ok, `创建自动开奖活动失败: ${JSON.stringify(autoDraft.raw)}`).toBe(true);
+            autoDrawGiveawayId = autoDraft.data!.id;
+
+            const autoStock = await apiJson(ownerPage, `/api/giveaways/${autoDrawGiveawayId}/stock`, {
+              method: "POST",
+              idempotencyKey: makeIdempotencyKey("ga-autodraw-stock"),
+              body: { codes: [autoSecretCode] },
+            });
+            expect(autoStock.ok, `录入自动开奖兑换码库存失败: ${JSON.stringify(autoStock.raw)}`).toBe(true);
+
+            const autoSub = await apiJson<{ version: number }>(
+              ownerPage,
+              `/api/giveaways/${autoDrawGiveawayId}/submit`,
+              {
+                method: "POST",
+                ifMatchVersion: autoDraft.data!.version,
+                idempotencyKey: makeIdempotencyKey("ga-autodraw-sub"),
+              },
+            );
+            expect(autoSub.ok, `提审自动开奖活动失败: ${JSON.stringify(autoSub.raw)}`).toBe(true);
+
+            const autoAppr = await apiJson<{ status?: string; state?: string }>(
+              coPage,
+              `/api/admin/giveaways/${autoDrawGiveawayId}/review`,
+              {
+                method: "POST",
+                ifMatchVersion: autoSub.data!.version,
+                idempotencyKey: makeIdempotencyKey("ga-autodraw-appr"),
+                body: { decision: "approve", reason: "双管理员复核通过自动到期开奖活动" },
+              },
+            );
+            expect(autoAppr.ok, `审核自动开奖活动失败: ${JSON.stringify(autoAppr.raw)}`).toBe(true);
+            expect(autoAppr.data?.status ?? autoAppr.data?.state, "自动开奖活动审批后应直接进入 open").toBe("open");
+
+            // 陈知行与苏明澈在截止前通过真实 UI 完成报名
+            const enterAutoGiveaway = async (p: Page, who: string) => {
+              await p.goto(`/giveaways/${autoDrawGiveawayId}`, { waitUntil: "networkidle" });
+              await acceptCookieIfVisible(p);
+              const cb = p.locator("input[type='checkbox']").first();
+              await expect(cb).toBeVisible({ timeout: 10_000 });
+              await cb.check();
+              const enterBtn = p.getByRole("button", { name: /立即报名|免费报名|确认报名/ });
+              await expect(enterBtn).toBeVisible({ timeout: 10_000 });
+              const [resp] = await Promise.all([
+                p.waitForResponse(
+                  (r) =>
+                    r.url().includes(`/api/giveaways/${autoDrawGiveawayId}/enter`) &&
+                    r.request().method() === "POST",
+                  { timeout: 15_000 },
+                ),
+                enterBtn.click(),
+              ]);
+              expect(resp.status(), `${who} 报名自动开奖活动应返回 HTTP 200`).toBe(200);
+              await expect(p.getByText(/报名成功|已成功参与|私有票号/).first()).toBeVisible({ timeout: 10_000 });
+            };
+
+            await enterAutoGiveaway(chenAutoPage, "陈知行");
+            await enterAutoGiveaway(suAutoPage, "苏明澈");
+
+            const preDrawDetail = await apiJson<{ entryCount: number; state: string }>(
+              ownerPage,
+              `/api/giveaways/${autoDrawGiveawayId}`,
+            );
+            expect(preDrawDetail.ok).toBe(true);
+            expect(preDrawDetail.data?.entryCount, "自动开奖活动有效报名人数应精确为 2").toBe(2);
+
+            // 正常到期自动开奖：绝不调用 tsx -e 假时钟！轮询等待真实后台 Worker 推进至 fulfilling（最长 55s）
+            const pollDeadline = Date.now() + 55_000;
+            let polledState = preDrawDetail.data?.state ?? "";
+            while (Date.now() < pollDeadline) {
+              const st = await apiJson<{ state: string }>(ownerPage, `/api/giveaways/${autoDrawGiveawayId}`);
+              polledState = st.data?.state ?? "";
+              if (polledState === "fulfilling") break;
+              if (polledState === "closed" || polledState === "cancelled") {
+                throw new Error(`自动到期开奖活动意外进入终态 ${polledState}: ${JSON.stringify(st.raw)}`);
+              }
+              await new Promise((r) => setTimeout(r, 1000));
+            }
+            expect(polledState, "独立 Worker 应在 55s 内正常到期自动完成快照并开奖至 fulfilling").toBe("fulfilling");
+
+            // 精确识别唯一中奖者与唯一未中奖者（严禁文本模糊包含匹配）
+            interface AccountGiveawayDetail {
+              giveaway: { id: string; title: string; state: string };
+              entry: { ticketTail: string; state: string } | null;
+              award: {
+                id: string;
+                status: string;
+                kind: string;
+                label: string;
+                claimedAt: string | null;
+              } | null;
+            }
+            const chenAcc = await apiJson<AccountGiveawayDetail>(
+              chenAutoPage,
+              `/api/account/giveaways/${autoDrawGiveawayId}`,
+            );
+            const suAcc = await apiJson<AccountGiveawayDetail>(
+              suAutoPage,
+              `/api/account/giveaways/${autoDrawGiveawayId}`,
+            );
+            expect(chenAcc.ok, `读取陈知行活动结果失败: ${JSON.stringify(chenAcc.raw)}`).toBe(true);
+            expect(suAcc.ok, `读取苏明澈活动结果失败: ${JSON.stringify(suAcc.raw)}`).toBe(true);
+
+            const entrants = [
+              { user: users.chen, page: chenAutoPage, detail: chenAcc.data! },
+              { user: users.su, page: suAutoPage, detail: suAcc.data! },
+            ];
+            const winners = entrants.filter(
+              (item) =>
+                item.detail.entry?.state === "won" &&
+                item.detail.award !== null &&
+                item.detail.award.status === "offered",
+            );
+            const nonWinners = entrants.filter(
+              (item) => item.detail.entry?.state === "not_selected" && item.detail.award === null,
+            );
+            expect(
+              winners,
+              `应精确有 1 位中奖者(won+offered): ${JSON.stringify(entrants.map((e) => ({ name: e.user.name, detail: e.detail })))}`,
+            ).toHaveLength(1);
+            expect(
+              nonWinners,
+              `应精确有 1 位未中奖者(not_selected+null): ${JSON.stringify(entrants.map((e) => ({ name: e.user.name, detail: e.detail })))}`,
+            ).toHaveLength(1);
+
+            const winner = winners[0]!;
+            const nonWinner = nonWinners[0]!;
+            const winnerAwardId = winner.detail.award!.id;
+
+            // 未中奖者领奖页断言 + 截图 17c + 通知断言 + 越权拒领 404
+            await nonWinner.page.goto(`/me/giveaways/${autoDrawGiveawayId}/claim`, { waitUntil: "networkidle" });
+            const nonWinnerSection = nonWinner.page.locator(
+              '[data-testid="award-claim-none"][data-entry-state="not_selected"]',
+            );
+            await expect(nonWinnerSection).toBeVisible({ timeout: 15_000 });
+            await expect(nonWinner.page.locator('[data-testid="award-claim-card"]')).toHaveCount(0);
+            await expect(nonWinner.page.getByRole("button", { name: "确认领取", exact: true })).toHaveCount(0);
+            const nonWinnerText = await nonWinnerSection.innerText();
+            expect(nonWinnerText, "未中奖页应展示中文状态「当前状态：未中奖」").toContain("当前状态：未中奖");
+            expect(nonWinnerText, "未中奖页严禁泄漏英文枚举 not_selected").not.toContain("not_selected");
+            await saveShot(nonWinner.page, "17c-giveaway-not-selected.png", {
+              section: "前台",
+              title: "领奖页未中奖态（全中文状态）",
+              route: `/me/giveaways/${autoDrawGiveawayId}/claim`,
+              theme: "浅色",
+              role: `未中奖成员（${nonWinner.user.name}）`,
+            });
+
+            await nonWinner.page.goto("/notifications", { waitUntil: "networkidle" });
+            await expect(nonWinner.page.locator("main")).toContainText("开奖结果已公布（未中奖/候补）", {
+              timeout: 15_000,
+            });
+            await expect(nonWinner.page.locator("main")).toContainText(autoTitle);
+
+            await elevateSession(nonWinner.page, nonWinner.user.password);
+            const forbiddenClaim = await apiJson(nonWinner.page, `/api/awards/${winnerAwardId}/claim`, {
+              method: "POST",
+              idempotencyKey: makeIdempotencyKey("rc315-forbid-claim"),
+              body: {},
+            });
+            expect(
+              forbiddenClaim.status,
+              `未中奖者越权领取他人奖品必须返回 404: ${JSON.stringify(forbiddenClaim.raw)}`,
+            ).toBe(404);
+            expect(forbiddenClaim.ok).toBe(false);
+
+            // 中奖者通知精确断言 + 截图 09-notifications.png + 点击跳转领奖页
+            await winner.page.goto("/notifications", { waitUntil: "networkidle" });
+            const winnerNotifMain = winner.page.locator("main");
+            await expect(winnerNotifMain).toContainText("恭喜中奖！请按时领取奖品", { timeout: 15_000 });
+            await expect(winnerNotifMain).toContainText(autoTitle);
+            await expect(winnerNotifMain).toContainText(autoPrizeLabel);
+            const claimNotifLink = winner.page
+              .locator(`a[href="/me/giveaways/${autoDrawGiveawayId}/claim"]`, {
+                hasText: "恭喜中奖！请按时领取奖品",
+              })
+              .first();
+            await expect(claimNotifLink).toBeVisible({ timeout: 10_000 });
+            await saveShot(winner.page, "09-notifications.png", {
+              section: "前台",
+              title: "消息通知（含自动开奖精确中奖通知与领奖链接）",
+              route: "/notifications",
+              theme: "浅色",
+              role: `中奖成员（${winner.user.name}）`,
+            });
+
+            // 点击中奖通知链接进入领奖页 -> 校验待领取态并拍摄 17-giveaway-claim.png + 同步复制 17a-giveaway-claim-offered.png
+            await claimNotifLink.click();
+            await winner.page.waitForURL(new RegExp(`/me/giveaways/${autoDrawGiveawayId}/claim`), {
+              timeout: 15_000,
+            });
+            await winner.page.waitForLoadState("networkidle");
+
+            const offeredCard = winner.page.locator(
+              `[data-testid="award-claim-card"][data-award-id="${winnerAwardId}"][data-award-status="offered"][data-award-kind="code"]`,
+            );
+            await expect(offeredCard).toBeVisible({ timeout: 15_000 });
+            const claimBtn = offeredCard.getByRole("button", { name: "确认领取", exact: true });
+            await expect(claimBtn).toBeVisible({ timeout: 10_000 });
+            await saveShot(winner.page, "17-giveaway-claim.png", {
+              section: "前台",
+              title: "中奖与领奖页（真实中奖待领取态）",
+              route: `/me/giveaways/${autoDrawGiveawayId}/claim`,
+              theme: "浅色",
+              role: `中奖成员（${winner.user.name}）`,
+            });
+            fs.copyFileSync(
+              path.join(OUT_DIR, "17-giveaway-claim.png"),
+              path.join(OUT_DIR, "17a-giveaway-claim-offered.png"),
+            );
+            shots.push({
+              file: "17a-giveaway-claim-offered.png",
+              section: "前台",
+              title: "中奖与领奖页（待领取态 offered）",
+              route: `/me/giveaways/${autoDrawGiveawayId}/claim`,
+              viewport: "1440×900",
+              theme: "浅色",
+              role: `中奖成员（${winner.user.name}）`,
+              status: "PASS",
+            });
+
+            // 未提权先点一次「确认领取」-> 出现 role="alert" -> 点击前往安全页完成近期身份再认证并自动跳回领奖页
+            await claimBtn.click();
+            const reauthAlert = offeredCard.getByRole("alert");
+            await expect(reauthAlert).toBeVisible({ timeout: 10_000 });
+            const reauthLink = reauthAlert.getByRole("link", { name: "前往完成近期身份再认证 →" });
+            await expect(reauthLink).toBeVisible({ timeout: 10_000 });
+            await reauthLink.click();
+            await winner.page.waitForURL(/\/settings\/security\?returnTo=/, { timeout: 15_000 });
+            await winner.page.waitForLoadState("networkidle");
+
+            const reauthPwdInput = winner.page.locator("#reauth-password");
+            await expect(reauthPwdInput).toBeVisible({ timeout: 10_000 });
+            await reauthPwdInput.fill(winner.user.password);
+            await expect(reauthPwdInput).toHaveValue(winner.user.password);
+            const unlockBtn = winner.page.getByRole("button", { name: "验证并解锁 5 分钟", exact: true });
+            const [reauthResp] = await Promise.all([
+              winner.page.waitForResponse(
+                (r) => r.url().includes("/api/auth/reauth") && r.request().method() === "POST",
+                { timeout: 15_000 },
+              ),
+              unlockBtn.click(),
+            ]);
+            expect(reauthResp.status(), "安全页提交近期身份再认证应返回 200").toBe(200);
+            await winner.page.waitForURL(new RegExp(`/me/giveaways/${autoDrawGiveawayId}/claim`), {
+              timeout: 15_000,
+            });
+            await winner.page.waitForLoadState("networkidle");
+
+            // 跳回后再次点击「确认领取」并等待 POST /api/awards/${winnerAwardId}/claim 200
+            const offeredCardAgain = winner.page.locator(
+              `[data-testid="award-claim-card"][data-award-id="${winnerAwardId}"][data-award-status="offered"]`,
+            );
+            await expect(offeredCardAgain).toBeVisible({ timeout: 15_000 });
+            const [claimResp] = await Promise.all([
+              winner.page.waitForResponse(
+                (r) => r.url().includes(`/api/awards/${winnerAwardId}/claim`) && r.request().method() === "POST",
+                { timeout: 15_000 },
+              ),
+              offeredCardAgain.getByRole("button", { name: "确认领取", exact: true }).click(),
+            ]);
+            expect(claimResp.status(), "真实界面确认领取应返回 HTTP 200").toBe(200);
+
+            const claimedCard = winner.page.locator(
+              `[data-testid="award-claim-card"][data-award-id="${winnerAwardId}"][data-award-status="claimed"]`,
+            );
+            await expect(claimedCard).toBeVisible({ timeout: 15_000 });
+            await expect(claimedCard).toContainText("已领取待履约");
+            await expect(claimedCard).toContainText("领取成功");
+            await expect(claimedCard.getByRole("button", { name: "确认领取", exact: true })).toHaveCount(0);
+            const revealBtn = claimedCard.getByRole("button", { name: "查看兑换码", exact: true });
+            await expect(revealBtn).toBeVisible({ timeout: 10_000 });
+            await expect(winner.page.getByTestId("revealed-code")).toHaveCount(0);
+
+            // 未展开明文码前拍摄脱敏已领取截图 17b-giveaway-claimed.png
+            await saveShot(winner.page, "17b-giveaway-claimed.png", {
+              section: "前台",
+              title: "中奖与领奖页（已领取待履约脱敏态）",
+              route: `/me/giveaways/${autoDrawGiveawayId}/claim`,
+              theme: "浅色",
+              role: `中奖成员（${winner.user.name}）`,
+            });
+
+            // 展开兑换码验证精确明文 + 权威 API 落库态 + 刷新持久态 + 全新幂等键重复领奖幂等
+            const [revealResp] = await Promise.all([
+              winner.page.waitForResponse(
+                (r) => r.url().includes(`/api/awards/${winnerAwardId}/reveal`) && r.request().method() === "POST",
+                { timeout: 15_000 },
+              ),
+              revealBtn.click(),
+            ]);
+            expect(revealResp.status(), "查看兑换码应返回 HTTP 200").toBe(200);
+            await expect(winner.page.getByTestId("revealed-code")).toHaveText(autoSecretCode, {
+              timeout: 10_000,
+            });
+
+            const winnerAccAfter = await apiJson<AccountGiveawayDetail>(
+              winner.page,
+              `/api/account/giveaways/${autoDrawGiveawayId}`,
+            );
+            expect(winnerAccAfter.ok).toBe(true);
+            expect(winnerAccAfter.data?.award?.status).toBe("claimed");
+            expect(winnerAccAfter.data?.award?.claimedAt).toBeTruthy();
+
+            await winner.page.reload({ waitUntil: "networkidle" });
+            await expect(
+              winner.page.locator(
+                `[data-testid="award-claim-card"][data-award-id="${winnerAwardId}"][data-award-status="claimed"]`,
+              ),
+            ).toBeVisible({ timeout: 15_000 });
+            await expect(winner.page.locator('[data-testid="award-claim-card"]')).toContainText("已领取待履约");
+
+            const idemClaimRes = await apiJson<{ id: string; status: string }>(
+              winner.page,
+              `/api/awards/${winnerAwardId}/claim`,
+              {
+                method: "POST",
+                idempotencyKey: makeIdempotencyKey("rc315-idem-claim"),
+                body: {},
+              },
+            );
+            expect(
+              idemClaimRes.status,
+              `使用全新 Idempotency-Key 重复领取应幂等返回 200: ${JSON.stringify(idemClaimRes.raw)}`,
+            ).toBe(200);
+            expect(idemClaimRes.ok).toBe(true);
+            expect(idemClaimRes.data?.status).toBe("claimed");
+          } finally {
+            await suAutoCtx.close();
           }
-          await saveShot(winnerPage, "17-giveaway-claim.png", {
-            section: "前台",
-            title: "中奖与领奖页",
-            route: `/me/giveaways/${phraseGiveawayId}/claim`,
-            theme: "浅色",
-            role: winnerPage === chenPage3 ? "中奖成员（陈知行）" : "中奖成员（唐未眠）",
-          });
-          await winnerPage.goto("/notifications", { waitUntil: "networkidle" });
-          const notifTxt = await winnerPage.locator("main").innerText();
-          expect(notifTxt.length).toBeGreaterThan(0);
-          await saveShot(winnerPage, "09-notifications.png", {
-            section: "前台",
-            title: "消息通知（含抽奖/互动通知）",
-            route: "/notifications",
-            theme: "浅色",
-            role: winnerPage === chenPage3 ? "中奖成员（陈知行）" : "中奖成员（唐未眠）",
-          });
-        } finally {
-          await chenCtx3.close();
+
+          // (j) 新建 1 场保持 open 态的指定口令评论抽奖供三引擎（Chromium/Firefox/WebKit）交叉回归使用
+          const ceNowMs = Date.now();
+          const ceDraft = await apiJson<{ id: string; version: number }>(
+            ownerPage,
+            "/api/giveaways?official=1",
+            {
+              method: "POST",
+              idempotencyKey: makeIdempotencyKey("ga-ce-phrase"),
+              body: {
+                fields: {
+                  title: "山野同行跨引擎口令抽奖核验",
+                  description: "供 Chromium / Firefox / WebKit 三引擎独立成员验证普通回复不入池与指定口令入池的长期开放官方活动。",
+                  topicId: crossEngineTopicId,
+                  startsAt: new Date(ceNowMs - 5 * 60_000).toISOString(),
+                  closesAt: new Date(ceNowMs + 24 * 3600_000).toISOString(),
+                  drawAt: new Date(ceNowMs + 24 * 3600_000 + 30 * 60_000).toISOString(),
+                  limit: 100,
+                  minimum: 1,
+                  eligibility: { minLevel: 1, minAccountDays: 0 },
+                  prizes: [{ kind: "badge", label: "跨引擎同行纪念徽章", quantity: 3, badgeSlug: "seed_member" }],
+                  contact: "站内联系林栖",
+                  rulesText: `回复指定口令「${crossEnginePhraseText}」并勾选规则即可免费参与，每人限一票。`,
+                  entryPolicy: {
+                    mode: "phrase",
+                    phrase: crossEnginePhraseText,
+                    allowOp: false,
+                    resultVisibility: "masked",
+                  },
+                },
+              },
+            },
+          );
+          expect(ceDraft.ok, `创建跨引擎口令抽奖失败: ${JSON.stringify(ceDraft.raw)}`).toBe(true);
+          crossEnginePhraseGiveawayId = ceDraft.data!.id;
+
+          const ceSub = await apiJson<{ version: number }>(
+            ownerPage,
+            `/api/giveaways/${crossEnginePhraseGiveawayId}/submit`,
+            {
+              method: "POST",
+              ifMatchVersion: ceDraft.data!.version,
+              idempotencyKey: makeIdempotencyKey("sub-ce-phrase"),
+            },
+          );
+          expect(ceSub.ok, `提审跨引擎口令抽奖失败: ${JSON.stringify(ceSub.raw)}`).toBe(true);
+
+          const ceAppr = await apiJson<{ status?: string; state?: string }>(
+            coPage,
+            `/api/admin/giveaways/${crossEnginePhraseGiveawayId}/review`,
+            {
+              method: "POST",
+              ifMatchVersion: ceSub.data!.version,
+              idempotencyKey: makeIdempotencyKey("appr-ce-phrase"),
+              body: { decision: "approve", reason: "双管理员复核通过三引擎长期开放口令抽奖" },
+            },
+          );
+          expect(ceAppr.ok, `审核跨引擎口令抽奖失败: ${JSON.stringify(ceAppr.raw)}`).toBe(true);
+          expect(ceAppr.data?.status ?? ceAppr.data?.state, "跨引擎口令抽奖应进入 open 态").toBe("open");
         }
       } finally {
         await ownerCtx.close();
         await coCtx.close();
         await shenCtx.close();
         await tangCtx.close();
+        await chenCtx2.close();
       }
     }
 
@@ -2355,28 +2826,40 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           role: "站点所有者（林栖）",
         });
 
-        // 验证 /admin/settings 可视化表单修改、保存草稿并发布（不打开高级 JSON <details>！）
+        // 验证 /admin/settings 可视化表单修改、保存草稿（校验中文差异预览并截图 29-admin-settings.png）再发布（不打开高级 JSON <details>！）
         await page.goto("/admin/settings", { waitUntil: "networkidle" });
         const settingsTxt = await page.locator("main").innerText();
         expect(settingsTxt, "/admin/settings 不应显示裸 published").not.toMatch(/\bpublished\b/i);
-        await saveShot(page, "29-admin-settings.png", {
-          section: "管理",
-          title: "可视化站点设置（无裸 JSON）",
-          route: "/admin/settings",
-          theme: "浅色",
-          role: "站点所有者（林栖）",
-        });
         const descInput = page.locator("main textarea").first();
         await expect(descInput).toBeVisible({ timeout: 10_000 });
         await descInput.fill("山野同行 · 聚焦工程实践、户外徒步、界面设计与开源协作的中文社区。");
         await page.getByRole("button", { name: "校验并存为草稿" }).click();
         const draftDlg = page.getByRole("dialog");
-        await draftDlg.locator("textarea").first().fill("RC.3.12 可视化表单草稿校验");
+        await draftDlg.locator("textarea").first().fill("RC.3.15 可视化表单草稿校验与中文差异预览验收");
         await draftDlg.getByRole("button", { name: /确认执行/ }).click();
-        await expect(page.getByText(/草稿已校验并保存|差异预览/).first()).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByText(/草稿差异预览/).first()).toBeVisible({ timeout: 15_000 });
+        const settingsDiffTxt = await page.locator("main").innerText();
+        expect(settingsDiffTxt, "草稿差异预览应展示中文「站点简介：」").toContain("站点简介：");
+        expect(settingsDiffTxt, "草稿差异预览不得包含带前缀英文键 site.description:").not.toContain("site.description:");
+        expect(settingsDiffTxt, "草稿态页面不应出现裸 published").not.toMatch(/\bpublished\b/i);
+        await expect(draftDlg).toBeHidden({ timeout: 10_000 });
+        await page.waitForLoadState("networkidle");
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+          window.scrollTo(0, 0);
+        });
+        await saveShot(page, "29-admin-settings.png", {
+          section: "管理",
+          title: "可视化站点设置（含中文差异预览，无裸 JSON）",
+          route: "/admin/settings",
+          theme: "浅色",
+          role: "站点所有者（林栖）",
+        });
         await page.getByRole("button", { name: "发布配置" }).click();
         const pubDlg = page.getByRole("dialog");
-        await pubDlg.locator("textarea").first().fill("RC.3.12 可视化表单正式发布");
+        await pubDlg.locator("textarea").first().fill("RC.3.15 可视化表单正式发布");
         await pubDlg.getByRole("button", { name: /确认执行/ }).click();
         await expect(page.getByText(/配置已正式发布/).first()).toBeVisible({ timeout: 15_000 });
 
@@ -2417,6 +2900,23 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
         ];
         for (const p of adminPages) {
           await page.goto(p.route, { waitUntil: "networkidle" });
+          if (p.route === "/admin/audit") {
+            const auditTable = page.locator("main table");
+            await expect(auditTable).toBeVisible({ timeout: 15_000 });
+            const auditTxt = await auditTable.innerText();
+            expect(
+              auditTxt,
+              "/admin/audit 表格应展示中文动作副标题",
+            ).toMatch(/站点设置|抽奖活动|奖品履约|内容审核|回复审核|主题审核|举报处理|版主任命|用户处置|角色变更|法律文档|外链策略|外观品牌|成长规则/);
+          } else if (p.route === "/admin/jobs") {
+            const jobsTable = page.locator("main table");
+            await expect(jobsTable).toBeVisible({ timeout: 15_000 });
+            const jobsTxt = await jobsTable.innerText();
+            expect(
+              jobsTxt,
+              "/admin/jobs 表格应展示中文任务类型副标题",
+            ).toMatch(/发送邮件|搜索索引更新|主题发布同步|回复发布同步|抽奖开奖|奖品领取结算|抽奖参与记录|站点设置生效广播|成长规则生效广播/);
+          }
           await saveShot(page, p.file, {
             section: "管理",
             title: p.title,
@@ -2440,18 +2940,31 @@ test.describe.serial("RC.3.12 社区与 4 模式抽奖全闭环 + rc3-polished �
           {
             baseUrl: BASE_URL,
             buttonGiveawayId,
-            commentGiveawayId: phraseGiveawayId,
+            commentGiveawayId: crossEnginePhraseGiveawayId,
             commentModeGiveawayId,
             keywordGiveawayId,
-            commentGiveawayTopicId: flagshipTopicId,
+            autoDrawGiveawayId,
+            commentGiveawayTopicId: crossEngineTopicId,
             commentGiveawayMode: "phrase",
-            commentGiveawayPhrase: phraseText,
-            firefoxMember: { email: users.chen.email, password: users.chen.password },
-            webkitMember: { email: users.su.email, password: users.su.password },
+            commentGiveawayPhrase: crossEnginePhraseText,
             moderator: {
               email: users.mod.email,
               password: users.mod.password,
               totpSecret: users.mod.totp,
+            },
+            engines: {
+              chromium: {
+                member: { email: users.luCr.email, password: users.luCr.password },
+                reportCaseId: chromiumReportCaseId,
+              },
+              firefox: {
+                member: { email: users.guFf.email, password: users.guFf.password },
+                reportCaseId: firefoxReportCaseId,
+              },
+              webkit: {
+                member: { email: users.yeWk.email, password: users.yeWk.password },
+                reportCaseId: webkitReportCaseId,
+              },
             },
           },
           null,

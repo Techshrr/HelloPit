@@ -74,7 +74,11 @@ export function AwardClaimClient({ initialData }: { initialData: AwardClaimViewM
   const award = data.award;
   if (!award) {
     return (
-      <section className="of-panel p-6">
+      <section
+        className="of-panel p-6"
+        data-testid="award-claim-none"
+        data-entry-state={data.entry?.state ?? "none"}
+      >
         <div className="mb-3 flex items-center gap-2 text-[var(--muted)]">
           <Gift className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
           <span>{data.giveaway.title}</span>
@@ -223,7 +227,13 @@ export function AwardClaimClient({ initialData }: { initialData: AwardClaimViewM
   };
 
   return (
-    <section className="of-panel p-6 sm:p-7">
+    <section
+      className="of-panel p-6 sm:p-7"
+      data-testid="award-claim-card"
+      data-award-id={award.id}
+      data-award-status={award.status}
+      data-award-kind={award.kind}
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[13px] text-[var(--muted)]">
           <Gift className="h-4 w-4 text-[var(--link)]" strokeWidth={1.8} aria-hidden="true" />

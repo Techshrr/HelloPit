@@ -9,6 +9,15 @@ export function clearCsrfCache(): void {
 }
 
 /**
+ * 当其他安全表单（如 /settings/security 的 sessions/reauth）下发了新的 CSRF Cookie 时，
+ * 同步更新共享缓存，避免 SPA 软导航后仍携带旧会话的 CSRF 令牌。
+ */
+export function syncCsrfCache(token: string | null): void {
+  cachedCsrf = token && token.trim() ? token : null;
+  inflightCsrf = null;
+}
+
+/**
  * 全站客户端组件共享的单次 CSRF 令牌缓存，避免并发调用 /api/auth/context 互相覆写 Cookie。
  */
 export async function getCsrfToken(forceRefresh = false): Promise<string> {
@@ -72,13 +81,15 @@ export async function apiRequest<T>(
     ifMatchVersion?: number;
     formData?: FormData;
   },
+  _csrfRetried = false,
 ): Promise<ApiCallResult<T>> {
   const method = options.method;
   const headers = new Headers();
+  const usedCachedCsrf = method !== "GET" && Boolean(cachedCsrf) && !_csrfRetried;
 
   if (method !== "GET") {
     try {
-      const csrf = await getCsrfToken();
+      const csrf = await getCsrfToken(_csrfRetried);
       headers.set("X-CSRF-Token", csrf);
     } catch (err) {
       return {
@@ -149,9 +160,12 @@ export async function apiRequest<T>(
         }).error
       : undefined;
 
-  // 若因会话轮转导致 CSRF 失效，清理缓存以便下次重试自动刷新
+  // 若因会话轮转导致缓存的 CSRF 失效，清理缓存并自动刷新令牌重试一次
   if (errObj?.code === "CSRF_INVALID") {
     clearCsrfCache();
+    if (usedCachedCsrf && !_csrfRetried) {
+      return apiRequest<T>(url, options, true);
+    }
   }
 
   return {

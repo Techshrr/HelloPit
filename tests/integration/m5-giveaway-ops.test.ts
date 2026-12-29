@@ -803,16 +803,36 @@ describe("M5 giveaway-ops PostgreSQL 集成测试 (X016–X026, R029–R032)", (
     expect(reofferedRes.rows[0]!.user_id).toBe(validWaitUserId);
     expect(reofferedRes.rows[0]!.round).toBe(2);
 
-    // X024: 有效候补领奖并查看兑换码；重复查看返回同一码；他人拒绝；审计零明文
+    // X024: 非中奖者越权调用 claimAward 必须拒绝 NOT_FOUND；有效候补领奖幂等并查看兑换码；重复查看返回同一码；他人拒绝；审计零明文
     const validWaitActor = users.find((u) => u.id === validWaitUserId)!;
     const newAwardId = reofferedRes.rows[0]!.id;
+    const claimNow = new Date(award1.expires_at.getTime() + 1000);
+
+    await expect(
+      claimAward({
+        actor: award1Owner,
+        awardId: newAwardId,
+        requestId: "req_x024_claim_other",
+        now: claimNow,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
     const claimed = await claimAward({
       actor: validWaitActor,
       awardId: newAwardId,
       requestId: "req_x024_claim",
-      now: new Date(award1.expires_at.getTime() + 1000),
+      now: claimNow,
     });
     expect(claimed.status).toBe("claimed");
+
+    const claimedIdem = await claimAward({
+      actor: validWaitActor,
+      awardId: newAwardId,
+      requestId: "req_x024_claim_idem",
+      now: new Date(claimNow.getTime() + 1000),
+    });
+    expect(claimedIdem.id).toBe(newAwardId);
+    expect(claimedIdem.status).toBe("claimed");
 
     const reveal1 = await revealAwardCode({ actor: validWaitActor, awardId: newAwardId, requestId: "req_x024_rev1" });
     const reveal2 = await revealAwardCode({ actor: validWaitActor, awardId: newAwardId, requestId: "req_x024_rev2" });
@@ -891,6 +911,16 @@ describe("M5 giveaway-ops PostgreSQL 集成测试 (X016–X026, R029–R032)", (
     const physWinner = physAward.user_id === w1.id ? w1 : w2;
     const badgeWinner = badgeAward.user_id === w1.id ? w1 : w2;
 
+    // 非中奖者调用 claimAward（badge）必须拒绝 NOT_FOUND
+    await expect(
+      claimAward({
+        actor: physWinner,
+        awardId: badgeAward.id,
+        requestId: "req_badge_claim_other",
+        now: new Date(drawTime.getTime() + 500),
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
     // 徽章领奖直达 delivered 并幂等写入 badge_sources
     const badgeRes = await claimAward({
       actor: badgeWinner,
@@ -905,7 +935,22 @@ describe("M5 giveaway-ops PostgreSQL 集成测试 (X016–X026, R029–R032)", (
     );
     expect(bsRes.rowCount).toBe(1);
 
-    // 实物领奖提交地址加密保存
+    // 徽章重复调用 claimAward 幂等返回且不重复授徽章（badge_sources 仍为 1 行）
+    const badgeResIdem = await claimAward({
+      actor: badgeWinner,
+      awardId: badgeAward.id,
+      requestId: "req_badge_claim_idem",
+      now: new Date(drawTime.getTime() + 1200),
+    });
+    expect(badgeResIdem.id).toBe(badgeAward.id);
+    expect(badgeResIdem.status).toBe("delivered");
+    const bsResAfterIdem = await migrationPool.query<{ cnt: string }>(
+      `SELECT count(*)::text AS cnt FROM "badge_sources" WHERE "user_id" = $1 AND "badge_id" = $2 AND "source_key" = $3`,
+      [badgeWinner.id, badgeId, `giveaway:${ga.id}:award:${badgeAward.id}`],
+    );
+    expect(Number(bsResAfterIdem.rows[0]!.cnt)).toBe(1);
+
+    // 实物领奖提交地址加密保存；非中奖者调用 claimAward 拒绝 NOT_FOUND
     const secretAddress = {
       recipient: "李四测试",
       phone: "13911112222",
@@ -913,6 +958,16 @@ describe("M5 giveaway-ops PostgreSQL 集成测试 (X016–X026, R029–R032)", (
       postalCode: "100080",
       addressLine: "中关村大街 88 号",
     };
+    await expect(
+      claimAward({
+        actor: badgeWinner,
+        awardId: physAward.id,
+        address: secretAddress,
+        requestId: "req_x025_claim_other",
+        now: new Date(drawTime.getTime() + 1500),
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
     const physClaimed = await claimAward({
       actor: physWinner,
       awardId: physAward.id,
@@ -921,6 +976,17 @@ describe("M5 giveaway-ops PostgreSQL 集成测试 (X016–X026, R029–R032)", (
       now: new Date(drawTime.getTime() + 2000),
     });
     expect(physClaimed.status).toBe("claimed");
+
+    // 实物重复调用 claimAward 幂等返回 claimed
+    const physClaimedIdem = await claimAward({
+      actor: physWinner,
+      awardId: physAward.id,
+      address: secretAddress,
+      requestId: "req_x025_claim_idem",
+      now: new Date(drawTime.getTime() + 2500),
+    });
+    expect(physClaimedIdem.id).toBe(physAward.id);
+    expect(physClaimedIdem.status).toBe("claimed");
 
     const dbFul = await migrationPool.query<{ sealed_contact: string }>(
       `SELECT "sealed_contact" FROM "fulfilments" WHERE "award_id" = $1`,

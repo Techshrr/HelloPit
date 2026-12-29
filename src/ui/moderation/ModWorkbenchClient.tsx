@@ -144,9 +144,11 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
     setData(res.data);
   }, [categoryId]);
 
-  const openCase = async (caseId: string) => {
+  const openCase = async (caseId: string, options?: { preserveNotice?: boolean }) => {
     setError(null);
-    setNotice(null);
+    if (!options?.preserveNotice) {
+      setNotice(null);
+    }
     setSelectedRequest(null);
     const res = await apiRequest<CaseDetailView>(`/api/admin/cases/${caseId}`, { method: "GET" });
     if (!res.ok) {
@@ -204,7 +206,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
     setNotice("操作已生效并记录审计日志");
     await reload(data.tab, categoryId, data.page);
     if (action === "claim") {
-      await openCase(selectedCase.id);
+      await openCase(selectedCase.id, { preserveNotice: true });
     } else if (action === "confirm" || action === "dismiss" || action === "transfer") {
       setSelectedCase(null);
     }
@@ -353,6 +355,9 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
               return (
                 <div
                   key={`${item.itemType}-${item.id}`}
+                  data-testid={`workbench-item-${item.itemType}-${item.id}`}
+                  data-case-id={item.itemType === "case" ? item.id : undefined}
+                  data-case-status={item.status}
                   className={`of-hover-row flex flex-wrap items-start justify-between gap-3 p-4 ${
                     isSelected ? "bg-[var(--soft)]" : ""
                   }`}
@@ -416,7 +421,12 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
         {/* 右侧操作侧栏 */}
         <aside className="of-panel h-fit space-y-4 p-5">
           {selectedCase ? (
-            <>
+            <div
+              className="space-y-4"
+              data-testid="workbench-case-detail"
+              data-selected-case-id={selectedCase.id}
+              data-selected-case-status={selectedCase.status}
+            >
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">
@@ -535,7 +545,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                   </div>
                 </div>
               ) : null}
-            </>
+            </div>
           ) : selectedRequest ? (
             <>
               <div className="space-y-1">

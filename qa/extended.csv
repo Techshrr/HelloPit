@@ -20,10 +20,10 @@ X018,M5-11,截止瞬间报名及报名后重复点击,边界拒绝，重复请�
 X019,M5-12,3 人 5 奖且最低 1 人,三人分别获奖，剩余两份返还,PASS,wave5a-verified
 X020,M5-12,人数不足最低门槛,流标、释放库存、无中奖通知,PASS,wave5a-verified
 X021,M5-12,结果提交后 worker 中断再启动,读取原排列，不重抽,PASS,wave5a-verified
-X022,M5-13,到期同一时刻领与补位,原持有人过期，候补唯一,PASS,wave5a-verified+tests/integration/rc38-giveaway-expiry.test.ts
+X022,M5-13,到期同一时刻领与补位,原持有人过期，候补唯一,PASS,wave5a-verified+tests/integration/rc38-giveaway-expiry.test.ts+docs/RC3.15-FINAL-CHECK.md
 X023,M5-13,多奖同时过期且仅一名候补,最多补一份，其他按规则结束,PASS,wave5a-verified
-X024,M5-13,本人重复查看和他人查看数字码,本人同码，他人拒绝，日志不含码,PASS,wave5a-verified
-X025,M5-13,实物已交付且无争议 30 日,清除地址与电话,PASS,wave5a-verified
+X024,M5-13,本人重复查看和他人查看数字码,本人同码，他人拒绝，日志不含码,PASS,wave5a-verified+docs/RC3.15-FINAL-CHECK.md(award-claim-e2e+m5-idempotency)
+X025,M5-13,实物已交付且无争议 30 日,清除地址与电话,PASS,wave5a-verified+docs/RC3.15-FINAL-CHECK.md(badge+physical-idempotency)
 X026,M5-14,关闭可选邮件且已领奖,站内通知存在，不再催领,PASS,wave5a-verified
 X027,M6-07,无 JS 从公开回复打开 HTTPS 外链,确认页显示规范域名，GET 不外跳,PASS,wave6-verified
 X028,M6-07,HTTP 明文及国际域名,双重提醒，未勾选不得继续,PASS,wave6-verified
@@ -36,4 +36,4 @@ X034,M6-08,确认页打开后管理员阻断域名,旧确认不外跳，重新�
 X035,M6-08,域名误拦申诉，后台复核回退,审计可查，恢复后仍须确认,PASS,wave6-verified
 X036,M6-09,注销正在候补的账户,不再补位，不允许查看历史私密资料,PASS,wave6-verified
 X037,M7-05,恢复库存旧于对外发放时间,作业冻结到人工核对,PASS,wave7-verified
-X038,M8-05,键盘和 320px 下查看长域名、月历与领奖,主机完整可读，操作可达，无整页横向滚动,PASS,wave8-playwright-3engines-320px+docs/RC3-VERIFICATION.md(rc3-cross-engine+rc3-06/07+rc3-final-35b/36b/37c)
+X038,M8-05,键盘和 320px 下查看长域名、月历与领奖,主机完整可读，操作可达，无整页横向滚动,PASS,wave8-playwright-3engines-320px+docs/RC3-VERIFICATION.md+docs/RC3.15-FINAL-CHECK.md(cr+ff+wk-exit0+3state-claim-shots)

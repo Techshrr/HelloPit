@@ -13,6 +13,7 @@ import {
 import type { SessionListItem } from "@/modules/account/sessions";
 import type { UserSecuritySummary } from "@/modules/identity/account-security";
 import { OAuthButtons, triggerOneTapLogoutCooldown } from "@/ui/auth";
+import { clearCsrfCache, syncCsrfCache } from "@/ui/forum/api-client";
 import { Badge, Button, Field, Input } from "@/ui/primitives";
 
 interface SecurityClientProps {
@@ -94,7 +95,10 @@ export function SecurityClient({
         ok?: boolean;
         data?: { items?: SessionListItem[] };
       };
-      if (token) setCsrf(token);
+      if (token) {
+        setCsrf(token);
+        syncCsrfCache(token);
+      }
       if (json.ok && Array.isArray(json.data?.items)) {
         setSessions(json.data.items);
       }
@@ -116,7 +120,10 @@ export function SecurityClient({
           data?: { items?: SessionListItem[] };
         };
         if (!active) return;
-        if (token) setCsrf(token);
+        if (token) {
+        setCsrf(token);
+        syncCsrfCache(token);
+      }
         if (json.ok && Array.isArray(json.data?.items)) {
           setSessions(json.data.items);
         }
@@ -162,9 +169,23 @@ export function SecurityClient({
       setElevated(true);
       setReauthPassword("");
       setReauthTotp("");
+      clearCsrfCache();
       await refreshSessionsAndCsrf();
       setStatusMessage("近期认证已完成，5 分钟内可执行敏感安全操作。");
-      router.refresh();
+      const returnTo =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("returnTo")
+          : null;
+      if (
+        returnTo &&
+        returnTo.startsWith("/") &&
+        !returnTo.startsWith("//") &&
+        !returnTo.startsWith("/\\")
+      ) {
+        router.push(returnTo);
+      } else {
+        router.refresh();
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "身份再认证失败");
     } finally {

@@ -61,6 +61,8 @@ interface Rc2State {
   memberC: { email: string; username: string; password: string };
   coAdmin: { email: string; username: string; password: string };
   coAdminId: string;
+  coAdminTotpSecret: string;
+  autoDrawGiveawayId: string;
   memberBInviteCode: string;
   generalCategoryId: string;
   qaCategoryId: string;
@@ -113,6 +115,8 @@ const state: Rc2State = {
     password: `CoAdmin!${crypto.randomBytes(6).toString("hex")} safe phrase`,
   },
   coAdminId: "",
+  coAdminTotpSecret: "",
+  autoDrawGiveawayId: "",
   memberBInviteCode: "",
   generalCategoryId: "",
   qaCategoryId: "",
@@ -998,6 +1002,7 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       expect(coMe.ok && coMe.data?.id).toBeTruthy();
       state.coAdminId = coMe.data!.id;
       const coTotpSecret = await enrollTotpAndElevate(coAdminPage, state.coAdmin.password);
+      state.coAdminTotpSecret = coTotpSecret;
 
       const promoteRes = await apiJson(ownerPage, `/api/admin/users/${state.coAdminId}/role`, {
         method: "PUT",
@@ -1202,6 +1207,306 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       await coAdminCtx.close();
       await aCtx.close();
       await bCtx.close();
+    }
+  });
+
+  test("12b. 自动到期开奖、精确中奖身份判定、通知校验与真实界面领奖闭环", async ({ browser }) => {
+    test.setTimeout(240_000);
+    const { ctx: ownerCtx, page: ownerPage } = await newCleanContext(browser);
+    const { ctx: coAdminCtx, page: coAdminPage } = await newCleanContext(browser);
+    const { ctx: bCtx, page: bPage } = await newCleanContext(browser);
+    const { ctx: cCtx, page: cPage } = await newCleanContext(browser);
+    try {
+      // 提前完成 4 个独立上下文的真实登录（memberB/memberC 保持未近期再认证，以便验证真实 UI 提权闭环）
+      await loginViaUi(ownerPage, OWNER_EMAIL, state.ownerPassword, { totpSecret: state.ownerTotpSecret });
+      await elevateSession(ownerPage, state.ownerPassword, state.ownerTotpSecret);
+      await loginViaUi(coAdminPage, state.coAdmin.email, state.coAdmin.password, {
+        totpSecret: state.coAdminTotpSecret,
+      });
+      await elevateSession(coAdminPage, state.coAdmin.password, state.coAdminTotpSecret);
+      await loginViaUi(bPage, state.memberB.email, state.memberB.password);
+      await loginViaUi(cPage, state.memberC.email, state.memberC.password);
+
+      const autoTitle = `RC2 自动到期开奖验收 ${RUN_ID}`;
+      const prizeLabel = "RC2 自动开奖兑换码";
+      const secretCode = `RC2-AUTODRAW-${RUN_ID.toUpperCase()}-2026`;
+
+      // 创建短周期官方数字兑换码抽奖（startsAt = now - 2h, closesAt = now + 22s, drawAt = now + 24s, minimum = 2）
+      const nowMs = Date.now();
+      const draftRes = await apiJson<{ id: string; version: number }>(ownerPage, "/api/giveaways?official=1", {
+        method: "POST",
+        idempotencyKey: makeIdempotencyKey("ga-auto-draft"),
+        body: {
+          fields: {
+            title: autoTitle,
+            description: "RC.3.15 短周期自动到期开奖、精确中奖识别、站内通知与真实 UI 领奖闭环回归验收。",
+            startsAt: new Date(nowMs - 2 * 60 * 60_000).toISOString(),
+            closesAt: new Date(nowMs + 22_000).toISOString(),
+            drawAt: new Date(nowMs + 24_000).toISOString(),
+            limit: 10,
+            minimum: 2,
+            eligibility: { minLevel: 1, minAccountDays: 0 },
+            prizes: [{ kind: "code", label: prizeLabel, quantity: 1 }],
+            contact: "站内联系 RC2 站长",
+            rulesText: "免费参与，每人限一票，由独立后台 Worker 正常到期自动开奖。",
+            entryPolicy: { mode: "button", allowOp: false, resultVisibility: "masked" },
+          },
+        },
+      });
+      expect(draftRes.ok, `创建自动开奖活动失败: ${JSON.stringify(draftRes.raw)}`).toBe(true);
+      const autoDrawId = draftRes.data!.id;
+      state.autoDrawGiveawayId = autoDrawId;
+
+      const stockRes = await apiJson(ownerPage, `/api/giveaways/${autoDrawId}/stock`, {
+        method: "POST",
+        idempotencyKey: makeIdempotencyKey("ga-auto-stock"),
+        body: { codes: [secretCode] },
+      });
+      expect(stockRes.ok, `录入自动开奖数字码失败: ${JSON.stringify(stockRes.raw)}`).toBe(true);
+
+      const subRes = await apiJson<{ version: number }>(ownerPage, `/api/giveaways/${autoDrawId}/submit`, {
+        method: "POST",
+        ifMatchVersion: draftRes.data!.version,
+        idempotencyKey: makeIdempotencyKey("ga-auto-sub"),
+      });
+      expect(subRes.ok, `提审自动开奖活动失败: ${JSON.stringify(subRes.raw)}`).toBe(true);
+
+      const apprRes = await apiJson<{ status?: string; state?: string }>(
+        coAdminPage,
+        `/api/admin/giveaways/${autoDrawId}/review`,
+        {
+          method: "POST",
+          ifMatchVersion: subRes.data!.version,
+          idempotencyKey: makeIdempotencyKey("ga-auto-appr"),
+          body: { decision: "approve", reason: "双管理员复核通过自动到期开奖回归活动" },
+        },
+      );
+      expect(apprRes.ok, `coAdmin 批准自动开奖活动失败: ${JSON.stringify(apprRes.raw)}`).toBe(true);
+      expect(apprRes.data?.status ?? apprRes.data?.state).toBe("open");
+
+      // memberB 与 memberC 在截止前通过真实 UI 完成报名
+      const enterViaUi = async (page: Page, label: string) => {
+        await page.goto(`/giveaways/${autoDrawId}`, { waitUntil: "networkidle" });
+        const rejectCookie = page.getByRole("button", { name: "全部拒绝" });
+        if (await rejectCookie.isVisible().catch(() => false)) {
+          await rejectCookie.click();
+          await page.waitForTimeout(200);
+        }
+        const cb = page.locator("input[type='checkbox']").first();
+        await expect(cb).toBeVisible({ timeout: 10_000 });
+        await cb.check();
+        const btn = page.getByRole("button", { name: /立即报名|免费报名|确认报名/ });
+        await expect(btn).toBeVisible({ timeout: 10_000 });
+        const [resp] = await Promise.all([
+          page.waitForResponse(
+            (r) => r.url().includes(`/api/giveaways/${autoDrawId}/enter`) && r.request().method() === "POST",
+            { timeout: 15_000 },
+          ),
+          btn.click(),
+        ]);
+        expect(resp.status(), `${label} 报名应返回 HTTP 200`).toBe(200);
+        await expect(page.getByText(/报名成功|已成功参与|私有票号/).first()).toBeVisible({ timeout: 10_000 });
+      };
+
+      await enterViaUi(bPage, "memberB");
+      await enterViaUi(cPage, "memberC");
+
+      const countCheck = await apiJson<{ entryCount: number; state: string }>(
+        ownerPage,
+        `/api/giveaways/${autoDrawId}`,
+      );
+      expect(countCheck.ok).toBe(true);
+      expect(countCheck.data?.entryCount, "截止前有效报名人数应精确为 2").toBe(2);
+
+      // 等待真实独立 Worker 正常到期自动快照与开奖至 fulfilling（最长 60s）
+      const pollDeadline = Date.now() + 60_000;
+      let finalState = countCheck.data?.state ?? "";
+      while (Date.now() < pollDeadline) {
+        const st = await apiJson<{ state: string }>(ownerPage, `/api/giveaways/${autoDrawId}`);
+        finalState = st.data?.state ?? "";
+        if (finalState === "fulfilling") break;
+        if (finalState === "closed" || finalState === "cancelled") {
+          throw new Error(`自动开奖活动意外进入终态 ${finalState}: ${JSON.stringify(st.raw)}`);
+        }
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      expect(finalState, "独立 Worker 应在 60s 内将到期活动自动开奖至 fulfilling").toBe("fulfilling");
+
+      // 精确区分唯一中奖者与唯一未中奖者（严禁模糊包含匹配）
+      interface AccountGiveawayDetailResp {
+        giveaway: { id: string; title: string; state: string };
+        entry: { ticketTail: string; state: string } | null;
+        award: { id: string; status: string; kind: string; label: string; claimedAt: string | null } | null;
+      }
+      const bAcc = await apiJson<AccountGiveawayDetailResp>(bPage, `/api/account/giveaways/${autoDrawId}`);
+      const cAcc = await apiJson<AccountGiveawayDetailResp>(cPage, `/api/account/giveaways/${autoDrawId}`);
+      expect(bAcc.ok, `读取 memberB 开奖结果失败: ${JSON.stringify(bAcc.raw)}`).toBe(true);
+      expect(cAcc.ok, `读取 memberC 开奖结果失败: ${JSON.stringify(cAcc.raw)}`).toBe(true);
+
+      const participants = [
+        { name: "memberB", page: bPage, password: state.memberB.password, detail: bAcc.data! },
+        { name: "memberC", page: cPage, password: state.memberC.password, detail: cAcc.data! },
+      ];
+      const winners = participants.filter(
+        (p) => p.detail.entry?.state === "won" && p.detail.award !== null && p.detail.award.status === "offered",
+      );
+      const nonWinners = participants.filter(
+        (p) => p.detail.entry?.state === "not_selected" && p.detail.award === null,
+      );
+      expect(winners, `应恰有 1 名唯一中奖者: ${JSON.stringify(participants.map((p) => p.detail))}`).toHaveLength(1);
+      expect(nonWinners, `应恰有 1 名唯一未中奖者: ${JSON.stringify(participants.map((p) => p.detail))}`).toHaveLength(1);
+
+      const winner = winners[0]!;
+      const nonWinner = nonWinners[0]!;
+      const winnerAwardId = winner.detail.award!.id;
+
+      // 未中奖者领奖页中文状态断言 + 通知断言 + 越权拒领 404
+      await nonWinner.page.goto(`/me/giveaways/${autoDrawId}/claim`, { waitUntil: "networkidle" });
+      const noneSection = nonWinner.page.locator('[data-testid="award-claim-none"][data-entry-state="not_selected"]');
+      await expect(noneSection).toBeVisible({ timeout: 15_000 });
+      await expect(nonWinner.page.locator('[data-testid="award-claim-card"]')).toHaveCount(0);
+      await expect(nonWinner.page.getByRole("button", { name: "确认领取", exact: true })).toHaveCount(0);
+      const noneText = await noneSection.innerText();
+      expect(noneText).toContain("当前状态：未中奖");
+      expect(noneText).not.toContain("not_selected");
+
+      await nonWinner.page.goto("/notifications", { waitUntil: "networkidle" });
+      await expect(nonWinner.page.locator("main")).toContainText("开奖结果已公布（未中奖/候补）", { timeout: 15_000 });
+      await expect(nonWinner.page.locator("main")).toContainText(autoTitle);
+
+      await elevateSession(nonWinner.page, nonWinner.password);
+      const forbiddenClaim = await apiJson(nonWinner.page, `/api/awards/${winnerAwardId}/claim`, {
+        method: "POST",
+        idempotencyKey: makeIdempotencyKey("rc2-forbid-claim"),
+        body: {},
+      });
+      expect(forbiddenClaim.status, `非中奖者越权领奖应返回 404: ${JSON.stringify(forbiddenClaim.raw)}`).toBe(404);
+      expect(forbiddenClaim.ok).toBe(false);
+
+      // 中奖者通知精确断言 -> 点击链接进入领奖页
+      await winner.page.goto("/notifications", { waitUntil: "networkidle" });
+      const winnerNotifMain = winner.page.locator("main");
+      await expect(winnerNotifMain).toContainText("恭喜中奖！请按时领取奖品", { timeout: 15_000 });
+      await expect(winnerNotifMain).toContainText(autoTitle);
+      await expect(winnerNotifMain).toContainText(prizeLabel);
+      const claimLink = winner.page
+        .locator(`a[href="/me/giveaways/${autoDrawId}/claim"]`, { hasText: "恭喜中奖！请按时领取奖品" })
+        .first();
+      await expect(claimLink).toBeVisible({ timeout: 10_000 });
+      await claimLink.click();
+      await winner.page.waitForURL(new RegExp(`/me/giveaways/${autoDrawId}/claim`), { timeout: 15_000 });
+      await winner.page.waitForLoadState("networkidle");
+
+      // 校验中奖待领取卡片结构与属性
+      const offeredCard = winner.page.locator(
+        `[data-testid="award-claim-card"][data-award-id="${winnerAwardId}"][data-award-status="offered"][data-award-kind="code"]`,
+      );
+      await expect(offeredCard).toBeVisible({ timeout: 15_000 });
+      const confirmClaimBtn = offeredCard.getByRole("button", { name: "确认领取", exact: true });
+      await expect(confirmClaimBtn).toBeVisible({ timeout: 10_000 });
+
+      // 未提权先点一次「确认领取」-> 验证 role="alert" 与安全页 returnTo 跳转闭环
+      await confirmClaimBtn.click();
+      const reauthAlert = offeredCard.getByRole("alert");
+      await expect(reauthAlert).toBeVisible({ timeout: 10_000 });
+      const reauthLink = reauthAlert.getByRole("link", { name: "前往完成近期身份再认证 →" });
+      await expect(reauthLink).toBeVisible({ timeout: 10_000 });
+      await reauthLink.click();
+      await winner.page.waitForURL(/\/settings\/security\?returnTo=/, { timeout: 15_000 });
+      await winner.page.waitForLoadState("networkidle");
+
+      // 在安全页表单填入密码提交并等待自动跳回领奖页
+      const reauthPwd = winner.page.locator("#reauth-password");
+      await expect(reauthPwd).toBeVisible({ timeout: 10_000 });
+      await reauthPwd.fill(winner.password);
+      await expect(reauthPwd).toHaveValue(winner.password);
+      const unlockBtn = winner.page.getByRole("button", { name: "验证并解锁 5 分钟", exact: true });
+      const [reauthResp] = await Promise.all([
+        winner.page.waitForResponse(
+          (r) => r.url().includes("/api/auth/reauth") && r.request().method() === "POST",
+          { timeout: 15_000 },
+        ),
+        unlockBtn.click(),
+      ]);
+      expect(reauthResp.status(), "安全页提交近期身份再认证应返回 200").toBe(200);
+      await winner.page.waitForURL(new RegExp(`/me/giveaways/${autoDrawId}/claim`), { timeout: 15_000 });
+      await winner.page.waitForLoadState("networkidle");
+
+      // 跳回领奖页后再次点击「确认领取」完成真实领奖
+      const offeredCardAfterReauth = winner.page.locator(
+        `[data-testid="award-claim-card"][data-award-id="${winnerAwardId}"][data-award-status="offered"]`,
+      );
+      await expect(offeredCardAfterReauth).toBeVisible({ timeout: 15_000 });
+      const claimBtnAfterReauth = offeredCardAfterReauth.getByRole("button", { name: "确认领取", exact: true });
+      const [claimResp] = await Promise.all([
+        winner.page.waitForResponse(
+          (r) => r.url().includes(`/api/awards/${winnerAwardId}/claim`) && r.request().method() === "POST",
+          { timeout: 15_000 },
+        ),
+        claimBtnAfterReauth.click(),
+      ]);
+      expect(claimResp.status(), "真实界面确认领取应返回 HTTP 200").toBe(200);
+
+      const claimedCard = winner.page.locator(
+        `[data-testid="award-claim-card"][data-award-id="${winnerAwardId}"][data-award-status="claimed"]`,
+      );
+      await expect(claimedCard).toBeVisible({ timeout: 15_000 });
+      await expect(claimedCard).toContainText("已领取待履约");
+      await expect(claimedCard).toContainText("领取成功");
+      await expect(claimedCard.getByRole("button", { name: "确认领取", exact: true })).toHaveCount(0);
+      const revealBtn = claimedCard.getByRole("button", { name: "查看兑换码", exact: true });
+      await expect(revealBtn).toBeVisible({ timeout: 10_000 });
+      await expect(winner.page.getByTestId("revealed-code")).toHaveCount(0);
+
+      // 脱敏留证（不覆盖已有 rc2-01..14 命名）
+      await saveShot(winner.page, "rc2-07b-award-claimed.png", true);
+
+      // 点击「查看兑换码」核验明文兑换码与服务端落库状态
+      const [revealResp] = await Promise.all([
+        winner.page.waitForResponse(
+          (r) => r.url().includes(`/api/awards/${winnerAwardId}/reveal`) && r.request().method() === "POST",
+          { timeout: 15_000 },
+        ),
+        revealBtn.click(),
+      ]);
+      expect(revealResp.status(), "查看兑换码应返回 HTTP 200").toBe(200);
+      await expect(winner.page.getByTestId("revealed-code")).toHaveText(secretCode, { timeout: 10_000 });
+
+      const accAfterClaim = await apiJson<AccountGiveawayDetailResp>(
+        winner.page,
+        `/api/account/giveaways/${autoDrawId}`,
+      );
+      expect(accAfterClaim.ok).toBe(true);
+      expect(accAfterClaim.data?.award?.status).toBe("claimed");
+      expect(accAfterClaim.data?.award?.claimedAt).toBeTruthy();
+
+      // 刷新页面验证持久态保持不变
+      await winner.page.reload({ waitUntil: "networkidle" });
+      await expect(
+        winner.page.locator(
+          `[data-testid="award-claim-card"][data-award-id="${winnerAwardId}"][data-award-status="claimed"]`,
+        ),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(winner.page.locator('[data-testid="award-claim-card"]')).toContainText("已领取待履约");
+
+      // 使用全新 Idempotency-Key 重复调用领奖接口验证业务幂等
+      const idemClaim = await apiJson<{ id: string; status: string }>(
+        winner.page,
+        `/api/awards/${winnerAwardId}/claim`,
+        {
+          method: "POST",
+          idempotencyKey: makeIdempotencyKey("rc2-idem-claim"),
+          body: {},
+        },
+      );
+      expect(idemClaim.status, `重复领取应幂等返回 200: ${JSON.stringify(idemClaim.raw)}`).toBe(200);
+      expect(idemClaim.ok).toBe(true);
+      expect(idemClaim.data?.status).toBe("claimed");
+    } finally {
+      await ownerCtx.close();
+      await coAdminCtx.close();
+      await bCtx.close();
+      await cCtx.close();
     }
   });
 

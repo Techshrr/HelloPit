@@ -1,0 +1,11 @@
+{
+  "buildPath": "code",
+  "stalenessCheck": false,
+  "hook": {
+    "enabled": true,
+    "quiet": true
+  },
+  "detector": {
+    "ignoreFiles": ["artifacts/**", "mail/**"]
+  }
+}

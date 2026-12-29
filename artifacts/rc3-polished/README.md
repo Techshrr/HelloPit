@@ -1,10 +1,10 @@
-# RC.3.12 / RC.3.14 精修评审截图索引（`artifacts/rc3-polished/`）
+# RC.3.12 / RC.3.14 / RC.3.15 精修评审截图索引（`artifacts/rc3-polished/`）
 
-- 生成时间：2026-12-29T12:44:40.736Z
+- 生成时间：2026-12-29T15:54:19.313Z（`29-admin-settings.png` 于 2026-12-30T00:14:33+08:00 滚顶重拍更新）
 - 站点品牌：山野同行（自然简体中文虚构社区数据）
-- 截图总数：**79** 张（含 41 封邮件可视化预览索引页）
-- 运行环境：完全隔离 Docker 网络 `openforum-rc314-net` + 独立库 `openforum_rc314_verify` + `node server.js` standalone + 真实 Worker
-- 安全脱敏：重置密码截图 `22-auth-reset-password.png` 已默认隐藏令牌且 DOM 不含明文 token；已同步替换修复 `artifacts/rc3-final/22-auth-reset-password.png`。
+- 截图总数：**82** 张（含 41 封邮件可视化预览索引页及 RC.3.15 领奖三态 `17a`/`17b`/`17c`）
+- 运行环境：完全隔离 Docker 网络 `openforum-rc315-net` + 独立库 `openforum_rc315_verify` + `node server.js` standalone + 真实独立 Worker
+- 安全脱敏：重置密码截图 `22-auth-reset-password.png` 已默认隐藏令牌且 DOM 不含明文 token；已领取截图 `17b-giveaway-claimed.png` 未展开明文兑换码；已同步替换修复 `artifacts/rc3-final/22-auth-reset-password.png`。
 
 ## 全量截图清单
 
@@ -17,8 +17,11 @@
 | `14-giveaways-list.png` | 前台 | 抽奖活动列表（4 种模式齐备） | `/giveaways` | 1440×900 | 浅色 | 成员（唐未眠） | PASS |
 | `15-giveaway-detail.png` | 前台 | 抽奖活动详情（按钮报名） | `/giveaways/2` | 1440×900 | 浅色 | 成员（唐未眠） | PASS |
 | `39-mobile-390-giveaway.png` | 移动端 | 抽奖详情（390px） | `/giveaways/2` | 390×844 | 浅色 | 成员（唐未眠） | PASS |
-| `17-giveaway-claim.png` | 前台 | 领奖页（未中奖态，暴露 `not_selected` 裸英文待修） | `/me/giveaways/1/claim` | 1440×900 | 浅色 | 成员（陈知行 · 未中奖） | PASS |
-| `09-notifications.png` | 前台 | 消息通知（含抽奖/互动通知） | `/notifications` | 1440×900 | 浅色 | 成员（陈知行） | PASS |
+| `17c-giveaway-not-selected.png` | 前台 | 领奖页未中奖态（全中文状态） | `/me/giveaways/5/claim` | 1440×900 | 浅色 | 未中奖成员（苏明澈） | PASS |
+| `09-notifications.png` | 前台 | 消息通知（含自动开奖精确中奖通知与领奖链接） | `/notifications` | 1440×900 | 浅色 | 中奖成员（陈知行） | PASS |
+| `17-giveaway-claim.png` | 前台 | 中奖与领奖页（真实中奖待领取态） | `/me/giveaways/5/claim` | 1440×900 | 浅色 | 中奖成员（陈知行） | PASS |
+| `17a-giveaway-claim-offered.png` | 前台 | 中奖与领奖页（待领取态 offered） | `/me/giveaways/5/claim` | 1440×900 | 浅色 | 中奖成员（陈知行） | PASS |
+| `17b-giveaway-claimed.png` | 前台 | 中奖与领奖页（已领取待履约脱敏态） | `/me/giveaways/5/claim` | 1440×900 | 浅色 | 中奖成员（陈知行） | PASS |
 | `35b-mobile-320-home.png` | 移动端 | 首页（320px） | `/` | 320×720 | 浅色 | 访客 | PASS |
 | `35d-mobile-375-home.png` | 移动端 | 首页（375px） | `/` | 375×812 | 浅色 | 访客 | PASS |
 | `35a-mobile-390-home.png` | 移动端 | 首页（390px） | `/` | 390×844 | 浅色 | 访客 | PASS |
@@ -32,8 +35,8 @@
 | `03-category-general.png` | 前台 | 分类节点页（综合讨论） | `/c/general` | 1440×900 | 浅色 | 访客 | PASS |
 | `06-search-results.png` | 前台 | 搜索结果页 | `/search?q=PostgreSQL` | 1440×900 | 浅色 | 访客 | PASS |
 | `13-rankings.png` | 前台 | 社区排行榜（全部时间无 1970-01-01） | `/rankings` | 1440×900 | 浅色 | 访客 | PASS |
-| `18a-outbound-warn.png` | 前台 | 外链跳转提醒确认页 | `/jump/6PUN6K7vXmONZeHj6QyIC1KMRieG4gGT` | 1440×900 | 浅色 | 访客 | PASS |
-| `18b-outbound-blocked.png` | 前台 | 风险外链拦截提示页 | `/jump/Q8EZtb4J4LzYHcRpbTZ5GWQIgD4LzXvt` | 1440×900 | 浅色 | 访客 | PASS |
+| `18a-outbound-warn.png` | 前台 | 外链跳转提醒确认页 | `/jump/Sa53ISUMDoqqsjVlKPZhpttaAAJvrb-5` | 1440×900 | 浅色 | 访客 | PASS |
+| `18b-outbound-blocked.png` | 前台 | 风险外链拦截提示页 | `/jump/f-RM4BT1L8DBqW1Zx0xRBnHZh295vOT_` | 1440×900 | 浅色 | 访客 | PASS |
 | `18c-legal-terms.png` | 前台 | 服务条款（本地占位主体） | `/legal/terms` | 1440×900 | 浅色 | 访客 | PASS |
 | `18d-not-found-404.png` | 前台 | 404 页面 | `/this-page-does-not-exist-rc312` | 1440×900 | 浅色 | 访客 | PASS |
 | `19-auth-login.png` | 认证 | 登录页 | `/login` | 1440×900 | 浅色 | 访客 | PASS |
@@ -70,7 +73,7 @@
 | `22c-auth-mfa-challenge.png` | 认证 | 二步验证挑战页（MFA） | `/auth/challenge` | 1440×900 | 浅色 | 版主（许清禾） | PASS |
 | `23-mod-workbench.png` | 管理 | 版主工作台（含操作摘要） | `/mod` | 1440×900 | 浅色 | 版主（许清禾） | PASS |
 | `26-admin-users.png` | 管理 | 用户管理（状态全中文） | `/admin/users` | 1440×900 | 浅色 | 站点所有者（林栖） | PASS |
-| `29-admin-settings.png` | 管理 | 可视化站点设置（无裸 JSON） | `/admin/settings` | 1440×900 | 浅色 | 站点所有者（林栖） | PASS |
+| `29-admin-settings.png` | 管理 | 可视化站点设置（含中文差异预览，无裸 JSON） | `/admin/settings` | 1440×900 | 浅色 | 站点所有者（林栖） | PASS |
 | `32-admin-growth.png` | 管理 | 可视化成长规则（含影响评估试算） | `/admin/growth` | 1440×900 | 浅色 | 站点所有者（林栖） | PASS |
 | `25-admin-overview.png` | 管理 | 管理后台概览 | `/admin` | 1440×900 | 浅色 | 站点所有者（林栖） | PASS |
 | `27-admin-moderators.png` | 管理 | 版主管理 | `/admin/moderators` | 1440×900 | 浅色 | 站点所有者（林栖） | PASS |
@@ -101,8 +104,11 @@
 | `14-giveaways-list.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
 | `15-giveaway-detail.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
 | `39-mobile-390-giveaway.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
-| `17-giveaway-claim.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
-| `09-notifications.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
+| `17c-giveaway-not-selected.png` | 新增 | 已生成 | 领奖三态留证（三）：唯一未中奖者页面（`data-entry-state="not_selected"`，中文「当前状态：未中奖」，无领奖按钮） |
+| `09-notifications.png` | 存在 | 已生成 | 自动到期开奖后唯一中奖者精确站内中奖通知（含活动标题、奖品名与领奖直达链接） |
+| `17-giveaway-claim.png` | 存在 | 已生成 | 真实自动开奖唯一中奖者待领取态（`data-award-status="offered"`，含「确认领取」按钮） |
+| `17a-giveaway-claim-offered.png` | 新增 | 已生成 | 领奖三态留证（一）：中奖待领取态（`offered`，与 `17-giveaway-claim.png` 同步） |
+| `17b-giveaway-claimed.png` | 新增 | 已生成 | 领奖三态留证（二）：真实 UI 近期再认证跳回并确认领取后的已领取待履约脱敏态（未展开明文兑换码） |
 | `35b-mobile-320-home.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
 | `35d-mobile-375-home.png` | 新增 | 已生成 | RC.3.12 新增全量覆盖截图 |
 | `35a-mobile-390-home.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
@@ -154,7 +160,7 @@
 | `22c-auth-mfa-challenge.png` | 新增 | 已生成 | RC.3.12 新增全量覆盖截图 |
 | `23-mod-workbench.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
 | `26-admin-users.png` | 存在 | 已生成 | 用户状态彻底中文化（`active`→「正常」等），列宽防折行 |
-| `29-admin-settings.png` | 存在 | 已生成 | 全面可视化配置表单（13 分区），状态徽章中文化（`published`→「已发布」），JSON 默认折叠 |
+| `29-admin-settings.png` | 存在 | 已生成 | 全面可视化配置表单（13 分区）+ 中文草稿差异预览（「站点简介：」，无 `site.description:` 前缀），状态徽章中文化，JSON 默认折叠 |
 | `32-admin-growth.png` | 存在 | 已生成 | Lv.1–10 行内可视化表格编辑器 + 影响评估试算，JSON 默认折叠 |
 | `25-admin-overview.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
 | `27-admin-moderators.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |
@@ -169,7 +175,7 @@
 | `33-admin-giveaways.png` | 存在 | 已生成 | 抽奖状态/模式全面中文化，操作流程清晰 |
 | `33c-admin-links.png` | 新增 | 已生成 | RC.3.12 新增全量覆盖截图 |
 | `33d-admin-legal.png` | 新增 | 已生成 | RC.3.12 新增全量覆盖截图 |
-| `33e-admin-audit.png` | 新增 | 已生成 | RC.3.12 新增全量覆盖截图 |
+| `33e-admin-audit.png` | 新增 | 已生成 | 审计日志表格全量覆盖中文动作副标题 |
 | `33f-admin-privacy.png` | 新增 | 已生成 | RC.3.12 新增全量覆盖截图 |
-| `33g-admin-jobs.png` | 新增 | 已生成 | RC.3.12 新增全量覆盖截图 |
+| `33g-admin-jobs.png` | 新增 | 已生成 | 后台任务队列全量覆盖中文任务类型副标题 |
 | `34-admin-upgrade.png` | 存在 | 已生成 | 统一 Design Tokens / 暗色对比度 / 简体中文细节精修 |

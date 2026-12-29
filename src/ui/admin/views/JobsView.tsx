@@ -33,27 +33,84 @@ import {
 } from "../format";
 
 const JOB_KIND_LABELS: Record<string, string> = {
+  // 邮件与账号生命周期
   "mail.send": "发送邮件",
+  "mail.requested": "邮件发送请求",
+  "mail.welcome": "新用户欢迎邮件",
+  "mail.welcome_seed": "种子用户欢迎邮件",
+  "user.created": "新账号创建通知",
+  "user.erased": "用户数据擦除清理",
+  "identity.changed": "身份绑定变更提醒",
+  "password.changed": "密码变更安全提醒",
+  "settings.published": "站点设置生效广播",
+
+  // 搜索与内容同步
   "search.index": "搜索索引更新",
   "search.delete": "搜索索引清理",
   "topic.published": "主题发布同步",
   "topic.updated": "主题更新同步",
+  "topic.updated_append": "主题追加说明同步",
+  "topic.removed": "主题移除同步",
+  "topic.deleted": "主题删除同步",
+  "topic.answer_accepted": "主题采纳回答同步",
+  "topic.acceptance_cleared": "主题取消采纳同步",
+  "topic.recommended_changed": "主题推荐回复变更",
+  "topic.revision_submitted": "主题修订待审通知",
+  "topic.pending_review": "主题待审通知",
+  "topic.request_submitted": "楼主管理申请通知",
   "comment.published": "回复发布同步",
+  "comment.withdrawn": "回复撤回同步",
+  "comment.deleted": "回复删除同步",
+  "comment.hidden": "回复隐藏同步",
   "comment.pending_review": "回复待审通知",
-  "giveaway.entered": "抽奖参与记录",
-  "giveaway.draw": "抽奖开奖执行",
-  "giveaway.drawn": "抽奖开奖结果通知",
-  "giveaway.cutoff": "抽奖截止快照",
-  "giveaway.fulfil": "奖品履约处理",
-  "giveaway.topic_permission_requested": "抽奖主题授权申请",
+  "content.changed": "内容变更索引同步",
+  "content.removed": "内容移除索引清理",
+
+  // 成长、签到与打赏
   "content.matured": "主题经验成熟结算",
   "answer.matured": "采纳经验成熟结算",
   "vote.matured": "点赞经验成熟结算",
+  "reward.reversed": "成长奖励冲正通知",
+  "task.completed": "任务完成奖励通知",
+  "level.changed": "等级变更通知",
+  "growth.published": "成长规则生效广播",
+  "growth.rules.published": "成长规则发布广播",
+  "award.tipped": "内容打赏通知",
+  "checkin.recorded": "每日签到里程碑核验",
+
+  // 抽奖与奖品履约
+  "giveaway.topic_permission_requested": "抽奖主题授权申请",
+  "giveaway.topic_permission_responded": "抽奖主题授权答复",
+  "giveaway.submitted": "抽奖活动提交审核",
+  "giveaway.approve": "抽奖审核通过通知",
+  "giveaway.approved": "抽奖活动已批准",
+  "giveaway.return": "抽奖审核退回通知",
+  "giveaway.pause": "抽奖活动暂停通知",
+  "giveaway.resume": "抽奖活动恢复通知",
+  "giveaway.cancel": "抽奖活动取消通知",
+  "giveaway.entered": "抽奖参与记录",
+  "giveaway.frozen": "抽奖名单冻结通知",
+  "giveaway.cutoff": "抽奖截止快照",
+  "giveaway.draw": "抽奖开奖执行",
+  "giveaway.drawn": "抽奖开奖结果通知",
+  "giveaway.fulfil": "奖品履约处理",
+  "award.offered": "中奖资格发放通知",
+  "award.expiring": "奖品即将过期提醒",
+  "award.claimed": "奖品领取结算",
+  "award.delivered": "奖品已交付通知",
+
+  // 隐私与合规
+  "privacy.requested": "隐私工单执行",
   "privacy.export": "数据导出打包",
   "privacy.erasure": "账号注销擦除",
-  "settings.published": "站点设置生效广播",
-  "growth.published": "成长规则生效广播",
+  "privacy.erased": "账号擦除收尾清理",
+
+  // 外链、治理与运维
+  "link.reported": "外链举报待审通知",
+  "domain.policy.changed": "外链域名策略变更",
+  "case.transferred": "审核案件移交通知",
   "media.cleanup": "媒体附件清理",
+  "release.finished": "系统发布完成清理",
 };
 
 function renderJobStatusLabel(state: string): string {

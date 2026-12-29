@@ -41,3 +41,11 @@ blob-report/
 Thumbs.db
 .vscode/
 .idea/
+
+# Impeccable 本地运行时缓存
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/
+

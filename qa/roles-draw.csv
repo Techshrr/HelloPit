@@ -12,7 +12,7 @@ R010,M4-17,他人主帖未授权或规则改版,无法发布，需重新同意,P
 R011,M4-17,两场评论活动争同主题,同一时间至多一个有效申请,PASS,wave4b-verified
 R012,M4-17,口令在引用或代码块中,不命中,PASS,wave4b-verified
 R013,M4-17,关键词 all 只命中一项,不通过，any 通过,PASS,wave4b-verified
-R014,M4-18,只回复未勾选、发到其他主题,不入池，不产生票号,PASS,wave4b-verified+docs/RC3-VERIFICATION.md(rc3-12)+rc38-cross-engine-auth(ff+wk)
+R014,M4-18,只回复未勾选、发到其他主题,不入池，不产生票号,PASS,wave4b-verified+docs/RC3-VERIFICATION.md(rc3-12)+docs/RC3.15-FINAL-CHECK.md(cr+ff+wk-exit0)
 R015,M4-18,开放前旧楼编辑为口令,不可追加报名,PASS,wave4b-verified
 R016,M4-18,评论模式调按钮接口,409 ENTRY_METHOD_MISMATCH,PASS,wave4b-verified
 R017,M4-18,任意评论低于长度要求,保留草稿，提示可仅评论,PASS,wave4b-verified
@@ -25,7 +25,7 @@ R023,M5-15,打开审核页后任期到点,旧请求失败，案件释放,PASS,wa
 R024,M5-15,两个分区只撤销其中一个,另一区保留，原区失效,PASS,wave5a-verified
 R025,M5-16,移区时缺目标区权限,拒绝移动，原帖不动,PASS,wave5a-verified
 R026,M5-16,版主禁言本区用户 6 小时,他区不受影响，到点恢复,PASS,wave5a-verified
-R027,M5-16,参抽版主处理对手评论,回避并转交，票池不变,PASS,wave5a-verified+docs/RC3-VERIFICATION.md(rc3-02)+rc38-cross-engine-auth(ff+wk)
+R027,M5-16,参抽版主处理对手评论,回避并转交，票池不变,PASS,wave5a-verified+docs/RC3-VERIFICATION.md(rc3-02)+docs/RC3.15-FINAL-CHECK.md(cr+ff+wk-independent-cases)
 R028,M5-16,原裁决人处理自己决定的申诉,拒绝并重新分配,PASS,wave5a-verified
 R029,M5-17,截止前口令改为无效,释放名额并通知，不能自动用旧楼替补,PASS,wave5a-verified
 R030,M5-17,截止后撤回但 worker 延迟,资格沿用截止快照，不公开旧楼,PASS,wave5a-verified

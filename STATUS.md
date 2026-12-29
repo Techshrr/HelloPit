@@ -416,3 +416,21 @@
   - 独立验收报告：`docs/RC3.14-FINAL-ACCEPTANCE.md`（合并 `main` **CONDITIONAL GO**、RC.4 Staging **GO**、Production **NO-GO**，`M8-03`/`Q053` 与 `qa/provider-matrix.csv` 明确保留 `PENDING`）。
   - 已销毁全部隔离测试容器/网络（`openforum-rc314-*` 与 `openforum-rc314-net`），原 `openforum-{postgres,redis,meilisearch,mailpit}` 4 容器均 `Up 33 hours (healthy)`；`legal/operator.json` 22 项全 `null`；全仓脱敏与本机路径扫描 0 命中。
 - **下一步**：执行最终全量本地门禁 → `git commit` & 常规 `git push origin fix/rc22-ci-brand` → 跟踪 GitHub Actions 至最终 `HEAD` SHA 4 个 Job 全绿。
+
+
+## 2026-12-30 00:35 +08:00 · RC.3.15 最后一次定向验收整改完成（准备推送终验 CI）
+- **环境 / 分支**：`d:\Project\www.hellopit.com`，分支 `fix/rc22-ci-brand`（基线 `a407202cd16bbfba4d074fc0bcac1771342c176d`，GitHub Actions #7 `52528489526` 4/4 Job SUCCESS）。
+- **额度**：Gemini 5 小时剩余 **`24%`**（高于 10% 保护红线，全程仅使用 Gemini 系列模型，永久未启用 Claude）。
+- **已完成整改与实测证据（详报见 `docs/RC3.15-FINAL-CHECK.md`）**：
+  1. **抽奖领奖测试误判根治与真实生产缺陷修复**：
+     - `AwardClaimClient.tsx` 增加结构化 `data-testid` / `data-award-status` / `data-entry-state` 属性，彻底移除宽泛子串 `.includes("待领取")` 判定与通知仅判 `length > 0` 的弱断言。
+     - 修复 2 项实测捕获的真实生产缺陷：`api-client.ts` + `SecurityClient.tsx`（近期再认证轮转会话后 SPA 回跳 `403 CSRF_INVALID` 同步修复与安全 `?returnTo=` 回跳）；`ModWorkbenchClient.tsx`（领取案件后 `openCase` 清空成功横幅竞态修复，新增 `preserveNotice: true`）。
+     - 全新隔离活动 `#5`（《秋季徒步路书电子兑换码自动开奖验收》）由独立 Worker 自动到期开奖推进至 `fulfilling`，精确区分唯一中奖者陈知行（`entry_id=4`, `ticket=T-UQDP2ZEL4Y`, `award_id=2`, `claimed_at=2026-12-29T15:51:32.726Z`）与唯一未中奖者苏明澈（`entry_id=5`, `ticket=T-R45ZUYPEA3`, `not_selected`），11 项领奖与通知闭环全部 PASS；核对 `code`/`badge`/`physical` 三类奖品覆盖（`m5-giveaway-ops.test.ts` 新增三类奖品幂等与越权拒绝断言，8/8 passed）。
+  2. **Chromium / Firefox / WebKit 三引擎各自独立 `exit 0`**：
+     - `tests/e2e/rc38-cross-engine-auth.spec.ts` 为三引擎分别提供独立账号、独立口令抽奖与独立举报案件（零 `.first()`、零跳过），实测 **Chromium (`40.7s`, `case_id=5` `dismissed`)**、**Firefox (`50.5s`, `case_id=6` `dismissed`)**、**WebKit (`51.3s`, `case_id=7` `dismissed`)** 各自独立 `exit 0`。
+  3. **持续回归与全量门禁**：
+     - 增强版 `tests/e2e/rc2-user-journeys.spec.ts`（含新增 `12b` 自动开奖领奖闭环）在全新隔离库 `openforum_rc315_journeys` 实跑 **17/17 passed (`exit 0`, 11.9m)**；`verify:contracts`、`typecheck`、`lint`、`test` (187/187)、`m5-giveaway-ops` + `rc38-giveaway-expiry` (8/8)、`worker:build`、`updater:build`、`build` 全部 `exit 0`。
+  4. **验收截图刷新与人工复核**：刷新并核验 `artifacts/rc3-polished/` 共 82 张 PNG（含 `17`/`17a`/`17b` 脱敏/`17c`/`09`/`29` 滚顶重拍/`33e`/`33g`），历史截图目录零改动。
+  5. **Impeccable 项目级配置**：新增 `.impeccable/config.json` 与 `.gitignore` 运行缓存规则（`doctor --json` 对配置 0 告警，`detect src public --json` 返回 `[]`），保留原始 `PRODUCT.md`/`DESIGN.md` 零改动，不改全局环境、不引入无关依赖。
+  6. **隔离资源清理与合规**：`openforum-rc315-*` 4 容器、`openforum-rc315-net` 及临时进程已彻底销毁，原 `openforum-{postgres,redis,meilisearch,mailpit}` 4 容器均 `healthy`；`legal/operator.json` 22 项全 `null`；`M8-03`/`Q053` 与 `qa/provider-matrix.csv` 保持外部凭据 `PENDING`。
+- **下一步**：执行最终快速本地门禁与脱敏检查 → `git commit` & 常规 `git push origin fix/rc22-ci-brand` → 跟踪 GitHub Actions 至最终 `HEAD` 全部 4 个 Job 全绿 → 停在修复分支等待用户最终合并确认。

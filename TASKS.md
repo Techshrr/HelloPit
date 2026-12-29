@@ -196,11 +196,11 @@
 - [x] **M8-01 全栈构建及权限回归** · `tests/integration、CI`  
   验收 Q051 · 从空库连续构建和启动，逐接口成功与拒绝。路由无缺漏，CI 记录关联提交。
 - [x] **M8-02 浏览器与设计回归** · `tests/e2e、artifacts`  
-  验收 Q052 · 三引擎、移动桌面、键盘、长文、弱网、明暗。可见无溢出，交互可完成，记录控制台。
+  验收 Q052 · 三引擎、移动桌面、键盘、长文、弱网、明暗。可见无溢出，交互可完成，记录控制台。（RC.3.15 已完成 Chromium/Firefox/WebKit 独立 `exit 0` 登录态与版主工作台回归并刷新 `artifacts/rc3-polished/` 82 张验收截图，详见 `docs/RC3.15-FINAL-CHECK.md`）
 - [ ] **M8-03 正式集成验证** · `qa/provider-matrix`  
   验收 Q053 · 逐个在授权测试环境验证 Google、GitHub、One Tap、SMTP、Turnstile、对象桶。真实与模拟分列，有证据才过。（注：本地适配器/契约/Mailpit/Meilisearch/离线升级器均已实测通过；因未提供外部真实凭据与运营主体签署，本项按规范保持未勾选并分列于 `qa/provider-matrix.csv`）
 - [x] **M8-05 新增模块端到端回归** · `tests/e2e`  
-  验收 Q069 · 执行 extended.csv、roles-draw.csv 全部检查与真实浏览器验证。逐条有证据，未测不能报通过。
+  验收 Q069 · 执行 extended.csv、roles-draw.csv 全部检查与真实浏览器验证。逐条有证据，未测不能报通过。（RC.3.15 已修复领奖身份误判、完成独立 Worker 自动开奖 11 项闭环及 `code`/`badge`/`physical` 三类奖品覆盖核验，并将 `12b` 纳入 `rc2-user-journeys` 17/17 持续回归，详见 `docs/RC3.15-FINAL-CHECK.md`）
 
 - [x] **M8-04 发布评审与移交** · `ops、qa、STATUS.md`  
-  验收 Q054 · 复核风险、版本、许可、主体、备份和缺口。列出可发布范围与未验项，不执行生产发布。
+  验收 Q054 · 复核风险、版本、许可、主体、备份和缺口。列出可发布范围与未验项，不执行生产发布。（RC.3.15 最终定向核验见 `docs/RC3.15-FINAL-CHECK.md`）

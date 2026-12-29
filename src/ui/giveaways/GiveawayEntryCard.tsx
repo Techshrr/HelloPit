@@ -227,6 +227,8 @@ export function GiveawayEntryCard({
   return (
     <section
       aria-label={`抽奖活动：${giveaway.title}`}
+      data-testid="giveaway-entry-card"
+      data-giveaway-id={giveaway.id}
       className="of-panel mb-6 border-[var(--border)] p-4 sm:p-5"
     >
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -331,6 +333,7 @@ export function GiveawayEntryCard({
         <div className="space-y-2.5">
           {mode !== "button" ? (
             <Textarea
+              data-testid="giveaway-reply-textarea"
               rows={3}
               value={replyBody}
               onChange={(e) => setReplyBody(e.target.value)}
