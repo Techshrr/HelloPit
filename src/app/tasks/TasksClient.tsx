@@ -138,7 +138,7 @@ export function TasksClient({
                     </span>
                     {item.expiresAt ? (
                       <span>
-                        截止 {new Date(item.expiresAt).toLocaleString("zh-CN", { hour12: false })}
+                        截止 {new Date(item.expiresAt).toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" })}
                       </span>
                     ) : null}
                   </div>

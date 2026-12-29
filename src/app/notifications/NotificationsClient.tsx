@@ -224,7 +224,7 @@ export function NotificationsClient({
                   </p>
                 ) : null}
                 <p className="m-0 text-[12px] text-[var(--muted)]">
-                  {new Date(item.createdAt).toLocaleString("zh-CN")}
+                  {new Date(item.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
                 </p>
               </div>
 

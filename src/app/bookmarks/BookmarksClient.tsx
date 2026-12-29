@@ -76,7 +76,7 @@ export function BookmarksClient({ initialItems }: { initialItems: BookmarkListIt
               </p>
             ) : null}
             <p className="m-0 text-[12px] text-[var(--muted)]">
-              收藏于 {new Date(item.createdAt).toLocaleString("zh-CN")}
+              收藏于 {new Date(item.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
               {item.available && item.authorName ? ` · 作者 ${item.authorName}` : ""}
             </p>
           </div>

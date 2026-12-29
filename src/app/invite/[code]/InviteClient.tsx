@@ -75,7 +75,7 @@ export function InviteClient({
         <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]">
           邀请码当前可用，剩余可用次数：{remainingUses ?? 1}
           <br />
-          有效期至：{new Date(expiresAt).toLocaleString("zh-CN")}
+          有效期至：{new Date(expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
           <p className="mt-1 text-xs text-[var(--color-text-muted)]">
             打开本页不会消耗邀请码，仅在你完成注册时才会正式核销。
           </p>

@@ -92,7 +92,7 @@ export function DraftsClient({ initialItems }: { initialItems: DraftListItem[] }
                 </p>
               ) : null}
               <p className="m-0 text-[12px] text-[var(--muted)]">
-                更新于 {new Date(item.updatedAtIso).toLocaleString("zh-CN")}
+                更新于 {new Date(item.updatedAtIso).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
               </p>
             </div>
 

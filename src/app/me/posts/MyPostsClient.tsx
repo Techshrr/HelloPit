@@ -168,7 +168,7 @@ export function MyPostsClient({
                   </div>
                   <p className="of-num m-0 text-[12px] text-[var(--muted)]">
                     {post.categoryName} · {post.replyCount} 条回复 · 更新于{" "}
-                    {new Date(post.updatedAt).toLocaleString("zh-CN")}
+                    {new Date(post.updatedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
                   </p>
                 </div>
 

@@ -133,7 +133,7 @@ export default async function RankingsPage({
             </span>
             <span>
               {ranking.updatedAt
-                ? `榜单更新于 ${new Date(ranking.updatedAt).toLocaleString("zh-CN", { hour12: false })}`
+                ? `榜单更新于 ${new Date(ranking.updatedAt).toLocaleString("zh-CN", { hour12: false, timeZone: ranking.timezone || "Asia/Shanghai" })}`
                 : "等待首次生成快照"}
             </span>
           </div>
