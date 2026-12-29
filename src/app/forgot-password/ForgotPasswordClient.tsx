@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
@@ -69,20 +70,30 @@ export function ForgotPasswordClient({
         <div
           role="status"
           aria-live="polite"
-          className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3 text-sm text-[var(--color-text)]"
+          className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3.5 py-3 text-[13px] leading-5 text-[var(--text)]"
         >
-          {doneMessage}
+          <CheckCircle2
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--good)]"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span>{doneMessage}</span>
         </div>
-        <Link href="/login" className="inline-block text-sm text-[var(--color-accent)] hover:underline">
-          返回登录
-        </Link>
+        <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
+          重置链接 30 分钟内有效。若账号仅绑定第三方登录，我们会提示对应的登录方式。
+        </p>
+        <div className="border-t border-[var(--border)] pt-4 text-center text-[13px]">
+          <Link href="/login" className="font-medium text-[var(--link)] no-underline hover:underline">
+            返回登录
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <Field id="forgot-email" label="注册邮箱" required>
+      <Field id="forgot-email" label="注册邮箱" required hint="为了保护账号隐私，我们不会透露邮箱是否已注册">
         {(p) => (
           <Input
             {...p}
@@ -107,18 +118,18 @@ export function ForgotPasswordClient({
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+          className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] leading-5 text-[var(--danger)]"
         >
           {error}
         </div>
       )}
 
-      <Button type="submit" variant="primary" className="w-full" loading={loading}>
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
         发送重置邮件
       </Button>
 
-      <div className="text-center text-sm text-[var(--color-text-muted)]">
-        <Link href="/login" className="hover:text-[var(--color-text)] hover:underline">
+      <div className="border-t border-[var(--border)] pt-4 text-center text-[13px] text-[var(--muted)]">
+        <Link href="/login" className="no-underline hover:text-[var(--text)] hover:underline">
           返回登录
         </Link>
       </div>

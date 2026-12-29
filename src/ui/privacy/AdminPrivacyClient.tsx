@@ -1,7 +1,28 @@
 "use client";
 
 import * as React from "react";
-import { Badge, Button } from "@/ui/primitives";
+import { RefreshCw } from "lucide-react";
+import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  useToast,
+} from "@/ui/primitives";
+import {
+  formatShortDate,
+  privacyKindLabel,
+  privacyStatusLabel,
+  privacyStatusTone,
+  type AdminBadgeTone,
+} from "@/ui/admin/format";
 
 interface PrivacyTicketRow {
   id: string;
@@ -15,108 +36,132 @@ interface PrivacyTicketRow {
   createdAt: string;
 }
 
+const ACTION_LABELS: Record<"start" | "complete" | "cancel", string> = {
+  start: "开始处理",
+  complete: "标记完成",
+  cancel: "取消工单",
+};
+
+function renderPrivacyStatusLabel(status: string): string {
+  return status === "queued" ? "排队中" : privacyStatusLabel(status);
+}
+
+function renderPrivacyStatusTone(status: string): AdminBadgeTone {
+  return status === "queued" ? "warn" : privacyStatusTone(status);
+}
+
 export function AdminPrivacyClient() {
-  const [csrf, setCsrf] = React.useState("");
+  const toast = useToast();
   const [items, setItems] = React.useState<PrivacyTicketRow[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<{ message: string; requestId?: string } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState<{ ok: boolean; text: string } | null>(null);
 
   const loadTickets = React.useCallback(async () => {
-    const res = await fetch("/api/admin/privacy", { cache: "no-store" });
-    const json = (await res.json()) as { ok?: boolean; data?: { items: PrivacyTicketRow[] } };
-    if (res.ok && json.ok && json.data) {
-      setItems(json.data.items);
+    setLoading(true);
+    setError(null);
+    const res = await apiRequest<{ items: PrivacyTicketRow[] }>("/api/admin/privacy", { method: "GET" });
+    setLoading(false);
+    if (!res.ok) {
+      setError({ message: res.message, requestId: res.requestId });
+      return;
     }
+    setItems(Array.isArray(res.data.items) ? res.data.items : []);
   }, []);
 
   React.useEffect(() => {
     let active = true;
-    fetch("/api/auth/context", { credentials: "same-origin", cache: "no-store" })
-      .then((r) => r.json() as Promise<{ ok?: boolean; data?: { csrf?: string } }>)
-      .then((json) => {
-        if (active && json.ok && json.data?.csrf) setCsrf(json.data.csrf);
-      })
-      .catch(() => undefined);
-    fetch("/api/admin/privacy", { cache: "no-store" })
-      .then((r) => r.json() as Promise<{ ok?: boolean; data?: { items: PrivacyTicketRow[] } }>)
-      .then((json) => {
-        if (active && json.ok && json.data) setItems(json.data.items);
-      })
-      .catch(() => undefined);
+    Promise.resolve().then(() => {
+      if (active) void loadTickets();
+    });
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadTickets]);
 
   async function applyAction(id: string, action: "start" | "complete" | "cancel") {
     setBusy(true);
     setMessage(null);
-    try {
-      const res = await fetch(`/api/admin/privacy/${encodeURIComponent(id)}/action`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrf,
-        },
-        body: JSON.stringify({ action, reason: `后台隐私工单处理：${action}` }),
-      });
-      const json = (await res.json()) as { ok?: boolean; error?: { message?: string } };
-      if (res.ok && json.ok) {
-        setMessage({ ok: true, text: `工单 #${id} 已更新。` });
-        await loadTickets();
-      } else {
-        setMessage({ ok: false, text: json.error?.message ?? "操作失败" });
-      }
-    } finally {
-      setBusy(false);
+    const actionLabel = ACTION_LABELS[action];
+    const res = await apiRequest(`/api/admin/privacy/${encodeURIComponent(id)}/action`, {
+      method: "POST",
+      body: { action, reason: `后台隐私工单：${actionLabel}` },
+      idempotencyKey: makeIdempotencyKey("privact"),
+    });
+    setBusy(false);
+    if (res.ok) {
+      const text = `工单 #${id} 已执行「${actionLabel}」。`;
+      setMessage({ ok: true, text });
+      toast.push({ title: text, tone: "success" });
+      await loadTickets();
+    } else {
+      setMessage({ ok: false, text: res.message || "操作失败" });
     }
   }
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="of-num text-[13px] text-[var(--muted)]">共 {items.length} 条隐私工单</span>
+        <Button variant="secondary" size="sm" onClick={() => void loadTickets()} loading={loading}>
+          <RefreshCw className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
+          <span>刷新</span>
+        </Button>
+      </div>
+
       {message ? (
         <div
           role="status"
           className={`rounded-[var(--radius-control)] border px-4 py-2.5 text-[13px] ${
             message.ok
               ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]"
-              : "border-[var(--danger)] text-[var(--danger)]"
+              : "border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]"
           }`}
         >
           {message.text}
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]">
-        <table className="w-full border-collapse text-left text-[13px]">
-          <thead className="border-b border-[var(--border)] text-[var(--muted)]">
-            <tr>
-              <th className="px-4 py-2.5">工单</th>
-              <th className="px-4 py-2.5">用户</th>
-              <th className="px-4 py-2.5">类型</th>
-              <th className="px-4 py-2.5">状态</th>
-              <th className="px-4 py-2.5">到期时间</th>
-              <th className="px-4 py-2.5">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 ? (
+      <section className="of-panel overflow-hidden">
+        {error ? (
+          <ErrorState
+            title="加载隐私工单失败"
+            reason={error.message}
+            requestId={error.requestId}
+            action={<Button variant="secondary" onClick={() => void loadTickets()}>重试</Button>}
+          />
+        ) : loading && items.length === 0 ? (
+          <div className="p-8 text-center text-[14px] text-[var(--muted)]">正在加载隐私工单…</div>
+        ) : items.length === 0 ? (
+          <EmptyState title="暂无隐私工单" description="当前没有数据导出或账号注销申请。" />
+        ) : (
+          <Table>
+            <TableHeader>
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-[var(--muted)]">暂无隐私工单</td>
+                <TableHead>工单</TableHead>
+                <TableHead>用户</TableHead>
+                <TableHead>类型</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>到期时间</TableHead>
+                <TableHead>操作</TableHead>
               </tr>
-            ) : (
-              items.map((item) => (
-                <tr key={item.id} className="border-b border-[var(--border)] last:border-b-0">
-                  <td className="px-4 py-2.5 font-mono">#{item.id}</td>
-                  <td className="px-4 py-2.5">{item.username}</td>
-                  <td className="px-4 py-2.5">{item.kind === "export" ? "数据导出" : "账号注销"}</td>
-                  <td className="px-4 py-2.5">
-                    <Badge tone={item.status === "queued" ? "accent" : "neutral"}>{item.status}</Badge>
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-[12px]">
-                    {item.dueAt ? item.dueAt.slice(0, 10) : "-"}
-                  </td>
-                  <td className="px-4 py-2.5">
+            </TableHeader>
+            <TableBody>
+              {items.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="of-num whitespace-nowrap font-mono">#{item.id}</TableCell>
+                  <TableCell className="whitespace-nowrap">@{item.username}</TableCell>
+                  <TableCell className="whitespace-nowrap">{privacyKindLabel(item.kind)}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge tone={renderPrivacyStatusTone(item.status)}>
+                      {renderPrivacyStatusLabel(item.status)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
+                    {formatShortDate(item.dueAt ?? item.expiresAt)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <div className="flex flex-wrap gap-1.5">
                       {item.status === "queued" ? (
                         <Button size="sm" variant="secondary" disabled={busy} onClick={() => void applyAction(item.id, "start")}>
@@ -127,15 +172,17 @@ export function AdminPrivacyClient() {
                         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void applyAction(item.id, "cancel")}>
                           取消
                         </Button>
-                      ) : null}
+                      ) : (
+                        <span className="text-[12px] text-[var(--muted)]">—</span>
+                      )}
                     </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
     </div>
   );
 }

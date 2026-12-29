@@ -8,7 +8,7 @@ Version {{version}} · Effective {{effectiveDate}}
 
 ## Accounts and public information
 
-We use email, credential hashes, provider identifiers, sessions and verification records for access and recovery. Social sign-in supplies authorised profile information and email. A GitHub invitation exemption may check account age and public repository count. Usernames, avatars, bios and public contributions are visible to visitors and search services. Email is private by default.
+We use email, credential hashes, provider identifiers, sessions and verification records for access and recovery. Social sign-in supplies authorised profile information and email. We never automatically merge accounts solely because their email addresses match; explicit confirmation while signed in to the existing account is required. A GitHub invitation exemption may check account age and public repository count. Usernames, avatars, bios and public contributions are visible to visitors and search services. Email is private by default.
 
 ## Interactions and safety
 
@@ -24,7 +24,7 @@ Retention is described in {{retention}}. A seven-day cancellation window precede
 
 ## Your choices
 
-Settings support access, correction, export, optional preferences and closure. Contact {{privacyContact}} for restriction, deletion, objection or complaints. We may verify identity. Local rights and complaint channels are {{rights}}. Eligibility is {{ageRule}}. Guardians may report unintended collection.
+Settings support access, correction, one-time data export (available for 24 hours after re-authentication), optional preferences and closure. Contact {{privacyContact}} for restriction, deletion, objection or complaints. We may verify identity. Local rights and complaint channels are {{rights}}. Eligibility is {{ageRule}}. Guardians may report unintended collection.
 
 ## Progress and participation data
 

@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { KeyRound, ShieldCheck } from "lucide-react";
 import { Button, Field, Input } from "@/ui/primitives";
+import { cn } from "@/ui/utils/cn";
 
 export function ChallengeClient({ hasMfaCookie = false }: { hasMfaCookie?: boolean }) {
   const router = useRouter();
@@ -13,6 +15,7 @@ export function ChallengeClient({ hasMfaCookie = false }: { hasMfaCookie?: boole
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const codeInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const stored = sessionStorage.getItem("of_mfa_challenge") ?? "";
@@ -27,6 +30,14 @@ export function ChallengeClient({ hasMfaCookie = false }: { hasMfaCookie?: boole
       })
       .catch(() => {});
   }, []);
+
+  function switchMode(nextMode: "totp" | "recovery") {
+    if (nextMode === mode) return;
+    setMode(nextMode);
+    setCode("");
+    setError(null);
+    requestAnimationFrame(() => codeInputRef.current?.focus());
+  }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -57,6 +68,7 @@ export function ChallengeClient({ hasMfaCookie = false }: { hasMfaCookie?: boole
       };
       if (!res.ok || !json.ok) {
         setError(json.error?.message ?? "验证码不正确或已失效");
+        codeInputRef.current?.focus();
         return;
       }
       sessionStorage.removeItem("of_mfa_challenge");
@@ -71,70 +83,92 @@ export function ChallengeClient({ hasMfaCookie = false }: { hasMfaCookie?: boole
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="flex gap-2">
-        <Button
+      <div
+        role="tablist"
+        aria-label="选择二步验证方式"
+        className="grid grid-cols-2 gap-1 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] p-1"
+      >
+        <button
           type="button"
-          variant={mode === "totp" ? "primary" : "secondary"}
-          size="sm"
-          onClick={() => {
-            setMode("totp");
-            setCode("");
-            setError(null);
-          }}
+          role="tab"
+          aria-selected={mode === "totp"}
+          onClick={() => switchMode("totp")}
+          className={cn(
+            "inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[5px] px-2 text-[13px] font-medium transition-colors",
+            mode === "totp"
+              ? "bg-[var(--surface)] text-[var(--text)] shadow-xs"
+              : "text-[var(--muted)] hover:text-[var(--text)]",
+          )}
         >
-          动态验证码
-        </Button>
-        <Button
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          <span>动态验证码</span>
+        </button>
+        <button
           type="button"
-          variant={mode === "recovery" ? "primary" : "secondary"}
-          size="sm"
-          onClick={() => {
-            setMode("recovery");
-            setCode("");
-            setError(null);
-          }}
+          role="tab"
+          aria-selected={mode === "recovery"}
+          onClick={() => switchMode("recovery")}
+          className={cn(
+            "inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[5px] px-2 text-[13px] font-medium transition-colors",
+            mode === "recovery"
+              ? "bg-[var(--surface)] text-[var(--text)] shadow-xs"
+              : "text-[var(--muted)] hover:text-[var(--text)]",
+          )}
         >
-          使用恢复码
-        </Button>
+          <KeyRound className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          <span>使用恢复码</span>
+        </button>
       </div>
 
       <Field
         id="challenge-code"
-        label={mode === "totp" ? "6 位动态验证码" : "单次恢复码"}
+        label={mode === "totp" ? "6 位动态验证码" : "10 位单次恢复码"}
         required
-        hint={mode === "totp" ? "打开验证器应用输入当前 6 位数字" : "使用恢复码后旧设备会话会全部撤销"}
+        hint={
+          mode === "totp"
+            ? "打开验证器应用输入当前 6 位数字"
+            : "输入任意未使用的恢复码；验证后所有旧设备会话会全部撤销"
+        }
       >
         {(p) => (
           <Input
             {...p}
+            ref={codeInputRef}
             name="code"
             type="text"
             inputMode={mode === "totp" ? "numeric" : "text"}
             autoComplete="one-time-code"
+            spellCheck={false}
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder={mode === "totp" ? "000000" : "XXXX-XXXX-XXXX-XXXX-XXXX"}
-            className="tabular-nums"
+            placeholder={mode === "totp" ? "000000" : "XXXXX-XXXXX"}
+            className="font-mono tracking-wider tabular-nums"
           />
         )}
       </Field>
+
+      {mode === "recovery" && (
+        <p className="m-0 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-[12px] leading-5 text-[var(--warn-text)]">
+          每组恢复码仅可使用一次。登录后建议尽快在「安全设置」重新绑定验证器或重新生成恢复码。
+        </p>
+      )}
 
       {error && (
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+          className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] leading-5 text-[var(--danger)]"
         >
           {error}
         </div>
       )}
 
-      <Button type="submit" variant="primary" className="w-full" loading={loading}>
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
         完成验证并登录
       </Button>
 
-      <div className="text-center text-sm text-[var(--color-text-muted)]">
-        <Link href="/login" className="hover:text-[var(--color-text)] hover:underline">
+      <div className="border-t border-[var(--border)] pt-4 text-center text-[13px] text-[var(--muted)]">
+        <Link href="/login" className="no-underline hover:text-[var(--text)] hover:underline">
           取消并返回登录
         </Link>
       </div>

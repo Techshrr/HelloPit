@@ -25,6 +25,8 @@ import {
 import { AdminPageHeader } from "../AdminPageHeader";
 import { TRUSTED_ICON_OPTIONS, extractArray } from "../format";
 
+const ICON_LABEL_MAP = new Map(TRUSTED_ICON_OPTIONS.map((o) => [o.value, o.label]));
+
 interface BadgeRow {
   id: string;
   slug: string;
@@ -203,18 +205,18 @@ export function BadgesView() {
                     <div className="font-medium text-[var(--text)]">{b.name}</div>
                     <div className="text-[12px] font-mono text-[var(--muted)]">{b.slug}（#{b.id}）</div>
                   </TableCell>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-2 text-[13px]">
+                  <TableCell className="whitespace-nowrap">
+                    <span className="inline-flex items-center gap-2 text-[13px]" title={b.icon}>
                       <span
-                        className="inline-block h-2.5 w-2.5 rounded-full border border-[var(--border)]"
+                        className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-[var(--border)]"
                         style={{ backgroundColor: b.color }}
                         aria-hidden="true"
                       />
-                      <span>{b.icon}</span>
+                      <span>{ICON_LABEL_MAP.get(b.icon) ?? b.icon}</span>
                     </span>
                   </TableCell>
                   <TableCell numeric>{b.holderCount ?? "—"}</TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -262,7 +264,7 @@ export function BadgesView() {
           <Field id="badge-name" label="徽章名称" required>
             {(props) => <Input {...props} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
           </Field>
-          <Field id="badge-slug" label="Slug" required>
+          <Field id="badge-slug" label="短标识 Slug" required>
             {(props) => <Input {...props} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} />}
           </Field>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

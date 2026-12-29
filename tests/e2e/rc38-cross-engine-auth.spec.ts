@@ -179,23 +179,24 @@ test.describe("RC.3.8 跨浏览器登录态业务闭环", () => {
       // 先仅发表普通回复
       const normalReply = `很赞同楼主的实践总结，${engine === "webkit" ? "Safari" : "Firefox"} 环境下阅读排版也很舒服。`;
       const cardTextarea = memPage.locator("textarea[placeholder*='回复'], textarea").first();
+      await expect(cardTextarea).toBeVisible({ timeout: 10_000 });
       await cardTextarea.fill(normalReply);
       const replyOnlyBtn = memPage.getByRole("button", { name: "仅回复" });
-      if (await replyOnlyBtn.isVisible().catch(() => false)) {
-        await replyOnlyBtn.click();
-        await memPage.waitForTimeout(16_000);
-        await memPage.waitForLoadState("networkidle");
-        if (commentCountBefore !== null) {
-          const afterOnly = await memPage.locator("main").innerText();
-          expect(afterOnly).toMatch(
-            new RegExp(`(${commentCountBefore}\\s*/\\s*\\d+\\s*人参与|已参与\\s*${commentCountBefore}\\s*/)`),
-          );
-        }
-      }
+      await expect(replyOnlyBtn).toBeVisible({ timeout: 10_000 });
+      await replyOnlyBtn.click();
+      await expect(memPage.getByText(/已发表普通回复/).first()).toBeVisible({ timeout: 15_000 });
+      await memPage.waitForTimeout(16_000);
+      await memPage.waitForLoadState("networkidle");
+      expect(commentCountBefore, "应能从活动卡片解析出当前参与人数").not.toBeNull();
+      const afterOnly = await memPage.locator("main").innerText();
+      expect(afterOnly).toMatch(
+        new RegExp(`(${commentCountBefore}\\s*/\\s*\\d+\\s*人参与|已参与\\s*${commentCountBefore}\\s*/)`),
+      );
 
       // 再发表指定评论/口令并明确参抽
-      const fillBtn = memPage.getByRole("button", { name: "填入回复框" });
-      if (await fillBtn.isVisible().catch(() => false)) {
+      if (fx.commentGiveawayMode === "phrase") {
+        const fillBtn = memPage.getByRole("button", { name: "填入回复框" });
+        await expect(fillBtn).toBeVisible({ timeout: 10_000 });
         await fillBtn.click();
       } else {
         await cardTextarea.fill(
@@ -203,9 +204,8 @@ test.describe("RC.3.8 跨浏览器登录态业务闭环", () => {
         );
       }
       const entryCb = memPage.getByLabel(/我已阅读活动规则并符合参与条件|我已阅读规则/);
-      if (await entryCb.isVisible().catch(() => false)) {
-        await entryCb.check();
-      }
+      await expect(entryCb).toBeVisible({ timeout: 10_000 });
+      await entryCb.check();
       const replyAndEnter = memPage.getByRole("button", { name: "回复并参加抽奖" });
       await expect(replyAndEnter).toBeVisible({ timeout: 10_000 });
       await replyAndEnter.click();
@@ -250,11 +250,10 @@ test.describe("RC.3.8 跨浏览器登录态业务闭环", () => {
       await modPage.waitForLoadState("networkidle");
 
       const claimBtn = modPage.getByRole("button", { name: "领取 15 分钟" });
-      if (await claimBtn.isVisible().catch(() => false)) {
-        await claimBtn.click();
-        await expect(modPage.getByRole("status")).toBeVisible({ timeout: 10_000 });
-        await modPage.waitForLoadState("networkidle");
-      }
+      await expect(claimBtn).toBeVisible({ timeout: 10_000 });
+      await claimBtn.click();
+      await expect(modPage.getByRole("status")).toBeVisible({ timeout: 10_000 });
+      await modPage.waitForLoadState("networkidle");
 
       const reasonInput = modPage.locator("#mod-reason");
       await expect(reasonInput).toBeVisible({ timeout: 10_000 });

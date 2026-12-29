@@ -149,7 +149,7 @@ export function InvitesSettingsClient({
   }
 
   return (
-    <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+    <div className="of-panel p-5 sm:p-6">
       <h1 className="m-0 text-[20px] font-semibold text-[var(--text)]">我的邀请码</h1>
       <p className="m-0 mt-1 mb-5 text-[13px] text-[var(--muted)]">
         注册满 30 日且获赞 ≥10、信誉正常时，每自然月最多可生成 3 枚单次邀请码（7 日有效）。历史明文不落库、不回显。

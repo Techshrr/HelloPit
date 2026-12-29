@@ -89,6 +89,24 @@ const MAIL_STATUS_LABELS: Record<string, string> = {
   cancelled: "已取消",
 };
 
+const MAIL_ERROR_CLASS_LABELS: Record<string, string> = {
+  AUTH_FAILED: "SMTP 认证失败",
+  TIMEOUT: "连接或发送超时",
+  CONNECTION_REFUSED: "SMTP 连接被拒绝",
+  RATE_LIMITED: "触发频率限制",
+  SUPPRESSED: "收件人处于抑制名单",
+  PREF_OPTED_OUT: "用户已退订该通知",
+  BOUNCE: "邮箱退信",
+  INVALID_RECIPIENT: "收件地址无效",
+  TEMP_ERROR: "上游临时错误",
+  PERM_ERROR: "上游永久拒绝",
+};
+
+function formatMailErrorClass(code: string | null | undefined): string {
+  if (!code) return "—";
+  return MAIL_ERROR_CLASS_LABELS[code] ? `${MAIL_ERROR_CLASS_LABELS[code]}（${code}）` : code;
+}
+
 const MAIL_TEMPLATE_LABEL_MAP: Record<string, string> = Object.fromEntries(
   MAIL_TEMPLATES.map((t) => [t.id, t.label]),
 );
@@ -209,7 +227,7 @@ export function MailView() {
                 <Select {...props} value={selectedTpl} onChange={(e) => setSelectedTpl(e.target.value)}>
                   {MAIL_TEMPLATES.map((tpl) => (
                     <option key={tpl.id} value={tpl.id}>
-                      {tpl.label}（{tpl.id}）
+                      {tpl.label}
                     </option>
                   ))}
                 </Select>
@@ -227,14 +245,21 @@ export function MailView() {
           </p>
         ) : preview ? (
           <div className="space-y-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] p-4">
-            <div className="text-[14px] font-semibold text-[var(--text)]">
-              主题：{preview.subject ?? "（无主题）"}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[14px] font-semibold text-[var(--text)]">
+                主题：{preview.subject ?? "（无主题）"}
+              </div>
+              <Badge tone="neutral">虚拟样例预览</Badge>
             </div>
             <pre className="m-0 whitespace-pre-wrap break-words font-sans text-[13px] leading-6 text-[var(--text)]">
               {preview.text ?? "（无纯文本预览）"}
             </pre>
           </div>
-        ) : null}
+        ) : (
+          <p className="m-0 text-[13px] text-[var(--muted)]">
+            选择任意系统邮件模板后点击「渲染虚拟预览」，即可查看脱敏样例主题与纯文本正文。
+          </p>
+        )}
       </section>
 
       <section className="of-panel overflow-hidden">
@@ -250,14 +275,15 @@ export function MailView() {
                     router.replace(next ? `/admin/mail?status=${next}` : "/admin/mail");
                   }}
                 >
-                  <option value="">全部</option>
-                  <option value="queued">排队中</option>
+                  <option value="">全部状态</option>
+                  <option value="queued">待发送</option>
                   <option value="sending">发送中</option>
                   <option value="accepted">已接收</option>
                   <option value="retry_wait">等待重试</option>
                   <option value="failed">失败</option>
                   <option value="unknown">未知</option>
                   <option value="suppressed">已抑制</option>
+                  <option value="cancelled">已取消</option>
                 </Select>
               )}
             </Field>
@@ -294,11 +320,23 @@ export function MailView() {
                   </TableCell>
                   <TableCell className="font-mono text-[13px] text-[var(--muted)]">{row.maskedRecipient ?? "—"}</TableCell>
                   <TableCell>
-                    <Badge tone={row.status === "accepted" ? "good" : row.status === "failed" ? "danger" : "warn"}>
+                    <Badge
+                      tone={
+                        row.status === "accepted"
+                          ? "good"
+                          : row.status === "failed"
+                            ? "danger"
+                            : row.status === "suppressed" || row.status === "cancelled"
+                              ? "neutral"
+                              : "warn"
+                      }
+                    >
                       {MAIL_STATUS_LABELS[row.status] ?? row.status}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-[12px] text-[var(--muted)]">{row.errorClass ?? "—"}</TableCell>
+                  <TableCell className="text-[12px] text-[var(--muted)]">
+                    {formatMailErrorClass(row.errorClass)}
+                  </TableCell>
                   <TableCell numeric>{row.attempts ?? 1}</TableCell>
                   <TableCell className="text-[12px] text-[var(--muted)]">{formatShortDate(row.createdAt)}</TableCell>
                   <TableCell>

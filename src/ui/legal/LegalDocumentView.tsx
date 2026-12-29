@@ -109,10 +109,11 @@ export function LegalDocumentView({
               <Link
                 key={item.slug}
                 href={href}
-                className={`rounded-[var(--radius-control)] px-3 py-2 text-[14px] no-underline ${
+                aria-current={active ? "page" : undefined}
+                className={`of-press rounded-[var(--radius-control)] px-3 py-2 text-[14px] no-underline ${
                   active
-                    ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
-                    : "text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                    ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]"
+                    : "text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
                 }`}
               >
                 {currentLocale === "en" ? item.enLabel : item.label}
@@ -122,25 +123,25 @@ export function LegalDocumentView({
         </nav>
       </aside>
 
-      <div className="min-w-0 flex-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
+      <div className="of-panel min-w-0 flex-1 p-5 sm:p-7">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
           <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--muted)]">
-            <span>版本 r{doc.revision}</span>
+            <span className="of-num">版本 r{doc.revision}</span>
             {doc.source === "template_fallback" ? (
-              <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[12px] text-amber-800 dark:text-amber-300">
+              <span className="rounded-[4px] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2 py-0.5 text-[12px] font-medium text-[var(--warn-text)]">
                 草稿模板预览
               </span>
             ) : doc.status === "archived" ? (
-              <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 text-[12px] text-[var(--muted)]">
+              <span className="rounded-[4px] border border-[var(--border)] bg-[var(--soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)]">
                 历史存档版本
               </span>
             ) : (
-              <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[12px] text-[var(--accent)]">
+              <span className="rounded-[4px] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-2 py-0.5 text-[12px] font-medium text-[var(--mod-text)]">
                 当前生效
               </span>
             )}
             {doc.effectiveAt ? (
-              <span>生效：{doc.effectiveAt.slice(0, 10)}</span>
+              <span className="of-num">生效：{doc.effectiveAt.slice(0, 10)}</span>
             ) : null}
           </div>
 
@@ -150,8 +151,8 @@ export function LegalDocumentView({
                 href={`${basePath}?locale=zh-CN`}
                 className={`px-2.5 py-1.5 no-underline ${
                   currentLocale === "zh-CN"
-                    ? "bg-[var(--accent)] font-medium text-white"
-                    : "bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]"
+                    ? "bg-[var(--accent)] font-medium text-[var(--on)]"
+                    : "bg-[var(--surface)] text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
                 }`}
               >
                 中文
@@ -160,8 +161,8 @@ export function LegalDocumentView({
                 href={`${basePath}?locale=en`}
                 className={`px-2.5 py-1.5 no-underline ${
                   currentLocale === "en"
-                    ? "bg-[var(--accent)] font-medium text-white"
-                    : "bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]"
+                    ? "bg-[var(--accent)] font-medium text-[var(--on)]"
+                    : "bg-[var(--surface)] text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
                 }`}
               >
                 English

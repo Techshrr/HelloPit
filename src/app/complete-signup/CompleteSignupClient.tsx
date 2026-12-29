@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
@@ -37,6 +38,7 @@ export function CompleteSignupClient({
   const [ctx, setCtx] = useState<SignupContext | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [invite, setInvite] = useState("");
   const [accept, setAccept] = useState(false);
   const [privacyRead, setPrivacyRead] = useState(false);
@@ -125,13 +127,15 @@ export function CompleteSignupClient({
       <div className="space-y-4">
         <div
           role="alert"
-          className="rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+          className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2.5 text-[13px] leading-5 text-[var(--danger)]"
         >
           待注册会话已过期或不存在，请重新验证邮箱或第三方账号。
         </div>
-        <Link href="/register" className="inline-block text-sm text-[var(--color-accent)] hover:underline">
-          重新注册
-        </Link>
+        <div className="border-t border-[var(--border)] pt-4 text-center text-[13px]">
+          <Link href="/register" className="font-medium text-[var(--link)] no-underline hover:underline">
+            重新注册
+          </Link>
+        </div>
       </div>
     );
   }
@@ -143,13 +147,20 @@ export function CompleteSignupClient({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {ctx?.maskedEmail && (
-        <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]">
-          已验证邮箱：<strong>{ctx.maskedEmail}</strong>
+        <div className="flex items-center gap-2 rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3 py-2.5 text-[13px] text-[var(--text)]">
+          <CheckCircle2
+            className="h-4 w-4 shrink-0 text-[var(--good)]"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            已验证邮箱：<strong className="font-semibold tabular-nums">{ctx.maskedEmail}</strong>
+          </span>
         </div>
       )}
 
       {ctx?.inviteBypassed && (
-        <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]">
+        <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2 text-[12px] leading-5 text-[var(--muted)]">
           已通过 GitHub 老号豁免核验，无需填写邀请码。
         </div>
       )}
@@ -181,14 +192,31 @@ export function CompleteSignupClient({
           hint="至少 15 个字符，支持空格与粘贴，不使用弱口令"
         >
           {(p) => (
-            <Input
-              {...p}
-              name="password"
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <div className="relative">
+              <Input
+                {...p}
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="pr-16"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute inset-y-0 right-1.5 my-1 inline-flex items-center gap-1 rounded-[var(--radius-control)] px-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--soft)] hover:text-[var(--text)]"
+                aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? (
+                  <EyeOff className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                )}
+                <span>{showPassword ? "隐藏" : "显示"}</span>
+              </button>
+            </div>
           )}
         </Field>
       )}
@@ -214,38 +242,40 @@ export function CompleteSignupClient({
         </Field>
       )}
 
-      <div className="space-y-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 text-sm">
-        <label className="flex items-start gap-2">
+      <div className="space-y-2.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] p-3 text-[13px] leading-5 text-[var(--text)]">
+        <label className="flex cursor-pointer items-start gap-2.5">
           <input
             type="checkbox"
             checked={accept}
             onChange={(e) => setAccept(e.target.checked)}
             required
-            className="mt-1 h-4 w-4"
+            className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[var(--accent)]"
           />
           <span>
             我同意遵守{" "}
-            <Link href="/legal/terms" className="underline">
+            <Link href="/legal/terms" className="text-[var(--link)] underline">
               服务条款
             </Link>{" "}
             与{" "}
-            <Link href="/legal/guidelines" className="underline">
+            <Link href="/legal/guidelines" className="text-[var(--link)] underline">
               社区准则
             </Link>
-            （策略修订 v{ctx?.policyRevision ?? 1}）
+            <span className="ml-1 text-[12px] text-[var(--muted)]">
+              （策略修订 v{ctx?.policyRevision ?? 1}）
+            </span>
           </span>
         </label>
-        <label className="flex items-start gap-2">
+        <label className="flex cursor-pointer items-start gap-2.5">
           <input
             type="checkbox"
             checked={privacyRead}
             onChange={(e) => setPrivacyRead(e.target.checked)}
             required
-            className="mt-1 h-4 w-4"
+            className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[var(--accent)]"
           />
           <span>
             我已阅读{" "}
-            <Link href="/legal/privacy" className="underline">
+            <Link href="/legal/privacy" className="text-[var(--link)] underline">
               隐私政策
             </Link>
           </span>
@@ -263,13 +293,13 @@ export function CompleteSignupClient({
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+          className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] leading-5 text-[var(--danger)]"
         >
           {error}
         </div>
       )}
 
-      <Button type="submit" variant="primary" className="w-full" loading={loading} disabled={!ctx}>
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading} disabled={!ctx}>
         完成注册
       </Button>
     </form>

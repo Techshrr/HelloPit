@@ -19,6 +19,24 @@ const VALID_PNG = Buffer.from(
   "base64",
 );
 
+function loadDotEnvIfPresent(): void {
+  const envPath = path.join(process.cwd(), ".env");
+  if (!fs.existsSync(envPath)) return;
+  for (const raw of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (process.env[key] !== undefined) continue;
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    process.env[key] = val;
+  }
+}
+
 describe("RC.3 §2.1 品牌素材 asset_links 绑定、隔离与跨管理员回退集成测试", () => {
   const runId = crypto.randomBytes(4).toString("hex");
   let pool: Pool;
@@ -43,6 +61,7 @@ describe("RC.3 §2.1 品牌素材 asset_links 绑定、隔离与跨管理员回�
   const createdSettingsIds: string[] = [];
 
   beforeAll(async () => {
+    loadDotEnvIfPresent();
     const dbUrl = process.env.DATABASE_URL?.trim();
     const migUrl = process.env.MIGRATION_DATABASE_URL?.trim() ?? dbUrl;
     if (!dbUrl || !migUrl) {
@@ -118,6 +137,8 @@ describe("RC.3 §2.1 品牌素材 asset_links 绑定、隔离与跨管理员回�
           [createdUserIds],
         );
         await pool.query(`DELETE FROM "assets" WHERE "owner_id" = ANY($1::bigint[])`, [createdUserIds]);
+        await pool.query(`DELETE FROM "audit" WHERE "actor_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});
+        await pool.query(`DELETE FROM "users" WHERE "id" = ANY($1::bigint[])`, [createdUserIds]);
       }
     } finally {
       await pool.end().catch(() => {});

@@ -28,8 +28,43 @@ import {
   extractArray,
   formatShortDate,
   fromDatetimeLocalValue,
+  inviteStatusLabel,
+  inviteStatusTone,
   toDatetimeLocalValue,
+  userStatusLabel,
+  userStatusTone,
 } from "../format";
+
+function renderUserStatusLabel(status: string): string {
+  return status === "erased" ? "已注销" : userStatusLabel(status);
+}
+
+function renderWaitlistStatusLabel(status: string): string {
+  switch (status) {
+    case "pending":
+      return "待验证";
+    case "verified":
+      return "待审批";
+    case "approved":
+      return "已批准";
+    case "declined":
+    case "rejected":
+      return "已拒绝";
+    default:
+      return inviteStatusLabel(status);
+  }
+}
+
+function renderWaitlistStatusTone(status: string) {
+  switch (status) {
+    case "verified":
+      return "warn" as const;
+    case "pending":
+      return "neutral" as const;
+    default:
+      return inviteStatusTone(status);
+  }
+}
 
 interface InviteRow {
   id: string;
@@ -212,6 +247,17 @@ export function InvitesView() {
     await load();
   };
 
+  const handleCopyBatch = async () => {
+    if (!createdBatch) return;
+    const text = createdBatch.items.map((it) => it.code).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.push({ title: "已复制全部邀请码", tone: "success" });
+    } catch {
+      toast.push({ title: "复制失败，请手动选中复制", tone: "warn" });
+    }
+  };
+
   const loadTree = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^\d+$/.test(treeUserId.trim())) {
@@ -308,8 +354,11 @@ export function InvitesView() {
           </form>
 
           {treeRoot ? (
-            <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--text)]">
-              根用户：<span className="font-medium">{treeRoot.displayName}</span>（@{treeRoot.username}，#{treeRoot.id}） · 状态：{treeRoot.status}
+            <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] text-[var(--text)]">
+              <span>
+                根用户：<span className="font-medium">{treeRoot.displayName}</span>（@{treeRoot.username}，#{treeRoot.id}）
+              </span>
+              <Badge tone={userStatusTone(treeRoot.status)}>{renderUserStatusLabel(treeRoot.status)}</Badge>
             </div>
           ) : null}
 
@@ -340,16 +389,16 @@ export function InvitesView() {
                         <span className="ml-1.5 text-[12px] text-[var(--muted)]">@{n.username}</span>
                       </TableCell>
                       <TableCell numeric>第 1 层</TableCell>
-                      <TableCell>
-                        <Badge tone="neutral">{n.status}</Badge>
+                      <TableCell className="whitespace-nowrap">
+                        <Badge tone={userStatusTone(n.status)}>{renderUserStatusLabel(n.status)}</Badge>
                       </TableCell>
-                      <TableCell className="text-[12px] text-[var(--muted)]">
+                      <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                         {formatShortDate(n.redeemedAt)}
                       </TableCell>
                     </TableRow>
                     {(n.children ?? []).map((child) => (
                       <TableRow key={`${n.userId}-${child.userId}`} className="bg-[var(--bg)]/50">
-                        <TableCell className="of-num pl-8 font-mono text-[var(--muted)]">
+                        <TableCell className="of-num whitespace-nowrap pl-8 font-mono text-[var(--muted)]">
                           ↳ #{child.userId}
                         </TableCell>
                         <TableCell>
@@ -357,10 +406,10 @@ export function InvitesView() {
                           <span className="ml-1.5 text-[12px] text-[var(--muted)]">@{child.username}</span>
                         </TableCell>
                         <TableCell numeric>第 2 层</TableCell>
-                        <TableCell>
-                          <Badge tone="neutral">{child.status}</Badge>
+                        <TableCell className="whitespace-nowrap">
+                          <Badge tone={userStatusTone(child.status)}>{renderUserStatusLabel(child.status)}</Badge>
                         </TableCell>
-                        <TableCell className="text-[12px] text-[var(--muted)]">
+                        <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                           {formatShortDate(child.redeemedAt)}
                         </TableCell>
                       </TableRow>
@@ -382,9 +431,14 @@ export function InvitesView() {
                 <span className="font-semibold text-[var(--warn-text)]">
                   新生成批次 {createdBatch.batchId}（明文仅本次显示，数据库仅存摘要）
                 </span>
-                <Button variant="ghost" size="sm" onClick={() => setCreatedBatch(null)}>
-                  我已保存，关闭
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => void handleCopyBatch()}>
+                    复制全部
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setCreatedBatch(null)}>
+                    我已保存，关闭
+                  </Button>
+                </div>
               </div>
               <pre className="m-0 max-h-48 overflow-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-[13px] text-[var(--text)] select-all">
                 {createdBatch.items.map((it) => it.code).join("\n")}
@@ -393,6 +447,10 @@ export function InvitesView() {
           ) : null}
 
           <div className="of-panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5 text-[13px] text-[var(--muted)]">
+            <span className="of-num">共 {invites.total} 条邀请码</span>
+            <DualPagination variant="top" page={page} totalPages={totalPages} basePath="/admin/invites" query={{ tab }} />
+          </div>
           {error ? (
             <ErrorState title="加载邀请码失败" reason={error.message} requestId={error.requestId} action={<Button variant="secondary" onClick={() => void load()}>重试</Button>} />
           ) : loading && invites.items.length === 0 ? (
@@ -425,12 +483,12 @@ export function InvitesView() {
                     <TableCell className="text-[13px] text-[var(--muted)]">
                       {row.emailBound ? "已绑定" : "未绑定"}
                     </TableCell>
-                    <TableCell>
-                      <Badge tone={row.status === "active" ? "good" : "neutral"}>{row.status}</Badge>
+                    <TableCell className="whitespace-nowrap">
+                      <Badge tone={inviteStatusTone(row.status)}>{inviteStatusLabel(row.status)}</Badge>
                     </TableCell>
                     <TableCell numeric>{row.usedCount ?? 0} / {row.maxUses ?? 1}</TableCell>
-                    <TableCell className="text-[12px] text-[var(--muted)]">{formatShortDate(row.expiresAt)}</TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">{formatShortDate(row.expiresAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {row.status === "active" ? (
                         <Button variant="danger" size="sm" disabled={busy} onClick={() => void handleRevoke(row.id)}>
                           撤销
@@ -451,6 +509,10 @@ export function InvitesView() {
         </section>
       ) : (
         <section className="of-panel overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5 text-[13px] text-[var(--muted)]">
+            <span className="of-num">共 {waitlist.total} 条候补申请</span>
+            <DualPagination variant="top" page={page} totalPages={totalPages} basePath="/admin/invites" query={{ tab }} />
+          </div>
           {error ? (
             <ErrorState title="加载候补列表失败" reason={error.message} requestId={error.requestId} action={<Button variant="secondary" onClick={() => void load()}>重试</Button>} />
           ) : loading && waitlist.items.length === 0 ? (
@@ -475,13 +537,13 @@ export function InvitesView() {
                     <TableCell className="of-num font-mono">#{w.id}</TableCell>
                     <TableCell className="font-mono">{w.maskedEmail ?? "—"}</TableCell>
                     <TableCell className="max-w-[300px] truncate">{w.reason ?? "—"}</TableCell>
-                    <TableCell>
-                      <Badge tone={w.status === "verified" ? "warn" : w.status === "approved" ? "good" : "neutral"}>
-                        {w.status}
+                    <TableCell className="whitespace-nowrap">
+                      <Badge tone={renderWaitlistStatusTone(w.status)}>
+                        {renderWaitlistStatusLabel(w.status)}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-[12px] text-[var(--muted)]">{formatShortDate(w.createdAt)}</TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">{formatShortDate(w.createdAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {w.status === "verified" || w.status === "pending" ? (
                         <div className="flex gap-1.5">
                           <Button variant="primary" size="sm" onClick={() => { setDecisionError(null); setWaitDecision({ id: w.id, decision: "approve" }); }}>批准</Button>

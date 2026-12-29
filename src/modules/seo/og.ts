@@ -22,6 +22,7 @@ const FONT_CANDIDATES = [
   "C:\\Windows\\Fonts\\Noto Sans SC Medium (TrueType).otf",
   "C:\\Windows\\Fonts\\simhei.ttf",
   "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+  // Alpine font-droid-nonlatin 精确路径（已在 alpine:3.21 与 node:24-alpine 实测核验）
   "/usr/share/fonts/droid-nonlatin/DroidSansFallbackFull.ttf",
   "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.otf",
   "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.ttf",
@@ -128,8 +129,9 @@ export async function renderTopicOgPng(card: OgTopicCardData): Promise<Buffer> {
       type: "div",
       props: {
         style: {
-          width: `${OG_WIDTH}px`,
-          height: `${OG_HEIGHT}px`,
+          width: "100%",
+          height: "100%",
+          boxSizing: "border-box",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
@@ -261,8 +263,14 @@ export async function renderTopicOgPng(card: OgTopicCardData): Promise<Buffer> {
                 color: "#475569",
               },
               children: [
-                `作者：${card.authorName}`,
-                card.siteName,
+                {
+                  type: "span",
+                  props: { children: `作者：${card.authorName}` },
+                },
+                {
+                  type: "span",
+                  props: { children: card.siteName },
+                },
               ],
             },
           },

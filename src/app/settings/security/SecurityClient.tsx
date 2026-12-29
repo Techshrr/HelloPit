@@ -464,7 +464,7 @@ export function SecurityClient({
   return (
     <div className="flex flex-col gap-5">
       {!elevated ? (
-        <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--accent-soft)] p-5">
+        <section className="of-panel bg-[var(--accent-soft)] p-5">
           <div className="mb-3 flex items-start gap-2.5 text-[13px] text-[var(--accent-text)]">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div>
@@ -536,7 +536,7 @@ export function SecurityClient({
       ) : (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[13px] text-[var(--accent-text)]"
+          className="of-panel flex items-center gap-2 px-4 py-3 text-[13px] text-[var(--accent-text)]"
         >
           <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>当前会话已完成近期身份验证（5 分钟内有效），可执行敏感安全操作。</span>
@@ -555,7 +555,7 @@ export function SecurityClient({
       ) : null}
 
       {/* 邮箱与更换邮箱 */}
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+      <section className="of-panel p-5 sm:p-6">
         <div className="mb-3 flex items-center gap-2">
           <Mail className="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
           <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">邮箱与更换</h2>
@@ -597,7 +597,7 @@ export function SecurityClient({
       </section>
 
       {/* 本地密码设置 / 修改 */}
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+      <section className="of-panel p-5 sm:p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
@@ -665,7 +665,7 @@ export function SecurityClient({
       </section>
 
       {/* 第三方账号绑定 */}
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+      <section className="of-panel p-5 sm:p-6">
         <h2 className="m-0 mb-3 text-[16px] font-semibold text-[var(--text)]">第三方登录方式</h2>
         <p className="m-0 mb-4 text-[13px] text-[var(--muted)]">
           必须至少保留一种有效登录凭据（本地密码或一个已绑定第三方身份），不允许解绑最后一种。
@@ -719,7 +719,7 @@ export function SecurityClient({
       </section>
 
       {/* 二步验证（TOTP） */}
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+      <section className="of-panel p-5 sm:p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />
@@ -817,7 +817,7 @@ export function SecurityClient({
       </section>
 
       {/* 登录设备管理 */}
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+      <section className="of-panel p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Monitor className="h-4 w-4 text-[var(--muted)]" aria-hidden="true" />

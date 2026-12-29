@@ -340,3 +340,79 @@
   - 全量门禁：`verify:contracts`、`typecheck`、`lint`、`test`（23/23, 187/187）、`worker:build`、`updater:build`、`build`；`openforum-rc38-*` 4 容器与网络已清理，原 4 容器健康运行，`legal/operator.json` 保持全 `null`。
 - **仍为 `PENDING`**：外部真实凭据（`M8-03` / `Q053` / `qa/provider-matrix.csv`）及真实 Staging 服务器部署。
 - **下一步**：提交并常规推送 `origin fix/rc22-ci-brand`，持续跟踪远端 GitHub Actions 直至最终 HEAD 4 Job 全绿后统一汇报。
+
+
+## 2026-12-29 17:14 +08:00 · 规范暂停断点（RC.3.9–RC.3.14 触发 Gemini 5 小时额度 9% 保护红线）
+- **暂停原因**：Gemini 全系列 5 小时剩余额度降至 **`9%`**（低于 `≤10%` 规范暂停红线，重置时间 `2026-12-29T13:25:38Z` / 北京时间 **`21:25`**）。严格遵循红线停止派发新任务与耗时测试，全程零启用 Claude。
+- **Git 与保护状态**：
+  - 分支：`fix/rc22-ci-brand`（基线 `261d9c615960435a03e81cb631288d3709d10696`，Actions #6 已全绿）
+  - **本轮修改尚未 commit/push**（保持工作树完整留存，未合并 `main`、未建 Release、未操作服务器）
+  - `legal/operator.json`：保持原始 22 项全 `null` 未动
+  - 历史截图：`artifacts/rc2/`、`artifacts/rc3/`、`artifacts/2026-12-28/` 完整保留
+  - 原开发 4 容器（`openforum-postgres`/`redis`/`meilisearch`/`mailpit`）：全部 `Up 29 hours (healthy)`，零触碰
+- **已完成且通过集成门禁的工作（Wave A + Wave B 全完成）**：
+  - **RC.3.9（`rc39-infra-docs`）**：Alpine `web` 镜像安装 `font-droid-nonlatin`（精确路径 `/usr/share/fonts/droid-nonlatin/DroidSansFallbackFull.ttf`）、`compose.yaml` 只读挂载 `./legal/operator.json`、排行榜「全部时间」去 `1970-01-01`、主题详情实际楼层范围展示、加固 `rc38-*.spec.ts` 强断言、重写 `docs/RC4-STAGING-PREPARATION.md`（零本机路径、方案 A/B 初始化、双网络 Updater、`operator.json` 流程、11 步顺序）、新建 `docs/RC3.9-REMEDIATION.md`。
+  - **RC.3.10（`rc310-frontend-ui`）**：根治移动端代码块复制按钮遮挡（独立顶部工具栏 `.of-code-block.code-block` + Shiki 双主题高亮）、统一 Tokens 与 Browser Surfaces、全站 19 类前台/异常页面精修、新建 `docs/RC3.10-DESIGN-SYSTEM.md`。
+  - **RC.3.13（`rc313-auth-mail-brand`）**：统一 `AuthShell.tsx` 并精修全部 10 个认证页、重置密码/验证邮箱令牌默认隐藏脱敏、Google/GitHub/One Tap 全状态规范、升级 41 封邮件模板与可视化预览器（`scripts/generate-mail-previews.ts` → `artifacts/rc3-polished/mail-preview/` 84 个文件）、审校 14 份中英文法律文档、新建 `docs/RC3.13-AUTH-MAIL-BRAND.md`。
+  - **RC.3.11（`rc311-admin-config` + `rc311-admin-ops-views`）**：扩充 `src/ui/admin/format.ts` 统一中文枚举库；彻底重构 `SettingsView.tsx`（13 分区全中文可视化表单 + 未保存提醒 + 默认折叠高级 JSON）与 `GrowthView.tsx`（Lv.1–10 行内可视化编辑器 + 签到/奖励/补签 + 影响预览 + 默认折叠高级 JSON）；精修外观/任务/榜单/集成/邮件/升级/侧栏；`UsersView`/`UserDetailView` 全中文化、`GiveawayDetailView` 去 `JSON.stringify`、其余 15 个运营治理视图与 `/admin/{legal,links,privacy}` 全面整改（迁移至 `apiRequest` + 幂等/乐观锁）、新建 `docs/RC3.11-ADMIN-UX.md`。
+  - **Wave B 全量构建门禁**：`verify:contracts`、`typecheck`、`lint`（0/0）、`test`（23/23, 187/187）、`worker:build`、`updater:build`、`next build` 全部 **exit 0**。
+- **Wave C 阶段成果（`@rc314-verifier` 第一阶段已实测并已清理 `openforum-rc314-docker`）**：
+  - **Alpine 正式 `web` 镜像中文 OG 分享图实测 PASS**：主控修复 Satori `content-box` 裁切（`width/height: "100%", boxSizing: "border-box"`）后，重编 `openforum-web:rc314` 实测改名前（`OpenForum`, `52,740 bytes`, SHA256 `8bad0fbe...`）与改名后（`山野同行`, `50,686 bytes`, SHA256 `1abcc438...`）均 HTTP 200 1200×630 PNG、中文清晰无豆腐块、四边无裁切、SHA256 不同且非回退图；底部相邻裸字符串紧贴问题已在 `src/modules/seo/og.ts` 包 `<span>` 修复（待恢复后随构建复验）。
+  - **AES-256-GCM 备份恢复与对账实测 PASS**：86 表 + 2 附件（排除诱饵密钥）、篡改拒绝、隔离恢复 RTO `2.188s` / `allTableCountsMatched: true`、附件 2/2 SHA-256 一致、`reconcile` `ok: true, issues: []`。
+  - `openforum-rc314-docker`（7 容器 / 5 卷 / 2 网络 / 3 镜像）已彻底销毁。
+  - **脱敏初扫（800 文件）**：`legal/operator.json` 全 `null`、0 真实密钥/隐私；`docs/RC3.9-REMEDIATION.md` L24/L40 字面规则示例已清除。
+- **尚未完成 / 恢复后待办**：
+  1. 清理/复用 Worker 6（`rc312-community-e2e`）当前停在半途的隔离环境 `openforum-rc314-{postgres,redis,meilisearch,mailpit}`（端口 `15437/16384/17705/11030/18030`）。
+  2. 额度重置后重新运行干净空载 `pnpm test:integration`（确保使用匹配 `APP_URL=http://127.0.0.1:3000` 且查正确 Mailpit 端口，得 21/21 全绿）。
+  3. 恢复 `rc312-community-e2e` 完成：`tests/e2e/rc312-community-full-verification.spec.ts`（6 身份、4 模式抽奖完整闭环、后台可视化配置、9 视口与代码块防遮挡）、41 封邮件实投 Mailpit 与 `artifacts/rc3-polished/` 全套精修截图（同步脱敏替换 `artifacts/rc3-final/22-auth-reset-password.png`）、三引擎 `01..03.spec.ts` + `rc38-cross-engine-auth.spec.ts` + `rc2-user-journeys.spec.ts`、`docs/RC3.12-COMMUNITY-VERIFICATION.md`。
+  4. 恢复 `rc314-verifier` 独立视觉抽查 `artifacts/rc3-polished/` 与 `artifacts/rc3-final/22-auth-reset-password.png`、复核 `src/modules/seo/og.ts` 底部 `<span>` 对齐、撰写 `docs/RC3.14-FINAL-ACCEPTANCE.md`。
+  5. 彻底销毁 `openforum-rc314-*` 临时容器/网络，同步更新 `TASKS.md`、`STATUS.md`、`qa/*.csv`（保持 `M8-03`/`Q053` 为 `PENDING`），提交并常规推送 `origin fix/rc22-ci-brand`，跟踪远端 GitHub Actions 全绿后输出 12 项中文最终交付报告。
+- **无损恢复指令**：北京时间 **`21:25`（`13:25Z`）** 后，发送「继续执行」即可立即从 Wave C 断点恢复（无需重做 Wave A 与 Wave B）。
+
+
+## 2026-12-29 17:48 +08:00 · 规范暂停断点（触发 5 小时额度 3% 保护线 · RC.3.9–RC.3.14 Wave C）
+- **暂停原因**：Gemini 全系列 5 小时可用额度从 `23%` 骤降至 **`3%`**（低于 `10%` 保护红线；重置时间 `2026-12-29T14:22:33Z` / 北京时间 **`22:22`**）。严禁切换 Claude 模型，立即规范暂停并保存无损断点。
+- **环境与 Git 状态**：
+  - 工作目录：`d:\Project\www.hellopit.com`
+  - 分支 / 基线：`fix/rc22-ci-brand` / 基线 `261d9c615960435a03e81cb631288d3709d10696`（GitHub Actions #6 `52476524908` 4/4 Job SUCCESS）
+  - **本地工作树全部 RC.3.9–RC.3.14 改动尚未 `git commit` / `git push`**；`legal/operator.json` 保持全 `null` 未改。
+  - 原开发容器 `openforum-{postgres,redis,meilisearch,mailpit}`（端口 `5434/6381/7702/1027,8027`）完好运行；**隔离验证容器** `openforum-rc314-{postgres,redis,meilisearch,mailpit}`（端口 `15437/16384/17705/11030,18030`）与网络 `openforum-rc314-net` 仍在运行供 `rc312-community-e2e` 使用（验收收尾后由主控销毁）。
+- **本轮已实测完成（无需重跑）**：
+  1. **Wave A（3 Worker 全完工并已回收）**：`rc39-infra-docs`、`rc310-frontend-ui`、`rc313-auth-mail-brand`；门禁 `verify:contracts`、`typecheck`、`lint`（0/0）、`test`（23/23, 187/187）均 `exit 0`；41/41 邮件预览导出至 `artifacts/rc3-polished/mail-preview/` 并实投隔离 Mailpit（41/41）。
+  2. **Wave B（2 Worker 全完工并已回收）**：`rc311-admin-config`（13 分区可视化 `SettingsView` + Lv.1–10/签到可视化 `GrowthView`）、`rc311-admin-ops-views`（18 文件全中文化、去 `JSON.stringify`）；门禁 `verify:contracts`、`typecheck`、`lint`（0/0）、`test`（23/23, 187/187）、`worker:build`、`updater:build`、`next build` 均 `exit 0`。
+  3. **Wave C 第一阶段实测（`rc314-verifier`）**：
+     - Alpine 正式 `web` 镜像（`font-droid-nonlatin`）中文 OG 分享图实测 PASS（主控修复 Satori `boxSizing` 裁切与底部 `<span>` 左右 `space-between` 对齐，已 `read_file` 亲眼核验）。
+     - AES-256-GCM 加密备份恢复与对账实测 PASS（86 表 + 2 附件、篡改拒收、RTO `2.188s` / RPO `4s`、`reconcile --no-freeze` `ok: true, issues: []`；`openforum-rc314-docker` 临时栈已销毁）。
+     - 脱敏初扫（800 文件）：`legal/operator.json` 全 `null`，0 真实密钥/令牌/隐私。
+  4. **真实生产并发死锁 Bug 修复 + 原生全量集成测试 21/21 全绿（本轮主控完成）**：
+     - `src/db/client.ts`（`connectionTimeoutMillis: 15_000`）与 `src/modules/community/{guard,comments,topics}.ts`（事务外预读配置，根治 100 并发回帖连接池自锁）。
+     - `tests/integration/rc3-brand-assets.test.ts` 与 `tests/integration/rc38-giveaway-expiry.test.ts` 补 `loadDotEnvIfPresent()` 与 `afterAll` 清理。
+     - 按 `m4-forum-core.test.ts` 精确外键顺序清理本地开发库 `openforum` 遗留 `m4fc_%`（103 用户、5 主题、53 评论、4 标签、1 资产），确认归 0。
+     - 直跑原生 `pnpm test:integration`：**Test Files 21 passed (21), Tests 104 passed (104), Duration 130.75s, exit 0**（0 failed / 0 skipped）。
+- **挂起 / 进行中**：
+  - `rc312-community-e2e`（`gemini-helium-high`，已发 `#189` 额度暂停通知）：正在等待其后台 `task-311`（`tests/e2e/rc312-community-full-verification.spec.ts`，已修复发起人回避断言并重建干净库 `openforum_rc314_verify` + 认领站长）执行完。日志：`C:\Users\17927\.gemini\antigravity\brain\95361761-81a3-47fb-8191-7a443b7bc12d\.system_generated\tasks\task-311.log`。
+  - `rc314-verifier`（`gemini-4-neon-xhigh`，`waiting`）：已通知 `#188` 原生集成测试 21/21 已过，无需重跑；待 `rc312-community-e2e` 完成后执行第二阶段 `read_file` 独立视觉复核、最终脱敏扫描与 `docs/RC3.14-FINAL-ACCEPTANCE.md`。
+- **尚未完成**：
+  - `rc312-community-e2e` 收口（全量 `artifacts/rc3-polished/*.png` + `README.md` 新旧对照表 + 脱敏替换 `artifacts/rc3-final/22-auth-reset-password.png` + 三引擎回归 `01/02/03` + `rc38-cross-engine-auth` + `rc2-user-journeys` + `docs/RC3.12-COMMUNITY-VERIFICATION.md`）。
+  - `rc314-verifier` 独立视觉抽查与 `docs/RC3.14-FINAL-ACCEPTANCE.md`。
+  - 回收 `rc312-community-e2e` 与 `rc314-verifier`，清理 `openforum-rc314-{postgres,redis,meilisearch,mailpit}` 与 `openforum-rc314-net`（严禁碰原 `openforum-*` 4 容器）。
+  - 补完 `docs/RC3.9-REMEDIATION.md` Wave C 槽位，同步 `STATUS.md`、`TASKS.md`（保持 `M8-03` 未勾）、`qa/{cases,extended,roles-draw}.csv`（保持 `qa/provider-matrix.csv` 外部凭据 `PENDING`）。
+  - 最终本地全量构建门禁（`verify:contracts`、`typecheck`、`lint`、`test`、`worker:build`、`updater:build`、`build`、无 `.env` `docker compose config --quiet`、全仓脱敏/绝对路径扫描）。
+  - 提交并常规 `git push origin fix/rc22-ci-brand`（严禁 `--force`、合并 `main`、Release 或部署），跟踪 GitHub Actions 至最终 HEAD SHA 4 Job 全绿，输出 12 项中文最终交付报告（含 `<!-- GOAL_COMPLETE -->` 与 Impeccable 固定尾句）。
+- **下次恢复顺序（2026-12-29 22:22 +08:00 后）**：
+  1. 先查 `swarm{action:"models"}` 确认 Gemini 额度已恢复且 > 10%。
+  2. 读 `read_board{since:189}` 与 `rc312` 的 `task-311.log` 尾行确认 `rc312-community-full-verification.spec.ts` 结果。
+  3. 唤醒 `@rc312-community-e2e` 完成三引擎回归与 `docs/RC3.12-COMMUNITY-VERIFICATION.md`，随后移交 `@rc314-verifier` 完成独立视觉抽查与 `docs/RC3.14-FINAL-ACCEPTANCE.md`。
+  4. 清理临时容器/网络 → 更新文档/QA → 最终构建门禁 → 提交推送 `origin fix/rc22-ci-brand` → 跟踪远端 Actions 全绿 → 最终交付报告。
+
+
+## 2026-12-29 21:11 +08:00 · Wave C 全量验收闭环（RC.3.9–RC.3.14 收官，准备推送终验 CI）
+- **环境 / 分支**：`d:\Project\www.hellopit.com`，分支 `fix/rc22-ci-brand`（基线 `261d9c615960435a03e81cb631288d3709d10696`）。
+- **额度**：Gemini 5 小时剩余 **`35%`**（高于 10% 保护红线，全程未启用 Claude）。
+- **本阶段完成**：
+  - 修复 4 项真实缺陷 + 终验后 3 项中文化映射细节：`src/modules/community` & `cases.ts` 事务外预读防连接池死锁、`cases.ts` 审核处置同步关闭 `risk_*`/`turnstile_*` 案件、`src/modules/seo/og.ts` Satori `boxSizing` 裁切与底部双 `<span>` 对齐、`rc3-brand-assets`/`rc38-giveaway-expiry` `.env` 加载与残留清理、`src/ui/giveaways/labels.ts`（`not_selected`→「未中奖」等）、`src/ui/admin/settings/section-meta.ts`（剥离 `section.` 前缀）、`AuditView.tsx` & `JobsView.tsx` 中文动作/作业映射。
+  - `rc312-community-full-verification.spec.ts` Chromium **1/1 passed**（产出 `artifacts/rc3-polished/` **79** 张 PNG + 41 封邮件预览 + `README.md` 新旧对照表，脱敏替换 `artifacts/rc3-final/22-auth-reset-password.png`，SHA-256 `1A9BD006C016ABE9C421F150D5CEB74CBF75FF54DFFB00B69F8859D616B325B7`）。
+  - 三引擎回归：`01/02/03` **27/27 passed**、`rc2-user-journeys` Chromium **16/16 passed**、`rc38-cross-engine-auth` Firefox **1/1 passed**（WebKit 业务核心全通，复跑末步说明见 `docs/RC3.12-COMMUNITY-VERIFICATION.md` §5 #3）。
+  - 独立验收报告：`docs/RC3.14-FINAL-ACCEPTANCE.md`（合并 `main` **CONDITIONAL GO**、RC.4 Staging **GO**、Production **NO-GO**，`M8-03`/`Q053` 与 `qa/provider-matrix.csv` 明确保留 `PENDING`）。
+  - 已销毁全部隔离测试容器/网络（`openforum-rc314-*` 与 `openforum-rc314-net`），原 `openforum-{postgres,redis,meilisearch,mailpit}` 4 容器均 `Up 33 hours (healthy)`；`legal/operator.json` 22 项全 `null`；全仓脱敏与本机路径扫描 0 命中。
+- **下一步**：执行最终全量本地门禁 → `git commit` & 常规 `git push origin fix/rc22-ci-brand` → 跟踪 GitHub Actions 至最终 `HEAD` SHA 4 个 Job 全绿。

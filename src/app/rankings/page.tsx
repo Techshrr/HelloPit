@@ -129,7 +129,10 @@ export default async function RankingsPage({
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--muted)] of-num">
             <span>
-              统计起点 {ranking.startDay}（{ranking.timezone}） · 每 {ranking.refreshMinutes} 分钟更新 · 同分同名次（前 100 名）
+              {period === "all" || ranking.startDay === "1970-01-01"
+                ? `统计范围：全部时间（${ranking.timezone}）`
+                : `统计起点 ${ranking.startDay}（${ranking.timezone}）`}{" "}
+              · 每 {ranking.refreshMinutes} 分钟更新 · 同分同名次（前 100 名）
             </span>
             <span>
               {ranking.updatedAt

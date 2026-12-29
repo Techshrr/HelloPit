@@ -22,14 +22,100 @@ import {
 } from "@/ui/primitives";
 import { AdminPageHeader } from "../AdminPageHeader";
 import { ReasonConfirmDialog } from "../ReasonConfirmDialog";
-import { getEntryModeLabel } from "@/ui/giveaways/labels";
 import {
-  GIVEAWAY_STATE_LABELS,
-  GIVEAWAY_STATE_TONES,
+  awardStatusLabel,
+  awardStatusTone,
   formatAdminDateTime,
   formatShortDate,
+  giveawayEntryModeLabel,
+  giveawayStateLabel,
+  giveawayStateTone,
+  type AdminBadgeTone,
 } from "../format";
 import { hasAdminRole, type AdminRole } from "../nav";
+
+const ENTRY_STATE_LABELS: Record<string, { label: string; tone: AdminBadgeTone }> = {
+  entered: { label: "有效参与", tone: "good" },
+  eligible: { label: "符合资格", tone: "good" },
+  pending: { label: "待审", tone: "warn" },
+  disputed: { label: "争议中", tone: "warn" },
+  withdrawn: { label: "已退出", tone: "neutral" },
+  cancelled: { label: "已取消", tone: "danger" },
+  excluded: { label: "已排除", tone: "danger" },
+  invalid: { label: "无效", tone: "danger" },
+  ineligible: { label: "不符合资格", tone: "neutral" },
+};
+
+const AWARD_EXTRA_LABELS: Record<string, { label: string; tone: AdminBadgeTone }> = {
+  declined: { label: "已放弃", tone: "neutral" },
+  unclaimed: { label: "无人领取", tone: "neutral" },
+};
+
+const SNAPSHOT_STATUS_META: Record<string, { label: string; tone: AdminBadgeTone }> = {
+  active: { label: "当前生效", tone: "good" },
+  frozen: { label: "已冻结", tone: "warn" },
+  superseded: { label: "已替代", tone: "neutral" },
+  invalidated: { label: "已作废", tone: "danger" },
+};
+
+const DRAW_STATE_LABELS: Record<string, string> = {
+  frozen: "已冻结",
+  drawing: "开奖中",
+  committed: "已开奖",
+  completed: "已完成",
+  failed: "异常",
+};
+
+const REVIEW_DECISION_LABELS: Record<ReviewDecision, string> = {
+  approve: "审核通过",
+  return: "退回修改",
+  pause: "暂停活动",
+  resume: "恢复活动",
+  cancel: "取消活动",
+};
+
+const FULFILMENT_STATUS_LABELS: Record<string, string> = {
+  awaiting_claim: "待中奖者填写",
+  awaiting_address: "待提交地址",
+  claimed: "已提交待发货",
+  delivered: "已发放",
+  shipped: "已发货",
+  purged: "已按期清除",
+  cancelled: "已取消",
+};
+
+interface RevealedAddressData {
+  awardId?: string;
+  status?: string;
+  address?: {
+    recipient?: string;
+    phone?: string;
+    region?: string;
+    postalCode?: string;
+    addressLine?: string;
+    note?: string;
+  };
+  recipient?: string;
+  phone?: string;
+  region?: string;
+  postalCode?: string;
+  addressLine?: string;
+  note?: string;
+}
+
+function normalizeAddressFields(raw: RevealedAddressData) {
+  const addr = raw.address ?? raw;
+  return {
+    awardId: raw.awardId,
+    status: raw.status,
+    recipient: addr.recipient ?? "—",
+    phone: addr.phone ?? "—",
+    region: addr.region ?? "—",
+    postalCode: addr.postalCode ?? "—",
+    addressLine: addr.addressLine ?? "—",
+    note: addr.note,
+  };
+}
 
 interface GiveawayDetail {
   id: string;
@@ -103,7 +189,7 @@ export function GiveawayDetailView({
   const [carrier, setCarrier] = React.useState("");
   const [tracking, setTracking] = React.useState("");
   const [awardAction, setAwardAction] = React.useState<"address" | "deliver" | null>(null);
-  const [revealedAddress, setRevealedAddress] = React.useState<Record<string, unknown> | null>(null);
+  const [revealedAddress, setRevealedAddress] = React.useState<RevealedAddressData | null>(null);
   const [dialogError, setDialogError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
@@ -210,7 +296,7 @@ export function GiveawayDetailView({
     setBusy(true);
     setDialogError(null);
     if (awardAction === "address") {
-      const res = await apiRequest<Record<string, unknown>>(
+      const res = await apiRequest<RevealedAddressData>(
         `/api/admin/awards/${awardIdInput.trim()}/address`,
         {
           method: "POST",
@@ -292,13 +378,13 @@ export function GiveawayDetailView({
         <>
           <section className="of-panel space-y-4 p-5">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={GIVEAWAY_STATE_TONES[detail.state] ?? "neutral"}>
-                {GIVEAWAY_STATE_LABELS[detail.state] ?? detail.state}
+              <Badge tone={giveawayStateTone(detail.state)}>
+                {giveawayStateLabel(detail.state)}
               </Badge>
               {detail.official ? <Badge tone="link">官方活动</Badge> : null}
               <Badge tone="neutral">规则 r{detail.rulesRevision}</Badge>
               <Badge tone="neutral">版本 v{detail.version}</Badge>
-              <Badge tone="neutral">参与方式：{getEntryModeLabel(detail.entryMode)}</Badge>
+              <Badge tone="neutral">参与方式：{giveawayEntryModeLabel(detail.entryMode)}</Badge>
             </div>
             <dl className="grid grid-cols-1 gap-3 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
               <div>
@@ -317,15 +403,69 @@ export function GiveawayDetailView({
                 <dt className="text-[var(--muted)]">人数要求</dt>
                 <dd className="of-num m-0">最低 {detail.minimum} / 上限 {detail.maxEntries}</dd>
               </div>
-              <div>
-                <dt className="text-[var(--muted)]">报名统计</dt>
-                <dd className="m-0 font-mono text-[12px]">{JSON.stringify(detail.entryCounts)}</dd>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <dt className="mb-1.5 text-[var(--muted)]">报名统计</dt>
+                <dd className="m-0 flex flex-wrap gap-2">
+                  {Object.keys(detail.entryCounts).length === 0 ? (
+                    <span className="text-[13px] text-[var(--muted)]">暂无报名记录</span>
+                  ) : (
+                    Object.entries(detail.entryCounts).map(([key, count]) => {
+                      const meta = ENTRY_STATE_LABELS[key] ?? { label: key, tone: "neutral" as AdminBadgeTone };
+                      return (
+                        <Badge key={key} tone={meta.tone}>
+                          {meta.label}：<span className="of-num font-semibold">{count}</span>
+                        </Badge>
+                      );
+                    })
+                  )}
+                </dd>
               </div>
-              <div>
-                <dt className="text-[var(--muted)]">履约统计</dt>
-                <dd className="m-0 font-mono text-[12px]">{JSON.stringify(detail.awardCounts)}</dd>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <dt className="mb-1.5 text-[var(--muted)]">履约统计</dt>
+                <dd className="m-0 flex flex-wrap gap-2">
+                  {Object.keys(detail.awardCounts).length === 0 ? (
+                    <span className="text-[13px] text-[var(--muted)]">尚未生成领奖记录</span>
+                  ) : (
+                    Object.entries(detail.awardCounts).map(([key, count]) => {
+                      const extra = AWARD_EXTRA_LABELS[key];
+                      return (
+                        <Badge key={key} tone={extra?.tone ?? awardStatusTone(key)}>
+                          {extra?.label ?? awardStatusLabel(key)}：<span className="of-num font-semibold">{count}</span>
+                        </Badge>
+                      );
+                    })
+                  )}
+                </dd>
               </div>
             </dl>
+            {detail.draw ? (
+              <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] p-3.5 text-[13px]">
+                <div className="mb-2 flex flex-wrap items-center gap-2 font-medium text-[var(--text)]">
+                  <span>开奖执行记录</span>
+                  <Badge tone={detail.draw.state === "failed" ? "danger" : detail.draw.committedAt ? "good" : "warn"}>
+                    {DRAW_STATE_LABELS[detail.draw.state] ?? detail.draw.state}
+                  </Badge>
+                </div>
+                <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <dt className="text-[12px] text-[var(--muted)]">合格候选人数</dt>
+                    <dd className="of-num m-0 font-medium">{detail.draw.eligibleCount} 人</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[12px] text-[var(--muted)]">候选快照</dt>
+                    <dd className="of-num m-0">#{detail.draw.snapshotId}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[12px] text-[var(--muted)]">名单冻结时间</dt>
+                    <dd className="m-0">{formatShortDate(detail.draw.frozenAt)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[12px] text-[var(--muted)]">结果提交时间</dt>
+                    <dd className="m-0">{formatShortDate(detail.draw.committedAt)}</dd>
+                  </div>
+                </dl>
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
               {(["approve", "return", "pause", "resume", "cancel"] as ReviewDecision[]).map((d) => (
                 <Button
@@ -338,15 +478,7 @@ export function GiveawayDetailView({
                     setReviewAction(d);
                   }}
                 >
-                  {d === "approve"
-                    ? "审核通过"
-                    : d === "return"
-                      ? "退回修改"
-                      : d === "pause"
-                        ? "暂停活动"
-                        : d === "resume"
-                          ? "恢复活动"
-                          : "取消活动"}
+                  {REVIEW_DECISION_LABELS[d]}
                 </Button>
               ))}
               {hasAdminRole(actorRole, "owner") ? (
@@ -380,19 +512,20 @@ export function GiveawayDetailView({
                   </tr>
                 </TableHeader>
                 <TableBody>
-                  {detail.snapshots.map((s) => (
-                    <TableRow key={s.id}>
-                      <TableCell numeric>r{s.revision}</TableCell>
-                      <TableCell>
-                        <Badge tone={s.status === "active" ? "good" : "neutral"}>
-                          {s.status === "active" ? "当前生效" : s.status === "superseded" ? "已替代" : s.status === "invalidated" ? "已作废" : s.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell numeric>{s.candidateCount}</TableCell>
-                      <TableCell className="text-[12px] text-[var(--muted)]">{formatShortDate(s.cutoffAt)}</TableCell>
-                      <TableCell className="text-[13px]">{s.reason ?? "—"}</TableCell>
-                    </TableRow>
-                  ))}
+                  {detail.snapshots.map((s) => {
+                    const meta = SNAPSHOT_STATUS_META[s.status] ?? { label: s.status, tone: "neutral" as AdminBadgeTone };
+                    return (
+                      <TableRow key={s.id}>
+                        <TableCell numeric>r{s.revision}</TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <Badge tone={meta.tone}>{meta.label}</Badge>
+                        </TableCell>
+                        <TableCell numeric>{s.candidateCount}</TableCell>
+                        <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">{formatShortDate(s.cutoffAt)}</TableCell>
+                        <TableCell className="text-[13px]">{s.reason ?? "—"}</TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}
@@ -403,15 +536,15 @@ export function GiveawayDetailView({
             <div className="flex flex-wrap items-end gap-3">
               <div className="w-48">
                 <Field id="ga-case-id" label="争议案件 ID">
-                  {(props) => <Input {...props} value={entryCaseId} onChange={(e) => setEntryCaseId(e.target.value)} placeholder="十进制案件 ID" />}
+                  {(props) => <Input {...props} value={entryCaseId} onChange={(e) => setEntryCaseId(e.target.value)} placeholder="请输入案件编号" />}
                 </Field>
               </div>
               <div className="w-44">
                 <Field id="ga-entry-dec" label="复核结论">
                   {(props) => (
                     <Select {...props} value={entryDecision} onChange={(e) => setEntryDecision(e.target.value as "reinstate" | "exclude")}>
-                      <option value="reinstate">恢复资格（reinstate）</option>
-                      <option value="exclude">排除资格（exclude）</option>
+                      <option value="reinstate">恢复资格</option>
+                      <option value="exclude">排除资格</option>
                     </Select>
                   )}
                 </Field>
@@ -434,8 +567,8 @@ export function GiveawayDetailView({
                 收件信息查看与实物发放（仅所有者）
               </h2>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <Field id="aw-id" label="奖品发放 ID（awardId）">
-                  {(props) => <Input {...props} value={awardIdInput} onChange={(e) => setAwardIdInput(e.target.value)} />}
+                <Field id="aw-id" label="奖品发放 ID">
+                  {(props) => <Input {...props} value={awardIdInput} onChange={(e) => setAwardIdInput(e.target.value)} placeholder="请输入发放记录编号" />}
                 </Field>
                 <Field id="aw-carrier" label="承运商（发放时必填）">
                   {(props) => <Input {...props} value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="如 顺丰速运" />}
@@ -465,16 +598,67 @@ export function GiveawayDetailView({
                   记录已发放
                 </Button>
               </div>
-              {revealedAddress ? (
-                <div className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3 text-[13px]">
-                  <p className="mt-0 mb-1 font-medium text-[var(--warn-text)]">
-                    以下信息已记录查看审计，请勿截图或外传：
-                  </p>
-                  <pre className="m-0 whitespace-pre-wrap break-all font-mono text-[12px] text-[var(--text)]">
-                    {JSON.stringify(revealedAddress, null, 2)}
-                  </pre>
-                </div>
-              ) : null}
+              {revealedAddress ? (() => {
+                const info = normalizeAddressFields(revealedAddress);
+                return (
+                  <div className="space-y-3 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-4 text-[13px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="m-0 font-medium text-[var(--warn-text)]">
+                        以下收件信息已记录查看审计，请仅用于寄送奖品，切勿截图或外传
+                      </p>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setRevealedAddress(null)}
+                      >
+                        隐藏收件信息
+                      </Button>
+                    </div>
+                    <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:grid-cols-2">
+                      {info.awardId ? (
+                        <div>
+                          <dt className="text-[12px] text-[var(--muted)]">奖品发放单号</dt>
+                          <dd className="of-num m-0 font-medium text-[var(--text)]">#{info.awardId}</dd>
+                        </div>
+                      ) : null}
+                      {info.status ? (
+                        <div>
+                          <dt className="text-[12px] text-[var(--muted)]">履约状态</dt>
+                          <dd className="m-0 font-medium text-[var(--text)]">
+                            {FULFILMENT_STATUS_LABELS[info.status] ?? info.status}
+                          </dd>
+                        </div>
+                      ) : null}
+                      <div>
+                        <dt className="text-[12px] text-[var(--muted)]">收件人</dt>
+                        <dd className="m-0 font-medium text-[var(--text)]">{info.recipient}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[12px] text-[var(--muted)]">联系电话</dt>
+                        <dd className="of-num m-0 font-mono text-[var(--text)]">{info.phone}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[12px] text-[var(--muted)]">所在地区</dt>
+                        <dd className="m-0 text-[var(--text)]">{info.region}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[12px] text-[var(--muted)]">邮政编码</dt>
+                        <dd className="of-num m-0 font-mono text-[var(--text)]">{info.postalCode}</dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-[12px] text-[var(--muted)]">详细地址</dt>
+                        <dd className="m-0 break-words text-[var(--text)]">{info.addressLine}</dd>
+                      </div>
+                      {info.note ? (
+                        <div className="sm:col-span-2">
+                          <dt className="text-[12px] text-[var(--muted)]">备注</dt>
+                          <dd className="m-0 break-words text-[var(--text)]">{info.note}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  </div>
+                );
+              })() : null}
             </section>
           ) : null}
         </>
@@ -485,7 +669,7 @@ export function GiveawayDetailView({
         onOpenChange={(open) => {
           if (!open) setReviewAction(null);
         }}
-        title={`审核活动 · ${reviewAction ?? ""}`}
+        title={`审核活动 · ${reviewAction ? REVIEW_DECISION_LABELS[reviewAction] : ""}`}
         targetSummary={detail ? `活动 #${detail.id}（v${detail.version}）` : undefined}
         impactCount={1}
         destructive={reviewAction === "cancel" || reviewAction === "return" || reviewAction === "pause"}
@@ -525,7 +709,7 @@ export function GiveawayDetailView({
         title={`确认资格复核（${entryDecision === "reinstate" ? "恢复" : "排除"}）`}
         targetSummary={`活动 #${detail?.id ?? ""} · 案件 #${entryCaseId}`}
         impactCount={1}
-        reversibleNote="将生成新的候选快照版本，旧快照保留为 superseded"
+        reversibleNote="将生成新的候选快照版本，旧快照保留为「已替代」历史记录"
         destructive={entryDecision === "exclude"}
         loading={busy}
         error={dialogError}

@@ -375,7 +375,7 @@ export function SiteHeader({
                 }}
                 onFocus={() => setSuggestOpen(true)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="搜索主题、标签或作者 (/)"
+                placeholder="搜索主题、标签或作者"
                 aria-label="搜索主题、标签或作者"
                 role="combobox"
                 aria-autocomplete="list"
@@ -387,8 +387,16 @@ export function SiteHeader({
                     : undefined
                 }
                 autoComplete="off"
-                className="h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] pr-3 pl-8 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--control)] focus:bg-[var(--surface)]"
+                className="h-9 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] pr-8 pl-8 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] transition-[border-color,background-color] duration-150 focus:border-[var(--accent)] focus:bg-[var(--surface)]"
               />
+              {!query && !suggestOpen ? (
+                <kbd
+                  aria-hidden="true"
+                  className="of-kbd pointer-events-none absolute top-1/2 right-2 -translate-y-1/2"
+                >
+                  /
+                </kbd>
+              ) : null}
             </form>
 
             {suggestOpen && filteredSuggestions.length > 0 ? (

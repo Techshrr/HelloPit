@@ -262,13 +262,13 @@ export function TagsView() {
                   <TableCell className="text-[13px] text-[var(--muted)]">
                     {t.aliases && t.aliases.length > 0 ? t.aliases.join("、") : "—"}
                   </TableCell>
-                  <TableCell>
-                    <Badge tone={t.status === "active" ? "good" : "neutral"}>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge tone={t.status === "active" ? "good" : t.status === "archived" ? "warn" : "neutral"}>
                       {t.status === "active" ? "启用" : t.status === "archived" ? "已归档" : "已隐藏"}
                     </Badge>
                   </TableCell>
                   <TableCell numeric>{t.usage ?? 0}</TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -315,7 +315,7 @@ export function TagsView() {
           <Field id="tag-name" label="标签名称" required>
             {(props) => <Input {...props} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
           </Field>
-          <Field id="tag-slug" label="Slug" required>
+          <Field id="tag-slug" label="短标识 Slug" required>
             {(props) => <Input {...props} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} />}
           </Field>
           <Field id="tag-aliases" label="别名（逗号或空格分隔）">
@@ -362,7 +362,6 @@ export function TagsView() {
           {mergePreview ? (
             <div className="rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3 py-2.5 text-[13px] text-[var(--mod-text)]">
               {mergePreview.message}
-              {mergePreview.affectedCount !== undefined ? `（预计影响 ${mergePreview.affectedCount} 个关联）` : ""}
             </div>
           ) : null}
           <Field id="mg-src" label="源标签" required>

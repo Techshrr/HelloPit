@@ -211,10 +211,10 @@ export function GiveawayNewClient({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setMode(opt.mode)}
-                className={`cursor-pointer rounded-[8px] border p-3.5 text-left transition-colors ${
+                className={`of-press cursor-pointer rounded-[8px] border p-3.5 text-left ${
                   active
-                    ? "border-[var(--link)] bg-[var(--soft)]"
-                    : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--link)]"
+                    ? "border-[var(--accent)] bg-[var(--soft)]"
+                    : "border-[var(--border)] bg-[var(--surface)] of-hover-surface"
                 }`}
               >
                 <div className="font-semibold text-[var(--text)]">{opt.title}</div>

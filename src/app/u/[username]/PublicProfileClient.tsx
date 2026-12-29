@@ -24,7 +24,7 @@ export function PublicProfileClient({
   return (
     <div className="mx-auto w-full max-w-[920px] px-4 py-8 md:px-6">
       {/* 头部资料卡片：严格不展示邮箱、IP、邀请人、设备 */}
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+      <section className="of-panel p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4">
             {profile.avatarUrl ? (
@@ -139,23 +139,37 @@ export function PublicProfileClient({
               description="该用户还没有公开发布的主题。"
             />
           ) : (
-            <ul className="m-0 list-none divide-y divide-[var(--border)] rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-0">
+            <ul className="of-panel m-0 list-none divide-y divide-[var(--border)] overflow-hidden p-0">
               {profile.topics.map((topic) => (
-                <li key={topic.id} className="flex flex-col gap-1 px-4 py-3.5">
-                  <Link
-                    href={`/t/${topic.id}`}
-                    className="text-[15px] font-medium leading-6 text-[var(--text)] hover:text-[var(--accent-text)] break-words"
-                  >
-                    {topic.title}
-                  </Link>
-                  <div className="flex flex-wrap items-center gap-3 text-[13px] text-[var(--muted)] tabular-nums">
-                    <Link href={`/c/${topic.categorySlug}`} className="hover:text-[var(--text)]">
-                      {topic.categoryName}
+                <li key={topic.id} className="of-hover-row flex items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Link
+                      href={`/t/${topic.id}`}
+                      className="block text-[15px] font-medium leading-6 text-[var(--text)] of-hover-link [overflow-wrap:anywhere]"
+                    >
+                      {topic.title}
                     </Link>
-                    <span>回复 {topic.replyCount}</span>
-                    <span>赞 {topic.likes}</span>
-                    {topic.publishedAt ? <span>{topic.publishedAt.slice(0, 10)}</span> : null}
+                    <div className="of-num flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] text-[var(--muted)]">
+                      <Link href={`/c/${topic.categorySlug}`} className="of-hover-link">
+                        {topic.categoryName}
+                      </Link>
+                      <span aria-hidden="true">·</span>
+                      <span>赞 {topic.likes}</span>
+                      {topic.publishedAt ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{topic.publishedAt.slice(0, 10)}</span>
+                        </>
+                      ) : null}
+                    </div>
                   </div>
+                  <Link
+                    href={`/t/${topic.id}#replies`}
+                    aria-label={`${topic.replyCount} 条回复`}
+                    className="of-num inline-flex min-w-[36px] shrink-0 items-center justify-center rounded-[6px] bg-[var(--soft)] px-2 py-0.5 text-[13px] font-medium text-[var(--text)] of-hover-link"
+                  >
+                    {topic.replyCount}
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -167,20 +181,20 @@ export function PublicProfileClient({
               description="该用户还没有公开发表的回复。"
             />
           ) : (
-            <ul className="m-0 list-none divide-y divide-[var(--border)] rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-0">
+            <ul className="of-panel m-0 list-none divide-y divide-[var(--border)] overflow-hidden p-0">
               {profile.comments.map((cm) => (
-                <li key={cm.id} className="flex flex-col gap-1.5 px-4 py-3.5">
+                <li key={cm.id} className="of-hover-row flex flex-col gap-1.5 px-4 py-3.5">
                   <div className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
-                    <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
                     <Link
                       href={`/t/${cm.topicId}${cm.floor ? `#floor-${cm.floor}` : ""}`}
-                      className="font-medium text-[var(--text)] hover:text-[var(--accent-text)] break-words"
+                      className="font-medium text-[var(--text)] of-hover-link [overflow-wrap:anywhere]"
                     >
                       {cm.topicTitle}
                     </Link>
-                    {cm.floor ? <span className="tabular-nums">#{cm.floor}</span> : null}
+                    {cm.floor ? <span className="of-num">#{cm.floor}</span> : null}
                   </div>
-                  <p className="m-0 text-[14px] leading-6 text-[var(--muted)] break-words">
+                  <p className="m-0 text-[14px] leading-6 text-[var(--muted)] [overflow-wrap:anywhere]">
                     {cm.excerpt}
                   </p>
                 </li>
@@ -188,7 +202,7 @@ export function PublicProfileClient({
             </ul>
           )
         ) : (
-          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <div className="of-panel p-5">
             {profile.badges.length === 0 ? (
               <EmptyState
                 title="暂无公开徽章"

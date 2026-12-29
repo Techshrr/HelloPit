@@ -81,12 +81,18 @@ export function AppealsClient({ initialItems }: { initialItems: AppealListItem[]
           />
         </div>
         {error ? (
-          <div role="alert" className="text-[13px] text-red-700 dark:text-red-300">
+          <div
+            role="alert"
+            className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] text-[var(--danger)]"
+          >
             {error}
           </div>
         ) : null}
         {notice ? (
-          <div role="status" className="text-[13px] text-emerald-700 dark:text-emerald-300">
+          <div
+            role="status"
+            className="rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3 py-2 text-[13px] text-[var(--mod-text)]"
+          >
             {notice}
           </div>
         ) : null}

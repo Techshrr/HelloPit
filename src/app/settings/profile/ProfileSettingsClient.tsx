@@ -83,7 +83,7 @@ export function ProfileSettingsClient({
   }
 
   return (
-    <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+    <div className="of-panel p-5 sm:p-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="m-0 text-[20px] font-semibold text-[var(--text)]">个人资料</h1>

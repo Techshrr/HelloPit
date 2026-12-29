@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Award, CheckCheck, Gift, KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
+import { getParticipationStateLabel } from "@/ui/giveaways/labels";
 import { Badge, Button, buttonClasses, Dialog, Field, Input } from "@/ui/primitives";
 
 export interface AwardClaimViewModel {
@@ -81,7 +82,7 @@ export function AwardClaimClient({ initialData }: { initialData: AwardClaimViewM
         <h1 className="m-0 text-[22px] font-bold">暂无待领取奖品</h1>
         <p className="mt-2 mb-5 text-[14px] text-[var(--muted)]">
           {data.entry
-            ? `您的票号尾号为 ${data.entry.ticketTail}，当前状态：${data.entry.state}。如有疑问可从活动详情页发起申诉。`
+            ? `您的票号尾号为 ${data.entry.ticketTail}，当前状态：${getParticipationStateLabel(data.entry.state)}。如有疑问可从活动详情页发起申诉。`
             : "当前账号未在此活动中获得奖品。"}
         </p>
         <div className="flex flex-wrap gap-3">

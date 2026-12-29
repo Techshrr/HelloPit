@@ -25,6 +25,8 @@ import { AdminPageHeader } from "../AdminPageHeader";
 import { ReasonConfirmDialog } from "../ReasonConfirmDialog";
 import { TRUSTED_ICON_OPTIONS, extractArray } from "../format";
 
+const ICON_LABEL_MAP = new Map(TRUSTED_ICON_OPTIONS.map((o) => [o.value, o.label]));
+
 interface CategoryRow {
   id: string;
   slug: string;
@@ -299,24 +301,26 @@ export function CategoriesView() {
                     <div className="font-medium text-[var(--text)]">{c.name}</div>
                     <div className="text-[12px] font-mono text-[var(--muted)]">{c.slug}（#{c.id}）</div>
                   </TableCell>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-2 text-[13px]">
+                  <TableCell className="whitespace-nowrap">
+                    <span className="inline-flex items-center gap-2 text-[13px]" title={c.icon}>
                       <span
-                        className="inline-block h-2.5 w-2.5 rounded-full border border-[var(--border)]"
+                        className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-[var(--border)]"
                         style={{ backgroundColor: c.color }}
                         aria-hidden="true"
                       />
-                      <span>{c.icon}</span>
+                      <span>{ICON_LABEL_MAP.get(c.icon) ?? c.icon}</span>
                     </span>
                   </TableCell>
-                  <TableCell>{c.isQa ? "开启" : "关闭"}</TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge tone={c.isQa ? "link" : "neutral"}>{c.isQa ? "开启" : "关闭"}</Badge>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Badge tone={c.status === "active" ? "good" : c.status === "archived" ? "warn" : "neutral"}>
                       {c.status === "active" ? "启用" : c.status === "archived" ? "已归档" : "已隐藏"}
                     </Badge>
                   </TableCell>
                   <TableCell numeric>{c.topicCount ?? "—"}</TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Button variant="ghost" size="sm" onClick={() => openEdit(c)}>
                       编辑
                     </Button>
@@ -350,7 +354,7 @@ export function CategoriesView() {
             <Field id="cat-name" label="名称" required>
               {(props) => <Input {...props} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
             </Field>
-            <Field id="cat-slug" label="Slug（小写字母/数字/短横线）" required>
+            <Field id="cat-slug" label="短标识 Slug（小写字母/数字/短横线）" required>
               {(props) => <Input {...props} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} />}
             </Field>
             <Field id="cat-icon" label="受信图标" required>
@@ -428,7 +432,6 @@ export function CategoriesView() {
           {movePreview ? (
             <div className="rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3 py-2.5 text-[13px] text-[var(--mod-text)]">
               {movePreview.message}
-              {movePreview.affectedCount !== undefined ? `（预计影响 ${movePreview.affectedCount} 个主题）` : ""}
             </div>
           ) : null}
           <Field id="mv-src" label="源分类" required>

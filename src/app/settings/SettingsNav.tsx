@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bell, Lock, Shield, Ticket, User } from "lucide-react";
+import { Bell, Lock, Shield, ShieldCheck, Ticket, User } from "lucide-react";
 import { cn } from "@/ui/utils/cn";
 
 export type SettingsTab =
@@ -7,7 +7,8 @@ export type SettingsTab =
   | "security"
   | "notifications"
   | "privacy"
-  | "invites";
+  | "invites"
+  | "moderation";
 
 const ITEMS: ReadonlyArray<{
   key: SettingsTab;
@@ -20,6 +21,7 @@ const ITEMS: ReadonlyArray<{
   { key: "notifications", href: "/settings/notifications", label: "邮件与通知", icon: Bell },
   { key: "privacy", href: "/settings/privacy", label: "隐私与数据", icon: Lock },
   { key: "invites", href: "/settings/invites", label: "我的邀请码", icon: Ticket },
+  { key: "moderation", href: "/settings/moderation", label: "版主辖区", icon: ShieldCheck },
 ];
 
 export function SettingsNav({ active }: { active: SettingsTab }) {
@@ -34,9 +36,9 @@ export function SettingsNav({ active }: { active: SettingsTab }) {
             href={item.href}
             aria-current={isActive ? "page" : undefined}
             className={cn(
-              "inline-flex items-center gap-2 rounded-[var(--radius-control)] px-3 py-2 text-[14px] whitespace-nowrap",
+              "of-press inline-flex items-center gap-2 rounded-[var(--radius-control)] px-3 py-2 text-[14px] whitespace-nowrap",
               isActive
-                ? "bg-[var(--accent-soft)] font-medium text-[var(--accent-text)]"
+                ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]"
                 : "text-[var(--muted)] of-hover-surface hover:text-[var(--text)]",
             )}
           >

@@ -21,13 +21,22 @@ import {
   TableRow,
 } from "@/ui/primitives";
 import { AdminPageHeader } from "../AdminPageHeader";
-import { getEntryModeLabel } from "@/ui/giveaways/labels";
 import {
   ADMIN_PAGE_SIZE,
   GIVEAWAY_STATE_LABELS,
-  GIVEAWAY_STATE_TONES,
   formatShortDate,
+  giveawayEntryModeLabel,
+  giveawayStateLabel,
+  giveawayStateTone,
 } from "../format";
+
+const DRAW_STATE_LABELS: Record<string, string> = {
+  frozen: "已冻结",
+  drawing: "开奖中",
+  committed: "已开奖",
+  completed: "已完成",
+  failed: "异常",
+};
 
 interface GiveawayRow {
   id: string;
@@ -170,23 +179,28 @@ export function GiveawaysView() {
             <TableBody>
               {items.map((g) => (
                 <TableRow key={g.id}>
-                  <TableCell>
+                  <TableCell className="min-w-[200px]">
                     <Link
                       href={`/admin/giveaways/${g.id}`}
                       className="font-medium text-[var(--link)] hover:underline"
                     >
                       {g.title}
                     </Link>
-                    <div className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--muted)]">
                       <span>#{g.id}</span>
                       {g.official ? <Badge tone="link">官方</Badge> : null}
+                      {g.drawState ? (
+                        <Badge tone={g.drawState === "failed" ? "danger" : "neutral"}>
+                          开奖：{DRAW_STATE_LABELS[g.drawState] ?? g.drawState}
+                        </Badge>
+                      ) : null}
                     </div>
                   </TableCell>
-                  <TableCell>@{g.ownerUsername}</TableCell>
-                  <TableCell>{getEntryModeLabel(g.entryMode)}</TableCell>
-                  <TableCell>
-                    <Badge tone={GIVEAWAY_STATE_TONES[g.state] ?? "neutral"}>
-                      {GIVEAWAY_STATE_LABELS[g.state] ?? g.state}
+                  <TableCell className="whitespace-nowrap">@{g.ownerUsername}</TableCell>
+                  <TableCell className="whitespace-nowrap">{giveawayEntryModeLabel(g.entryMode)}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge tone={giveawayStateTone(g.state)}>
+                      {giveawayStateLabel(g.state)}
                     </Badge>
                   </TableCell>
                   <TableCell numeric>{g.entryCount}</TableCell>
@@ -201,7 +215,7 @@ export function GiveawaysView() {
                   <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                     {formatShortDate(g.drawAt)}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Link
                       href={`/admin/giveaways/${g.id}`}
                       className="text-[13px] text-[var(--link)] hover:underline"

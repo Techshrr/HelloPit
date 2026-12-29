@@ -8,6 +8,7 @@ import {
   ChartNoAxesColumn,
   Gift,
   ListChecks,
+  Search,
   SlidersHorizontal,
   Ticket,
   X,
@@ -98,7 +99,7 @@ export function ForumShell({
                 className={cn(
                   "of-press flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5",
                   active
-                    ? "bg-[var(--surface)] font-semibold text-[var(--text)] shadow-xs border border-[var(--border)]"
+                    ? "bg-[var(--surface)] font-semibold text-[var(--text)] border border-[var(--border)]"
                     : "text-[var(--text)] border border-transparent of-hover-surface",
                 )}
               >
@@ -135,7 +136,7 @@ export function ForumShell({
               className={cn(
                 "of-press flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5",
                 active
-                  ? "bg-[var(--surface)] font-semibold text-[var(--text)] shadow-xs border border-[var(--border)]"
+                  ? "bg-[var(--surface)] font-semibold text-[var(--text)] border border-[var(--border)]"
                   : "text-[var(--text)] border border-transparent of-hover-surface",
               )}
             >
@@ -240,6 +241,11 @@ export function ForumShell({
                   onClick={closeDrawer}
                   className="of-press of-hover-surface flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5 text-[var(--text)]"
                 >
+                  <Search
+                    className="h-4 w-4 shrink-0 text-[var(--muted)]"
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
                   <span>搜索主题与标签</span>
                 </Link>
               </div>

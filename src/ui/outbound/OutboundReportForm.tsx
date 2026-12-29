@@ -88,7 +88,7 @@ export function OutboundReportForm({
   return (
     <form
       onSubmit={(e) => void handleSubmit(e)}
-      className="mt-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-left"
+      className="mt-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] p-3 text-left"
     >
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[13px] font-medium text-[var(--text)]">
@@ -131,13 +131,13 @@ export function OutboundReportForm({
         <button
           type="submit"
           disabled={submitting}
-          className="inline-flex min-h-[36px] items-center rounded-[var(--radius-control)] bg-[var(--accent)] px-3 text-[13px] font-medium text-white disabled:opacity-60"
+          className="of-press of-hover-dim inline-flex min-h-[36px] items-center rounded-[var(--radius-control)] bg-[var(--accent)] px-3 text-[13px] font-medium text-[var(--on)] disabled:opacity-60 cursor-pointer"
         >
           {submitting ? "提交中…" : "提交"}
         </button>
         {result ? (
           <span
-            className={`text-[12px] ${result.ok ? "text-[var(--success)]" : "text-[var(--danger)]"}`}
+            className={`text-[12px] ${result.ok ? "text-[var(--good)]" : "text-[var(--danger)]"}`}
           >
             {result.text}
           </span>

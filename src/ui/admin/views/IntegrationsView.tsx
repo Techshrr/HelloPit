@@ -38,30 +38,44 @@ interface IntegrationStatus {
   fromEmail?: string;
 }
 
+const INTEGRATION_ERROR_LABELS: Record<string, string> = {
+  AUTH_FAILED: "认证凭据无效或被拒绝",
+  TIMEOUT: "连接超时，请检查主机地址与防火墙",
+  CONNECTION_REFUSED: "连接被目标服务拒绝",
+  NOT_CONFIGURED: "尚未配置必需的环境变量或密钥",
+  DNS_ERROR: "域名解析失败",
+  TLS_ERROR: "TLS 握手失败，请核对端口与加密模式",
+  UNREACHABLE: "目标服务不可达",
+};
+
+function formatIntegrationError(code: string): string {
+  return INTEGRATION_ERROR_LABELS[code] ? `${INTEGRATION_ERROR_LABELS[code]}（${code}）` : code;
+}
+
 const SERVICE_META: Record<IntegrationServiceKey, { title: string; desc: string }> = {
   smtp: {
     title: "SMTP 邮件服务",
     desc: "密钥仅写不回显（留空保留原值）。更改配置或测试发送需近期二步认证。",
   },
   google: {
-    title: "Google OAuth",
-    desc: "凭据由服务端环境变量注入，此处仅查看连通状态与控制启停。",
+    title: "Google 登录集成",
+    desc: "客户端凭据由服务端环境变量注入，此处仅查看连通状态与控制启停。",
   },
   github: {
-    title: "GitHub OAuth",
-    desc: "用于第三方登录与老兵门槛验证，密钥只读脱敏。",
+    title: "GitHub 登录集成",
+    desc: "用于第三方登录与老兵门槛验证，密钥只读脱敏、不回显。",
   },
   turnstile: {
-    title: "Cloudflare Turnstile",
-    desc: "注册与防灌水人机验证开关与状态检查。",
+    title: "Cloudflare Turnstile 人机验证",
+    desc: "用于注册、发帖等敏感入口的防自动化人机验证开关与状态检查。",
   },
   storage: {
     title: "对象存储",
-    desc: "检查当前媒体上传存储后端连通性；切换存储需走离线迁移。",
+    desc: "检查当前媒体上传存储后端连通性；切换存储需走离线迁移流程。",
   },
   meilisearch: {
-    title: "Meilisearch 检索",
-    desc: "检查全文检索引擎状态，未启用时自动回退数据库检索。",
+    title: "Meilisearch 全文检索",
+    desc: "检查全文检索引擎连通状态，未启用或不可用时自动平滑回退数据库检索。",
   },
 };
 
@@ -268,7 +282,11 @@ export function IntegrationsView({
                       >
                         前往完成二次认证
                       </Link>
-                    ) : undefined
+                    ) : (
+                      <Button variant="secondary" size="sm" onClick={() => void loadAll()}>
+                        重试读取
+                      </Button>
+                    )
                   }
                 />
               ) : st ? (
@@ -279,10 +297,12 @@ export function IntegrationsView({
                     ) : (
                       <CheckCircle2 className="h-4 w-4 text-[var(--good)]" strokeWidth={1.8} aria-hidden="true" />
                     )}
-                    {st.errorCode ? `最近异常：${st.errorCode}` : "状态正常"}
+                    {st.errorCode ? `最近异常：${formatIntegrationError(st.errorCode)}` : "连通状态正常"}
                   </span>
                   <span>最近检查：{formatAdminDateTime(st.lastCheckedAt)}</span>
                 </div>
+              ) : loading ? (
+                <div className="text-[13px] text-[var(--muted)]">正在检查服务连通状态…</div>
               ) : null}
 
               {svc === "smtp" ? (
@@ -366,7 +386,7 @@ export function IntegrationsView({
           if (!open) setConfirmState(null);
         }}
         title={`更新 ${confirmState?.label ?? ""}`}
-        targetSummary={confirmState?.service}
+        targetSummary={confirmState ? SERVICE_META[confirmState.service].title : ""}
         impactCount={1}
         reversibleNote="变更密钥与集成启停需近期二步认证并记录审计"
         destructive

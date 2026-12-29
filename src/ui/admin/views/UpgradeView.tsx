@@ -18,7 +18,7 @@ import {
 } from "@/ui/primitives";
 import { AdminPageHeader } from "../AdminPageHeader";
 import { ReasonConfirmDialog } from "../ReasonConfirmDialog";
-import { formatShortDate } from "../format";
+import { formatShortDate, upgradeStateLabel } from "../format";
 
 interface ReleaseItem {
   id: string;
@@ -52,6 +52,20 @@ function modeLabel(mode: string): string {
   if (mode === "custom") return "自定义受控驱动";
   if (mode === "unreachable") return "升级器不可达";
   return "默认禁用";
+}
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  verify: "签名校验能力",
+  backup: "数据备份能力",
+  migrate: "数据库迁移能力",
+  switch: "实例切换能力",
+  probe: "健康探针能力",
+  rollback: "自动回滚能力",
+  maintenance: "维护态切换能力",
+};
+
+function formatCapability(cap: string): string {
+  return CAPABILITY_LABELS[cap] ?? cap;
 }
 
 export function UpgradeView() {
@@ -250,7 +264,7 @@ export function UpgradeView() {
       toast.push({ title: msg, tone: "danger" });
       return;
     }
-    toast.push({ title: `预检完成：${res.data.stage}`, tone: "success" });
+    toast.push({ title: `预检完成：${upgradeStateLabel(res.data.stage)}`, tone: "success" });
     await load();
     void watchStream(res.data.releaseId);
   };
@@ -337,12 +351,12 @@ export function UpgradeView() {
                 <ShieldAlert className="h-4 w-4 text-[var(--warn)]" aria-hidden="true" />
                 <span className="text-[var(--muted)]">
                   {!updaterConfigured
-                    ? "受控升级器当前未启用（默认关闭）。仅在启动 updater profile 并配置密钥后可执行预检与升级。"
+                    ? "受控升级器当前未启用（默认关闭）。仅在启动升级器服务并配置共享密钥后可执行预检与升级。"
                     : updaterMode === "disabled"
-                      ? "升级器已连接但处于 disabled 默认安全态，所有升级动作将被明确拒绝。"
+                      ? "升级器已连接但处于默认禁用安全态，所有在线升级与回滚操作将被安全拒绝。"
                       : updaterMode === "unreachable"
-                        ? "已配置升级器地址，但当前无法访问 /internal/healthz。"
-                        : "升级器缺少必需的真实执行能力，已禁止空 hook 模拟执行。"}
+                        ? "已配置升级器地址，但当前无法访问健康检查接口（/internal/healthz）。"
+                        : "升级器缺少必需的真实执行能力，系统已禁止空壳或模拟执行。"}
                 </span>
               </>
             )}
@@ -353,26 +367,36 @@ export function UpgradeView() {
         </div>
 
         {missingCapabilities.length > 0 ? (
-          <p className="text-[12px] text-[var(--muted)]">
-            缺失执行能力：<span className="font-mono">{missingCapabilities.join(", ")}</span>
+          <p className="m-0 text-[12px] text-[var(--muted)]">
+            缺失执行能力：
+            <span className="font-medium text-[var(--text)]">
+              {missingCapabilities.map(formatCapability).join("、")}
+            </span>
           </p>
         ) : null}
       </div>
 
       {streamEvents.length > 0 || streamingId ? (
         <section className="of-panel p-4" aria-live="polite">
-          <div className="mb-2 flex items-center justify-between text-[13px] font-medium text-[var(--text)]">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[13px] font-medium text-[var(--text)]">
             <span>升级进度流（任务 #{streamingId ?? "已完成"}）</span>
-            <span className="text-[var(--muted)]">支持 Last-Event-ID 断线续传</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] text-[var(--muted)]">支持断线续传</span>
+              {streamingId ? (
+                <Button variant="ghost" size="sm" onClick={stopStream}>
+                  停止监听
+                </Button>
+              ) : null}
+            </div>
           </div>
-          <ol className="space-y-1.5 text-[13px]">
+          <ol className="m-0 list-none space-y-1.5 p-0 text-[13px]">
             {streamEvents.map((ev) => (
               <li
                 key={ev.seq}
                 className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--bg)] px-3 py-1.5"
               >
                 <span className="of-num font-mono text-[12px] text-[var(--muted)]">#{ev.seq}</span>
-                <Badge tone={stateBadgeTone(ev.stage)}>{ev.stage}</Badge>
+                <Badge tone={stateBadgeTone(ev.stage)}>{upgradeStateLabel(ev.stage)}</Badge>
                 <span className="of-num w-10 text-right text-[12px] text-[var(--muted)]">{ev.percent}%</span>
                 <span className="flex-1 text-[var(--text)]">{ev.message}</span>
               </li>
@@ -425,7 +449,7 @@ export function UpgradeView() {
                     {row.backupRef ?? "—"}
                   </TableCell>
                   <TableCell>
-                    <Badge tone={stateBadgeTone(row.state)}>{row.state}</Badge>
+                    <Badge tone={stateBadgeTone(row.state)}>{upgradeStateLabel(row.state)}</Badge>
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                     {formatShortDate(row.finishedAt ?? row.startedAt ?? row.createdAt)}

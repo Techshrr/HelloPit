@@ -42,14 +42,23 @@ export const PARTICIPATION_STATE_LABELS: Record<string, string> = {
   pending: "评论待审（暂未入池）",
   withdrawn: "已退出",
   disqualified: "资格无效",
+  not_selected: "未中奖",
+  won: "已中奖",
+  waitlisted: "候补中",
+  review: "资格复核中",
+  frozen: "已锁定待开奖",
+  ineligible: "不符合资格",
 };
 
 export const AWARD_STATUS_LABELS: Record<string, string> = {
   offered: "待领奖",
   claimed: "已领奖",
+  delivered: "已交付",
   fulfilled: "已履约",
+  declined: "已放弃",
   expired: "已过期",
   forfeited: "已放弃",
+  unclaimed: "无人领取已关闭",
   replaced: "已递补",
   pending: "待处理",
 };
@@ -68,4 +77,8 @@ export function getEntryModeLabel(mode: string): string {
 
 export function getAwardStatusLabel(status: string): string {
   return AWARD_STATUS_LABELS[status] ?? status;
+}
+
+export function getParticipationStateLabel(state: string): string {
+  return PARTICIPATION_STATE_LABELS[state] ?? state;
 }

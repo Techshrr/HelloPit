@@ -27,6 +27,9 @@ RUN addgroup --system --gid 1001 openforum \
   && chown -R openforum:openforum /data /app
 
 FROM runtime-base AS web
+# 安装非拉丁字体包以支持 satori 在 Alpine 容器内渲染中文 OG 分享图
+# 精确路径：/usr/share/fonts/droid-nonlatin/DroidSansFallbackFull.ttf（已在 alpine:3.21 与 node:24-alpine 实测核验）
+RUN apk add --no-cache font-droid-nonlatin
 COPY --from=builder --chown=openforum:openforum /app/.next/standalone ./
 COPY --from=builder --chown=openforum:openforum /app/.next/static ./.next/static
 COPY --from=builder --chown=openforum:openforum /app/public ./public

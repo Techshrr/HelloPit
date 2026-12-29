@@ -3,10 +3,15 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  Bold,
   Check,
+  Code,
   Copy,
+  FileCode2,
   ImagePlus,
+  Link2,
   Loader2,
+  Quote,
   RefreshCw,
   Send,
 } from "lucide-react";
@@ -339,6 +344,25 @@ export function MarkdownEditor({
     }
   };
 
+  const insertFormat = (prefix: string, suffix = "", placeholderText = "") => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? body.length;
+    const end = el.selectionEnd ?? body.length;
+    const selected = body.slice(start, end);
+    const inner = selected || placeholderText;
+    const nextBody = `${body.slice(0, start)}${prefix}${inner}${suffix}${body.slice(end)}`;
+    setBody(nextBody);
+    setDirty(true);
+    onChangeBody?.(nextBody);
+    const cursorStart = start + prefix.length;
+    const cursorEnd = cursorStart + inner.length;
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(cursorStart, cursorEnd);
+    });
+  };
+
   const copyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -384,7 +408,59 @@ export function MarkdownEditor({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="toolbar"
+            aria-label="格式工具栏"
+            className="inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-0.5"
+          >
+            <button
+              type="button"
+              title="加粗"
+              aria-label="插入加粗"
+              onClick={() => insertFormat("**", "**", "加粗文字")}
+              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <Bold className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              title="行内代码"
+              aria-label="插入行内代码"
+              onClick={() => insertFormat("`", "`", "code")}
+              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <Code className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              title="代码块"
+              aria-label="插入代码块"
+              onClick={() => insertFormat("\n```ts\n", "\n```\n", "// 在此粘贴代码")}
+              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <FileCode2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              title="引用"
+              aria-label="插入引用"
+              onClick={() => insertFormat("\n> ", "\n", "引用内容")}
+              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <Quote className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              title="链接"
+              aria-label="插入链接"
+              onClick={() => insertFormat("[", "](https://example.com)", "链接说明")}
+              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+            >
+              <Link2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </div>
+
           <input
             ref={fileInputRef}
             type="file"

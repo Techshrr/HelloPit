@@ -353,8 +353,8 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
               return (
                 <div
                   key={`${item.itemType}-${item.id}`}
-                  className={`flex flex-wrap items-start justify-between gap-3 p-4 transition-colors ${
-                    isSelected ? "bg-[var(--soft)]/60" : ""
+                  className={`of-hover-row flex flex-wrap items-start justify-between gap-3 p-4 ${
+                    isSelected ? "bg-[var(--soft)]" : ""
                   }`}
                 >
                   <div className="min-w-0 flex-1 space-y-1.5">
@@ -434,6 +434,20 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                 <p className="m-0 text-[13px] text-[var(--muted)] of-num">
                   编号 #{selectedCase.id} · 举报 {selectedCase.reportSummary.totalCount} 次（有效 {selectedCase.reportSummary.eligibleCount} 次）
                 </p>
+                <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2 text-[12px] leading-5 text-[var(--muted)]">
+                  操作身份：
+                  <strong className="text-[var(--text)]">
+                    {data.identity === "owner" ? "站点所有者" : data.identity === "admin" ? "管理员" : "分区版主"}
+                  </strong>
+                  {" · 范围："}
+                  {activeScope?.categoryName ?? "所属辖区"}
+                  {" · 影响对象："}
+                  {selectedCase.commentFloor
+                    ? `回复 #${selectedCase.commentFloor} 楼`
+                    : selectedCase.topicTitle
+                      ? `主题《${selectedCase.topicTitle}》`
+                      : `案件 #${selectedCase.id}`}
+                </div>
                 {selectedCase.topicId ? (
                   <Link
                     href={`/t/${selectedCase.topicId}${selectedCase.commentFloor ? `#floor-${selectedCase.commentFloor}` : ""}`}

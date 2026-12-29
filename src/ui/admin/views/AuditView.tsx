@@ -22,6 +22,53 @@ import {
 import { AdminPageHeader } from "../AdminPageHeader";
 import { ADMIN_PAGE_SIZE, extractArray, formatShortDate } from "../format";
 
+const AUDIT_RESULT_META: Record<string, { label: string; tone: "good" | "warn" | "danger" }> = {
+  ok: { label: "成功", tone: "good" },
+  denied: { label: "已拒绝", tone: "warn" },
+  error: { label: "失败", tone: "danger" },
+};
+
+const AUDIT_ACTION_PREFIX_LABELS: Record<string, string> = {
+  "user.": "用户处置",
+  "role.": "角色变更",
+  "moderator.": "版主任命",
+  "category.": "分类管理",
+  "tag.": "标签管理",
+  "badge.": "徽章管理",
+  "announcement.": "公告管理",
+  "invite.": "邀请管理",
+  "comment.": "回复审核",
+  "topic.": "主题审核",
+  "report.": "举报处理",
+  "settings.": "站点设置",
+  "growth.": "成长规则",
+  "task.": "任务运营",
+  "ranking.": "榜单设置",
+  "appearance.": "外观品牌",
+  "giveaway.": "抽奖活动",
+  "award.": "奖品履约",
+  "case.": "审核案件",
+  "appeal.": "申诉复核",
+  "moderation.": "内容审核",
+  "legal.": "法律文档",
+  "link.": "外链策略",
+  "outbound.": "外链策略",
+  "privacy.": "隐私工单",
+  "mail.": "邮件服务",
+  "smtp.": "SMTP 配置",
+  "auth.": "登录认证",
+  "storage.": "存储检索",
+  "job.": "后台任务",
+  "release.": "系统升级",
+};
+
+function resolveAuditActionLabel(action: string): string | null {
+  for (const [prefix, label] of Object.entries(AUDIT_ACTION_PREFIX_LABELS)) {
+    if (action.startsWith(prefix)) return label;
+  }
+  return null;
+}
+
 interface AuditRow {
   id: string;
   time: string;
@@ -107,7 +154,7 @@ export function AuditView() {
         </div>
         <div className="w-44">
           <Field id="audit-actor" label="操作者用户 ID">
-            {(props) => <Input {...props} name="actor" defaultValue={actor} placeholder="十进制 ID" />}
+            {(props) => <Input {...props} name="actor" defaultValue={actor} placeholder="例如 12" />}
           </Field>
         </div>
         <Button type="submit" variant="primary">检索</Button>
@@ -156,18 +203,30 @@ export function AuditView() {
                   <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                     {formatShortDate(row.time)}
                   </TableCell>
-                  <TableCell className="of-num font-mono text-[13px]">
-                    {row.actorId ? `#${row.actorId}` : "system"}
+                  <TableCell className="of-num whitespace-nowrap font-mono text-[13px]">
+                    {row.actorId ? `#${row.actorId}` : "系统"}
                   </TableCell>
-                  <TableCell className="font-mono text-[13px]">{row.action}</TableCell>
-                  <TableCell className="font-mono text-[13px]">{row.target}</TableCell>
-                  <TableCell>
-                    <Badge tone={row.result === "ok" ? "good" : row.result === "denied" ? "warn" : "danger"}>
-                      {row.result}
-                    </Badge>
+                  <TableCell className="whitespace-nowrap">
+                    {resolveAuditActionLabel(row.action) ? (
+                      <>
+                        <div className="text-[13px] text-[var(--text)]">{resolveAuditActionLabel(row.action)}</div>
+                        <div className="font-mono text-[11px] text-[var(--muted)]">{row.action}</div>
+                      </>
+                    ) : (
+                      <span className="font-mono text-[13px]">{row.action}</span>
+                    )}
                   </TableCell>
-                  <TableCell className="max-w-[260px] truncate text-[13px]">{row.reason ?? "—"}</TableCell>
-                  <TableCell className="font-mono text-[12px] text-[var(--muted)]">{row.requestId}</TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-[13px]">{row.target}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {(() => {
+                      const meta = AUDIT_RESULT_META[row.result] ?? { label: row.result, tone: "warn" as const };
+                      return <Badge tone={meta.tone}>{meta.label}</Badge>;
+                    })()}
+                  </TableCell>
+                  <TableCell className="max-w-[260px] truncate text-[13px]" title={row.reason ?? undefined}>
+                    {row.reason ?? "—"}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-[12px] text-[var(--muted)]">{row.requestId}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

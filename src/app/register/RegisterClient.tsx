@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { GoogleOneTap, TurnstileWidget } from "@/ui/auth";
+import { CheckCircle2 } from "lucide-react";
+import { GoogleOneTap, OAuthButtons, TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
 export function RegisterClient({
@@ -32,7 +33,6 @@ export function RegisterClient({
     Boolean(initialInvite) || initialMode === "invite_only" || initialMode === "hybrid",
   );
   const [loading, setLoading] = useState(false);
-  const [oauthLoading, setOauthLoading] = useState<"google" | "github" | null>(null);
   const [doneMessage, setDoneMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -107,68 +107,47 @@ export function RegisterClient({
     }
   }
 
-  async function handleOauth(provider: "google" | "github") {
-    if (oauthLoading) return;
-    setError(null);
-    setOauthLoading(provider);
-    try {
-      const res = await fetch(`/api/auth/oauth/${provider}`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
-        },
-        body: JSON.stringify({ intent: "login", returnTo: "/" }),
-      });
-      const json = (await res.json()) as {
-        ok: boolean;
-        data?: { url?: string };
-      };
-      if (!res.ok || !json.ok || !json.data?.url) {
-        setError("未完成授权，你仍可使用邮箱注册");
-        return;
-      }
-      window.location.href = json.data.url;
-    } catch {
-      setError("未完成授权，你仍可使用邮箱注册");
-    } finally {
-      setOauthLoading(null);
-    }
-  }
-
   if (doneMessage) {
     return (
       <div className="space-y-4">
         <div
           role="status"
           aria-live="polite"
-          className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3 text-sm text-[var(--color-text)]"
+          className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3.5 py-3 text-[13px] leading-5 text-[var(--text)]"
         >
-          {doneMessage}
+          <CheckCircle2
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--good)]"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span>{doneMessage}</span>
         </div>
-        <p className="text-sm text-[var(--color-text-muted)]">
+        <p className="m-0 text-[13px] leading-5 text-[var(--muted)]">
           验证链接 24 小时内有效。你也可以打开{" "}
-          <Link href="/verify-email" className="text-[var(--color-accent)] hover:underline">
+          <Link href="/verify-email" className="text-[var(--link)] hover:underline">
             邮箱验证页
           </Link>{" "}
-          手工粘贴验证码。
+          手动粘贴验证码。
         </p>
-        <div className="flex justify-between text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px]">
           <button
             type="button"
             onClick={() => setDoneMessage(null)}
-            className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:underline"
+            className="cursor-pointer text-[var(--muted)] hover:text-[var(--text)] hover:underline"
           >
             更换邮箱重试
           </button>
-          <Link href="/login" className="text-[var(--color-accent)] hover:underline">
+          <Link href="/login" className="font-medium text-[var(--link)] no-underline hover:underline">
             前往登录
           </Link>
         </div>
       </div>
     );
   }
+
+  const googleEnabled = methods.includes("google");
+  const githubEnabled = methods.includes("github");
+  const hasOAuth = mode !== "closed" && (googleEnabled || githubEnabled);
 
   return (
     <div className="space-y-5">
@@ -185,14 +164,36 @@ export function RegisterClient({
       />
 
       {mode === "closed" && (
-        <div className="rounded-md border border-[var(--color-warning-line)] bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[var(--color-text)]">
+        <div
+          role="status"
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2.5 text-[13px] leading-5 text-[var(--warn-text)]"
+        >
           当前站点已暂停新用户注册，已有账号仍可正常登录。
         </div>
       )}
 
       {mode === "hybrid" && (
-        <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text-muted)]">
+        <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2.5 text-[13px] leading-5 text-[var(--muted)]">
           当前为混合准入模式：可使用邀请码注册，符合条件时也可使用 GitHub 老号豁免或申请候补。
+        </div>
+      )}
+
+      {hasOAuth && (
+        <div className="space-y-2.5">
+          <OAuthButtons
+            googleEnabled={googleEnabled}
+            githubEnabled={githubEnabled}
+            intent="login"
+            returnTo="/"
+            mode="register"
+            csrfToken={csrf}
+            onError={(msg) => setError(msg)}
+          />
+          <div className="relative flex items-center py-1" aria-hidden="true">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            <span className="px-3 text-[12px] text-[var(--muted)]">或使用邮箱注册</span>
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
         </div>
       )}
 
@@ -235,19 +236,19 @@ export function RegisterClient({
           <button
             type="button"
             onClick={() => setShowInvite(true)}
-            className="text-sm text-[var(--color-accent)] hover:underline"
+            className="cursor-pointer text-[13px] font-medium text-[var(--link)] hover:underline"
           >
             我有邀请码
           </button>
         )}
 
-        <p className="text-xs leading-relaxed text-[var(--color-text-muted)]">
+        <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
           提交即表示你已了解我们会为创建账号与保障安全处理你的邮箱地址。请阅读{" "}
-          <Link href="/legal/terms" className="underline">
+          <Link href="/legal/terms" className="text-[var(--text)] underline">
             服务条款
           </Link>{" "}
           与{" "}
-          <Link href="/legal/privacy" className="underline">
+          <Link href="/legal/privacy" className="text-[var(--text)] underline">
             隐私政策
           </Link>
           。
@@ -264,7 +265,7 @@ export function RegisterClient({
           <div
             role="alert"
             aria-live="polite"
-            className="rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+            className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] leading-5 text-[var(--danger)]"
           >
             {error}
           </div>
@@ -273,7 +274,8 @@ export function RegisterClient({
         <Button
           type="submit"
           variant="primary"
-          className="w-full"
+          size="lg"
+          fullWidth
           loading={loading}
           disabled={mode === "closed"}
         >
@@ -281,46 +283,19 @@ export function RegisterClient({
         </Button>
       </form>
 
-      {mode !== "closed" && (methods.includes("google") || methods.includes("github")) && (
-        <div className="space-y-2 border-t border-[var(--color-border)] pt-4">
-          {methods.includes("google") && (
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              loading={oauthLoading === "google"}
-              onClick={() => handleOauth("google")}
-            >
-              使用 Google 继续
-            </Button>
-          )}
-          {methods.includes("github") && (
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              loading={oauthLoading === "github"}
-              onClick={() => handleOauth("github")}
-            >
-              使用 GitHub 继续
-            </Button>
-          )}
-        </div>
-      )}
-
-      <div className="flex items-center justify-between text-sm text-[var(--color-text-muted)]">
-        <Link href="/login" className="hover:text-[var(--color-text)] hover:underline">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]">
+        <Link href="/login" className="no-underline hover:text-[var(--text)] hover:underline">
           已有账号，去登录
         </Link>
         {mode !== "open" && (
-          <Link href="/waitlist" className="hover:text-[var(--color-text)] hover:underline">
+          <Link href="/waitlist" className="font-medium text-[var(--link)] no-underline hover:underline">
             申请候补
           </Link>
         )}
       </div>
 
       <noscript>
-        <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">
+        <p className="m-0 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2 text-[12px] leading-5 text-[var(--muted)]">
           请启用脚本后完成安全校验并提交注册请求。
         </p>
       </noscript>

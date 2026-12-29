@@ -80,10 +80,11 @@ export default async function GiveawaysListPage({
               <Link
                 key={f.label}
                 href={href}
-                className={`rounded-[6px] border px-3 py-1.5 text-[13px] ${
+                aria-current={isActive ? "page" : undefined}
+                className={`of-press rounded-[var(--radius-control)] border px-3 py-1.5 text-[13px] no-underline ${
                   isActive
-                    ? "border-[var(--link)] bg-[var(--soft)] font-semibold text-[var(--link)]"
-                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                    ? "border-[var(--accent)] bg-[var(--soft)] font-semibold text-[var(--text)]"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
                 }`}
               >
                 {f.label}

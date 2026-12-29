@@ -217,7 +217,7 @@ export function CheckInCalendarClient({
         ) : null}
       </section>
 
-      <section className="of-panel p-4 sm:p-5 space-y-3" aria-label="签到月历">
+      <section className="of-panel p-3 sm:p-5 space-y-3" aria-label="签到月历">
         <div className="flex items-center justify-between">
           <Button
             variant="ghost"
@@ -244,7 +244,7 @@ export function CheckInCalendarClient({
           </Button>
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5 text-center text-[12px] font-medium text-[var(--muted)]">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[12px] font-medium text-[var(--muted)]">
           {WEEKDAYS.map((w) => (
             <div key={w} className="py-1">
               {w}
@@ -255,7 +255,7 @@ export function CheckInCalendarClient({
         <div
           role="grid"
           aria-label={`${calendar.month} 签到月历`}
-          className="grid grid-cols-7 gap-1.5"
+          className="grid grid-cols-7 gap-1 sm:gap-1.5"
         >
           {Array.from({ length: blanks }).map((_, i) => (
             <div key={`blank-${i}`} aria-hidden="true" />
@@ -294,7 +294,7 @@ export function CheckInCalendarClient({
                 onClick={() => setSelectedDay(item.day)}
                 onKeyDown={(e) => handleCalendarKeyDown(e, idx)}
                 className={cn(
-                  "of-press flex min-h-[54px] flex-col items-center justify-center rounded-[var(--radius-control)] border px-1 py-1.5 text-center cursor-pointer",
+                  "of-press flex min-h-[50px] sm:min-h-[56px] flex-col items-center justify-center rounded-[var(--radius-control)] border px-0.5 py-1 sm:px-1 sm:py-1.5 text-center cursor-pointer",
                   item.kind === "actual" &&
                     "border-[var(--mod-border)] bg-[var(--mod-bg)] text-[var(--mod-text)]",
                   item.kind === "repair" &&
@@ -310,10 +310,10 @@ export function CheckInCalendarClient({
                   isSelected && !isToday && "ring-2 ring-[var(--focus)]",
                 )}
               >
-                <span className="of-num text-[14px] font-semibold leading-5">
+                <span className="of-num text-[13px] sm:text-[14px] font-semibold leading-5">
                   {dayNum}
                 </span>
-                <span className="text-[11px] leading-4 whitespace-nowrap">
+                <span className="text-[10px] sm:text-[11px] leading-4 whitespace-nowrap">
                   {mark || "\u00A0"}
                 </span>
               </button>

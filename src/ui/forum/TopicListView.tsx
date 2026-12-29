@@ -45,8 +45,8 @@ export function TopicListView({
   return (
     <div className="of-panel overflow-hidden">
       {headerSlot}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 sm:px-5">
-        <nav aria-label="主题排序" className="flex items-center gap-4 sm:gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3.5 sm:px-5">
+        <nav aria-label="主题排序" className="flex items-center gap-3.5 sm:gap-6">
           {BOARD_SORT_OPTIONS.map((opt) => {
             const isCurrent = sort === opt.key;
             const href = opt.key === "active" ? basePath : `${basePath}?sort=${opt.key}`;
@@ -56,7 +56,7 @@ export function TopicListView({
                 href={href}
                 aria-current={isCurrent ? "page" : undefined}
                 className={cn(
-                  "border-b-2 py-3.5 text-[14px] whitespace-nowrap",
+                  "-mb-px border-b-2 py-3 text-[14px] whitespace-nowrap",
                   isCurrent
                     ? "border-[var(--accent)] font-semibold text-[var(--text)]"
                     : "border-transparent text-[var(--muted)] of-hover-link",
@@ -113,7 +113,7 @@ export function TopicListView({
             return (
               <article
                 key={topic.id}
-                className="of-hover-row flex min-h-[74px] items-center gap-3.5 px-4 py-3 sm:px-5"
+                className="of-hover-row flex min-h-[74px] items-center gap-3 px-3.5 py-3 sm:gap-3.5 sm:px-5"
               >
                 <Link
                   href={`/u/${encodeURIComponent(topic.authorUsername)}`}
@@ -124,7 +124,7 @@ export function TopicListView({
                 </Link>
 
                 <div className="min-w-0 flex-1">
-                  <h2 className="m-0 text-[16px] font-[550] leading-6 text-[var(--text)]">
+                  <h2 className="m-0 text-[15px] sm:text-[16px] font-[550] leading-6 text-[var(--text)]">
                     <Link
                       href={`/t/${encodeURIComponent(topic.id)}`}
                       title={topic.title}
@@ -164,7 +164,7 @@ export function TopicListView({
                       <>
                         <Link
                           href={`/c/${encodeURIComponent(topic.categorySlug)}`}
-                          className="inline-flex items-center gap-1.5 of-hover-link"
+                          className="inline-flex items-center gap-1.5 font-medium text-[var(--text)]/80 of-hover-link"
                         >
                           <span
                             aria-hidden="true"
@@ -213,7 +213,12 @@ export function TopicListView({
                 <Link
                   href={lastReplyHref}
                   aria-label={`${topic.replyCount} 条回复${topic.lastVisibleFloor ? `，最新 #${topic.lastVisibleFloor}` : ""}`}
-                  className="of-num shrink-0 rounded-[6px] bg-[var(--soft)] px-2.5 py-1 text-[13px] font-medium text-[var(--muted)] of-hover-link"
+                  className={cn(
+                    "of-num inline-flex min-w-[38px] shrink-0 items-center justify-center rounded-[6px] px-2 py-1 text-[13px] font-medium of-hover-link",
+                    topic.replyCount > 0
+                      ? "bg-[var(--soft)] text-[var(--text)]"
+                      : "border border-[var(--border)] bg-transparent text-[var(--muted)]",
+                  )}
                 >
                   {topic.replyCount}
                 </Link>

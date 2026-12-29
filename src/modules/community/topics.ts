@@ -261,7 +261,12 @@ export async function createTopic(params: {
   }
 
   const now = params.now ?? new Date();
-  const communityCfg = await getEffectiveRuntimeSection("community");
+  const [communityCfg, moderationCfg, featuresCfg, growthCfg] = await Promise.all([
+    getEffectiveRuntimeSection("community"),
+    getEffectiveRuntimeSection("moderation"),
+    getEffectiveRuntimeSection("features"),
+    getEffectiveRuntimeSection("growth"),
+  ]);
   const rendered = await renderMarkdown(bodyMd, { appUrl: params.appUrl, isPreview: false });
 
   const client = await getAppPool().connect();
@@ -292,6 +297,8 @@ export async function createTopic(params: {
       appUrl: params.appUrl,
       remoteIp: params.remoteIp ?? null,
       now,
+      preloadedModeration: moderationCfg,
+      preloadedFeatures: featuresCfg,
     });
 
     const validTagIds = await resolveAndValidateTagIds(
@@ -410,8 +417,7 @@ export async function createTopic(params: {
         ],
       );
 
-      // 延迟 24h 成熟结算 XP（不与同步路径重复加分）
-      const growthCfg = await getEffectiveRuntimeSection("growth");
+      // 延迟 24h 成熟结算 XP（不与同步路径重复加分，复用事务前预读配置避免连接池自锁）
       const matureAt = new Date(now.getTime() + (growthCfg.events.matureHours ?? 24) * 3600_000);
       await client.query(
         `INSERT INTO "outbox"
@@ -1208,6 +1214,10 @@ export async function acceptTopicAnswer(params: {
   now?: Date;
 }): Promise<{ id: string; version: number; status: string; location: string }> {
   const now = params.now ?? new Date();
+  const [communityCfg, growthCfg] = await Promise.all([
+    getEffectiveRuntimeSection("community"),
+    getEffectiveRuntimeSection("growth"),
+  ]);
   const client = await getAppPool().connect();
 
   try {
@@ -1374,7 +1384,6 @@ export async function acceptTopicAnswer(params: {
           revisionTag: `v${nextVersion}`,
         });
 
-        const communityCfg = await getEffectiveRuntimeSection("community");
         const repliesPerPage = communityCfg.repliesPerPage ?? 30;
         const floorNum = nextAcceptedFloor ?? 1;
         const floorPage = Math.max(1, Math.ceil(floorNum / repliesPerPage));
@@ -1429,7 +1438,6 @@ export async function acceptTopicAnswer(params: {
         }
 
         // 延时 24h 成熟结算采纳 XP（不与同步路径重复加分）
-        const growthCfg = await getEffectiveRuntimeSection("growth");
         const matureAt = new Date(now.getTime() + (growthCfg.events.matureHours ?? 24) * 3600_000);
         await client.query(
           `INSERT INTO "outbox"

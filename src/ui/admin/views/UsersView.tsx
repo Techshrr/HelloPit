@@ -26,7 +26,13 @@ import {
   formatShortDate,
   roleBadgeTone,
   roleLabel,
+  userStatusLabel,
+  userStatusTone,
 } from "../format";
+
+function renderUserStatusLabel(status: string): string {
+  return status === "erased" ? "已注销" : userStatusLabel(status);
+}
 
 interface UserRow {
   id: string;
@@ -171,8 +177,8 @@ export function UsersView() {
             <TableBody>
               {items.map((u) => (
                 <TableRow key={u.id}>
-                  <TableCell className="of-num font-mono">#{u.id}</TableCell>
-                  <TableCell>
+                  <TableCell className="of-num whitespace-nowrap font-mono">#{u.id}</TableCell>
+                  <TableCell className="min-w-[160px]">
                     <Link
                       href={`/admin/users/${u.id}`}
                       className="font-medium text-[var(--link)] hover:underline"
@@ -181,35 +187,23 @@ export function UsersView() {
                     </Link>
                     <div className="text-[12px] text-[var(--muted)]">@{u.username}</div>
                   </TableCell>
-                  <TableCell className="font-mono text-[13px] text-[var(--muted)]">
+                  <TableCell className="whitespace-nowrap font-mono text-[13px] text-[var(--muted)]">
                     {u.maskedEmail ?? "—"}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Badge tone={roleBadgeTone(u.role)}>{roleLabel(u.role)}</Badge>
                   </TableCell>
-                  <TableCell>
-                    <Badge
-                      tone={
-                        u.status === "banned"
-                          ? "danger"
-                          : u.status === "restricted"
-                            ? "warn"
-                            : "good"
-                      }
-                    >
-                      {u.status === "banned"
-                        ? "封禁"
-                        : u.status === "restricted"
-                          ? "受限"
-                          : u.status}
+                  <TableCell className="whitespace-nowrap">
+                    <Badge tone={userStatusTone(u.status)}>
+                      {renderUserStatusLabel(u.status)}
                     </Badge>
                   </TableCell>
-                  <TableCell>{u.mfaEnabled ? "已开启" : "未开启"}</TableCell>
+                  <TableCell className="whitespace-nowrap">{u.mfaEnabled ? "已开启" : "未开启"}</TableCell>
                   <TableCell numeric>{u.reputation ?? "—"}</TableCell>
                   <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                     {formatShortDate(u.createdAt)}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Link
                       href={`/admin/users/${u.id}`}
                       className="text-[13px] text-[var(--link)] hover:underline"

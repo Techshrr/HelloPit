@@ -127,7 +127,8 @@ export function CookieConsentBanner({
       ref={bannerRef}
       role="region"
       aria-label="Cookie 与隐私偏好"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 p-3 shadow-lg backdrop-blur-sm sm:p-4"
+      style={{ boxShadow: "0 -4px 16px rgba(15, 23, 42, 0.08)" }}
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] p-3 sm:p-4"
     >
       <div className="mx-auto flex max-w-[1060px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1 text-[13px] leading-5 text-[var(--text)]">

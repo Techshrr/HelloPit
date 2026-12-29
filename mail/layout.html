@@ -1,1 +1,208 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{subject}}</title><body style="margin:0;background:#f2f4f6;color:#1b2934;font:16px/1.7 Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" style="max-width:560px;background:white;border:1px solid #dce2e7;border-radius:12px"><tr><td style="padding:28px;overflow-wrap:anywhere"><strong style="font-size:18px;color:#334155">{{siteName}}</strong><h1 style="font-size:23px;line-height:1.4;margin:26px 0 8px">{{subject}}</h1><p>{{body}}</p><p style="margin:25px 0"><a style="display:inline-block;background:#334155;color:white;border-radius:6px;text-decoration:none;padding:10px 18px" href="{{url}}">{{cta}}</a></p><div style="font-size:13px;color:#536372">如果按钮无法打开，请复制下方链接。<br><span style="word-break:break-all">{{url}}</span></div><hr style="border:0;border-top:1px solid #e3e7eb;margin:26px 0 14px"><small>{{footer}}</small></td></tr></table></td></tr></table></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="supported-color-schemes" content="light dark">
+  <title>{{subject}}</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      supported-color-schemes: light dark;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #f3f5f7;
+      color: #192633;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mail-wrap {
+      width: 100%;
+      background-color: #f3f5f7;
+    }
+    .mail-pad {
+      padding: 28px 14px;
+    }
+    .mail-card {
+      width: 100%;
+      max-width: 560px;
+      background-color: #ffffff;
+      border: 1px solid #dfe5ea;
+      border-radius: 10px;
+      border-collapse: separate;
+    }
+    .mail-card-inner {
+      padding: 28px 28px 24px;
+      overflow-wrap: anywhere;
+    }
+    .mail-brand-mark {
+      display: inline-block;
+      width: 26px;
+      height: 26px;
+      line-height: 26px;
+      text-align: center;
+      border-radius: 6px;
+      background-color: #334155;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+    .mail-brand-name {
+      font-size: 16px;
+      font-weight: 700;
+      color: #192633;
+      vertical-align: middle;
+      letter-spacing: -0.01em;
+    }
+    .mail-title {
+      margin: 22px 0 12px;
+      font-size: 21px;
+      line-height: 1.4;
+      font-weight: 600;
+      color: #192633;
+    }
+    .mail-body {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.7;
+      color: #192633;
+      white-space: pre-line;
+    }
+    .mail-cta-row {
+      margin: 24px 0 20px;
+    }
+    .mail-cta {
+      display: inline-block;
+      background-color: #334155;
+      color: #ffffff !important;
+      border-radius: 6px;
+      text-decoration: none;
+      padding: 11px 20px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    .mail-note {
+      margin: 0 0 16px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      background-color: #edf1f5;
+      border: 1px solid #dfe5ea;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #415162;
+    }
+    .mail-fallback {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #586777;
+    }
+    .mail-url {
+      display: inline-block;
+      margin-top: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      color: #21599c;
+      word-break: break-all;
+    }
+    .mail-hr {
+      border: 0;
+      border-top: 1px solid #dfe5ea;
+      margin: 22px 0 14px;
+    }
+    .mail-footer {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.65;
+      color: #586777;
+      white-space: pre-line;
+    }
+    @media only screen and (max-width: 600px) {
+      .mail-pad {
+        padding: 16px 10px;
+      }
+      .mail-card-inner {
+        padding: 22px 18px 20px;
+      }
+      .mail-title {
+        font-size: 19px;
+      }
+    }
+    @media (prefers-color-scheme: dark) {
+      body,
+      .mail-wrap {
+        background-color: #10161d !important;
+        color: #ecf1f7 !important;
+      }
+      .mail-card {
+        background-color: #19212b !important;
+        border-color: #354352 !important;
+      }
+      .mail-brand-mark {
+        background-color: #c4d4e9 !important;
+        color: #111b28 !important;
+      }
+      .mail-brand-name,
+      .mail-title,
+      .mail-body {
+        color: #ecf1f7 !important;
+      }
+      .mail-cta {
+        background-color: #c4d4e9 !important;
+        color: #111b28 !important;
+      }
+      .mail-note {
+        background-color: #263342 !important;
+        border-color: #354352 !important;
+        color: #d6e0ec !important;
+      }
+      .mail-fallback,
+      .mail-footer {
+        color: #acbaca !important;
+      }
+      .mail-url {
+        color: #9ac6ff !important;
+      }
+      .mail-hr {
+        border-top-color: #354352 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{{preheader}}&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+  <table role="presentation" class="mail-wrap" width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td align="center" class="mail-pad">
+        <table role="presentation" class="mail-card" width="100%" cellpadding="0" cellspacing="0" border="0">
+          <tr>
+            <td class="mail-card-inner">
+              <div style="margin:0;padding-bottom:14px;border-bottom:1px solid #dfe5ea;">
+                <span class="mail-brand-mark" aria-hidden="true">{{brandInitial}}</span><strong class="mail-brand-name">{{siteName}}</strong>
+              </div>
+              <h1 class="mail-title">{{subject}}</h1>
+              <p class="mail-body">{{body}}</p>
+              <div class="mail-cta-row">
+                <a class="mail-cta" href="{{url}}">{{cta}}</a>
+              </div>
+              <div class="mail-note">{{securityNote}}</div>
+              <p class="mail-fallback">
+                如果按钮无法打开，请复制下方链接到浏览器地址栏：<br>
+                <span class="mail-url">{{url}}</span>
+              </p>
+              <hr class="mail-hr">
+              <p class="mail-footer">{{footer}}</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

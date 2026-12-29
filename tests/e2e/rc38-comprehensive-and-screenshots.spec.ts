@@ -848,10 +848,9 @@ test.describe.serial("RC.3.8 综合验收与全量评审截图", () => {
         await loginViaUi(page, users.mod.email, users.mod.password, users.mod.totp);
         await page.goto("/settings/moderation", { waitUntil: "networkidle" });
         const acceptBtn = page.getByRole("button", { name: /接受任命/ }).first();
-        if (await acceptBtn.isVisible().catch(() => false)) {
-          await acceptBtn.click();
-          await expect(page.getByText(/生效中|已接受/)).toBeVisible({ timeout: 10_000 });
-        }
+        await expect(acceptBtn).toBeVisible({ timeout: 10_000 });
+        await acceptBtn.click();
+        await expect(page.getByText(/生效中|已接受/)).toBeVisible({ timeout: 10_000 });
       } finally {
         await ctx.close();
       }
@@ -1278,16 +1277,21 @@ test.describe.serial("RC.3.8 综合验收与全量评审截图", () => {
         await loginViaUi(shenPage, users.shen.email, users.shen.password);
         await shenPage.goto(`/t/${flagshipTopicId}`, { waitUntil: "networkidle" });
         const fillBtn = shenPage.getByRole("button", { name: "填入回复框" });
-        if (await fillBtn.isVisible().catch(() => false)) {
-          await shenPage.locator("textarea").first().fill("这篇文章对 RSC 边界的总结非常接地气，读完收获很大！");
-          await shenPage.getByRole("button", { name: "仅回复" }).click();
-          await shenPage.waitForTimeout(1000);
+        await expect(fillBtn).toBeVisible({ timeout: 10_000 });
+        await shenPage.locator("textarea").first().fill("这篇文章对 RSC 边界的总结非常接地气，读完收获很大！");
+        const replyOnlyBtn = shenPage.getByRole("button", { name: "仅回复" });
+        await expect(replyOnlyBtn).toBeVisible({ timeout: 10_000 });
+        await replyOnlyBtn.click();
+        await expect(shenPage.getByText(/已发表普通回复/).first()).toBeVisible({ timeout: 15_000 });
 
-          await fillBtn.click();
-          await shenPage.getByLabel(/我已阅读活动规则并符合参与条件/).check();
-          await shenPage.getByRole("button", { name: "回复并参加抽奖" }).click();
-          await expect(shenPage.getByText(/已参与|私有票号|评论待审/).first()).toBeVisible({ timeout: 15_000 });
-        }
+        await fillBtn.click();
+        const ruleCb = shenPage.getByLabel(/我已阅读活动规则并符合参与条件/);
+        await expect(ruleCb).toBeVisible({ timeout: 10_000 });
+        await ruleCb.check();
+        const joinBtn = shenPage.getByRole("button", { name: "回复并参加抽奖" });
+        await expect(joinBtn).toBeVisible({ timeout: 10_000 });
+        await joinBtn.click();
+        await expect(shenPage.getByText(/已参与|私有票号|评论待审/).first()).toBeVisible({ timeout: 15_000 });
 
         // 若沈砚评论因沙盒待审，先由站长放行使其入池为 1
         const q1 = await apiJson<{ items: Array<{ id: string; kind: string; resourceId: string; version?: number }> }>(
@@ -1314,12 +1318,15 @@ test.describe.serial("RC.3.8 综合验收与全量评审截图", () => {
         await loginViaUi(tangPage, users.tang.email, users.tang.password);
         await tangPage.goto(`/t/${flagshipTopicId}`, { waitUntil: "networkidle" });
         const tangFill = tangPage.getByRole("button", { name: "填入回复框" });
-        if (await tangFill.isVisible().catch(() => false)) {
-          await tangFill.click();
-          await tangPage.getByLabel(/我已阅读活动规则并符合参与条件/).check();
-          await tangPage.getByRole("button", { name: "回复并参加抽奖" }).click();
-          await tangPage.waitForTimeout(1000);
-        }
+        await expect(tangFill).toBeVisible({ timeout: 10_000 });
+        await tangFill.click();
+        const tangCb = tangPage.getByLabel(/我已阅读活动规则并符合参与条件/);
+        await expect(tangCb).toBeVisible({ timeout: 10_000 });
+        await tangCb.check();
+        const tangJoinBtn = tangPage.getByRole("button", { name: "回复并参加抽奖" });
+        await expect(tangJoinBtn).toBeVisible({ timeout: 10_000 });
+        await tangJoinBtn.click();
+        await expect(tangPage.getByText(/已参与|私有票号|评论待审/).first()).toBeVisible({ timeout: 15_000 });
 
         // 截图后台内容审核页（含待审评论队列！）
         await coPage.goto("/admin/moderation", { waitUntil: "networkidle" });
@@ -1569,17 +1576,16 @@ test.describe.serial("RC.3.8 综合验收与全量评审截图", () => {
         });
 
         const menuBtn = page.getByRole("button", { name: /菜单|导航|展开/ }).first();
-        if (await menuBtn.isVisible().catch(() => false)) {
-          await menuBtn.click();
-          await page.waitForTimeout(300);
-          await saveShot(page, "41-mobile-390-drawer.png", {
-            section: "移动端",
-            title: "移动导航抽屉展开态（390px）",
-            route: "/",
-            theme: "浅色",
-            role: "访客",
-          });
-        }
+        await expect(menuBtn).toBeVisible({ timeout: 10_000 });
+        await menuBtn.click();
+        await page.waitForTimeout(300);
+        await saveShot(page, "41-mobile-390-drawer.png", {
+          section: "移动端",
+          title: "移动导航抽屉展开态（390px）",
+          route: "/",
+          theme: "浅色",
+          role: "访客",
+        });
 
         await page.goto(`/t/${flagshipTopicId}`, { waitUntil: "networkidle" });
         await saveShot(page, "36a-mobile-390-topic.png", {
@@ -1780,16 +1786,15 @@ test.describe.serial("RC.3.8 综合验收与全量评审截图", () => {
       try {
         await loginViaUi(page, users.mod.email, users.mod.password, users.mod.totp);
         await page.goto("/mod", { waitUntil: "networkidle" });
-        const rptTab = page.getByRole("button", { name: /举报/ }).first();
-        if (await rptTab.isVisible().catch(() => false)) {
-          await rptTab.click();
-          await page.waitForTimeout(600);
-        }
+        const rptTab = page.getByRole("tab", { name: /举报/ }).first();
+        await expect(rptTab).toBeVisible({ timeout: 10_000 });
+        await rptTab.click();
+        await expect(rptTab).toHaveAttribute("aria-selected", "true", { timeout: 10_000 });
+        await page.waitForLoadState("networkidle");
         const firstCaseBtn = page.getByRole("button", { name: "查看案件" }).first();
-        if (await firstCaseBtn.isVisible().catch(() => false)) {
-          await firstCaseBtn.click();
-          await page.waitForTimeout(500);
-        }
+        await expect(firstCaseBtn).toBeVisible({ timeout: 10_000 });
+        await firstCaseBtn.click();
+        await expect(page.locator("#mod-reason")).toBeVisible({ timeout: 10_000 });
         await saveShot(page, "23-mod-workbench.png", {
           section: "管理",
           title: "版主工作台",

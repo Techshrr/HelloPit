@@ -22,7 +22,13 @@ import {
   useToast,
 } from "@/ui/primitives";
 import { AdminPageHeader } from "../AdminPageHeader";
-import { extractArray } from "../format";
+import {
+  extractArray,
+  settingsStateLabel,
+  settingsStateTone,
+  taskEventLabel,
+  taskPeriodLabel,
+} from "../format";
 
 interface AdminTaskRow {
   id: string;
@@ -173,10 +179,10 @@ export function TasksView() {
           <Table>
             <TableHeader>
               <tr>
-                <TableHead>标题 / Slug</TableHead>
-                <TableHead>周期</TableHead>
-                <TableHead>事件</TableHead>
-                <TableHead numeric>目标</TableHead>
+                <TableHead>任务名称 / 标识</TableHead>
+                <TableHead>周期类型</TableHead>
+                <TableHead>触发事件</TableHead>
+                <TableHead numeric>目标值</TableHead>
                 <TableHead numeric>奖励 XP</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>操作</TableHead>
@@ -189,27 +195,23 @@ export function TasksView() {
                     <div className="font-medium text-[var(--text)]">{t.title}</div>
                     <div className="text-[12px] font-mono text-[var(--muted)]">{t.slug}</div>
                   </TableCell>
-                  <TableCell>
-                    {t.periodType === "once" ? "一次性" : t.periodType === "day" ? "每日" : "终身"}
+                  <TableCell>{taskPeriodLabel(t.periodType)}</TableCell>
+                  <TableCell className="text-[13px] text-[var(--text)]">
+                    {taskEventLabel(t.event)}
                   </TableCell>
-                  <TableCell className="font-mono text-[13px]">{t.event}</TableCell>
                   <TableCell numeric>{t.target}</TableCell>
                   <TableCell numeric>{t.xp}</TableCell>
                   <TableCell>
                     <Badge
                       tone={
-                        t.state === "published"
-                          ? "good"
-                          : t.state === "draft"
-                            ? "warn"
-                            : "neutral"
+                        t.state === "disabled"
+                          ? "neutral"
+                          : settingsStateTone(t.state)
                       }
                     >
-                      {t.state === "published"
-                        ? "已发布"
-                        : t.state === "draft"
-                          ? "草稿"
-                          : "已停用"}
+                      {t.state === "disabled"
+                        ? "已停用"
+                        : settingsStateLabel(t.state)}
                     </Badge>
                   </TableCell>
                   <TableCell>
@@ -263,29 +265,29 @@ export function TasksView() {
           ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id="t-title" label="任务标题" required>
-              {(props) => <Input {...props} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />}
+              {(props) => <Input {...props} placeholder="例如 完成每日签到" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />}
             </Field>
-            <Field id="t-slug" label="Slug" required>
-              {(props) => <Input {...props} value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} />}
+            <Field id="t-slug" label="唯一标识（Slug）" required hint="小写字母、数字、连字符或下划线">
+              {(props) => <Input {...props} placeholder="例如 daily_checkin" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} />}
             </Field>
             <Field id="t-type" label="周期类型" required>
               {(props) => (
                 <Select {...props} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as AdminTaskRow["periodType"] })}>
-                  <option value="once">一次性（once）</option>
-                  <option value="day">每日（day）</option>
-                  <option value="lifetime">终身（lifetime）</option>
+                  <option value="once">一次性任务</option>
+                  <option value="day">每日重复任务</option>
+                  <option value="lifetime">终身成就任务</option>
                 </Select>
               )}
             </Field>
             <Field id="t-event" label="触发事件" required>
               {(props) => (
                 <Select {...props} value={form.event} onChange={(e) => setForm({ ...form, event: e.target.value as AdminTaskRow["event"] })}>
-                  <option value="profile">完善资料（profile）</option>
-                  <option value="first_topic">首次发帖（first_topic）</option>
-                  <option value="check_today">每日签到（check_today）</option>
-                  <option value="save_today">收藏内容（save_today）</option>
-                  <option value="useful_answers">有用回答（useful_answers）</option>
-                  <option value="days_30">累计活跃 30 天（days_30）</option>
+                  <option value="profile">完善个人资料</option>
+                  <option value="first_topic">发布首个主题</option>
+                  <option value="check_today">完成每日签到</option>
+                  <option value="save_today">收藏社区内容</option>
+                  <option value="useful_answers">获得有用回答</option>
+                  <option value="days_30">累计活跃 30 天</option>
                 </Select>
               )}
             </Field>
@@ -296,8 +298,8 @@ export function TasksView() {
               {(props) => <Input {...props} type="number" min={0} max={100} value={form.xp} onChange={(e) => setForm({ ...form, xp: Number(e.target.value) })} />}
             </Field>
           </div>
-          <Field id="t-badge" label="可选奖励徽章 Slug">
-            {(props) => <Input {...props} value={form.badgeSlug} onChange={(e) => setForm({ ...form, badgeSlug: e.target.value })} />}
+          <Field id="t-badge" label="可选奖励徽章标识" hint="留空则仅发放经验值，不授予徽章">
+            {(props) => <Input {...props} placeholder="例如 helper" value={form.badgeSlug} onChange={(e) => setForm({ ...form, badgeSlug: e.target.value })} />}
           </Field>
           <label className="inline-flex items-center gap-2 text-[14px] cursor-pointer">
             <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="h-4 w-4" />

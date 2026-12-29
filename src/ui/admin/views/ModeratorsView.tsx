@@ -293,15 +293,15 @@ export function ModeratorsView() {
             <TableBody>
               {items.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell>
+                  <TableCell className="min-w-[140px]">
                     <div className="font-medium text-[var(--text)]">{row.displayName}</div>
                     <div className="text-[12px] text-[var(--muted)]">@{row.username}（#{row.userId}）</div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <div>{row.categoryName}</div>
                     <div className="text-[12px] text-[var(--muted)]">#{row.categoryId}</div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Badge
                       tone={
                         row.state === "active"
@@ -327,7 +327,7 @@ export function ModeratorsView() {
                     <div>{formatShortDate(row.startsAt)}</div>
                     <div>至 {formatShortDate(row.endsAt)}</div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <div className="flex flex-wrap gap-1.5">
                       {row.state === "active" || row.state === "invited" ? (
                         <>
@@ -432,7 +432,7 @@ export function ModeratorsView() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id="inv-user-id" label="目标用户 ID" required>
               {(props) => (
-                <Input {...props} value={inviteUserId} onChange={(e) => setInviteUserId(e.target.value)} placeholder="十进制用户 ID" />
+                <Input {...props} value={inviteUserId} onChange={(e) => setInviteUserId(e.target.value)} placeholder="例如 12（可在用户管理查看）" />
               )}
             </Field>
             <Field id="inv-cat-ids" label="分类 ID（逗号分隔）" required>

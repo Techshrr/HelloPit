@@ -17,6 +17,21 @@ const DECISION_MAP: Record<string, { label: string; tone: "neutral" | "good" | "
   overturn: { label: "已改判", tone: "good" },
 };
 
+const RULING_KIND_ZH: Record<string, string> = {
+  risk_topic: "主题审核",
+  risk_comment: "评论审核",
+  turnstile_topic: "人机复核主题",
+  turnstile_comment: "人机复核评论",
+  report_topic: "主题举报",
+  report_comment: "评论举报",
+  report_user: "用户举报",
+  report_giveaway: "活动举报",
+  report_outbound: "外链举报",
+  invite_review: "候补邀请审核",
+  topic_request: "楼主申请",
+  appeal: "治理申诉",
+};
+
 export function RulingsListView({ items }: { items: PublicRulingItem[] }) {
   return (
     <div className="space-y-5">
@@ -43,9 +58,9 @@ export function RulingsListView({ items }: { items: PublicRulingItem[] }) {
                       {item.day ?? "—"}
                     </span>
                     <Badge tone={dec.tone}>{dec.label}</Badge>
-                    <Badge tone="neutral">{item.kind}</Badge>
+                    <Badge tone="neutral">{RULING_KIND_ZH[item.kind] ?? "治理裁决"}</Badge>
                   </div>
-                  <span className="text-[12px] text-[var(--muted)]">编号 #{item.caseId}</span>
+                  <span className="of-num text-[12px] text-[var(--muted)]">编号 #{item.caseId}</span>
                 </div>
                 <p className="text-[14px] leading-6 text-[var(--text)] whitespace-pre-wrap">
                   {item.publicSummary}

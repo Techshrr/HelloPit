@@ -20,7 +20,13 @@ import {
   formatAdminDateTime,
   roleBadgeTone,
   roleLabel,
+  userStatusLabel,
+  userStatusTone,
 } from "../format";
+
+function renderUserStatusLabel(status: string): string {
+  return status === "erased" ? "已注销" : userStatusLabel(status);
+}
 import { hasAdminRole, type AdminRole } from "../nav";
 
 interface UserDetail {
@@ -142,7 +148,7 @@ export function UserDetailView({ userId, actorRole }: { userId: string; actorRol
     } else {
       if (!/^\d+$/.test(badgeId.trim())) {
         setBusy(false);
-        setDialogError("请填写有效的徽章 ID（十进制整数）");
+        setDialogError("请填写有效的徽章 ID（正整数编号）");
         return;
       }
       const res = await apiRequest(`/api/admin/users/${user.id}/badges`, {
@@ -221,8 +227,8 @@ export function UserDetailView({ userId, actorRole }: { userId: string; actorRol
               <div>
                 <dt className="text-[12px] text-[var(--muted)]">账号状态</dt>
                 <dd className="m-0">
-                  <Badge tone={user.status === "banned" ? "danger" : user.status === "restricted" ? "warn" : "good"}>
-                    {user.status}
+                  <Badge tone={userStatusTone(user.status)}>
+                    {renderUserStatusLabel(user.status)}
                   </Badge>
                 </dd>
               </div>

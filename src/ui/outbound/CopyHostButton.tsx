@@ -19,7 +19,7 @@ export function CopyHostButton({ host }: { host: string }) {
     <button
       type="button"
       onClick={() => void handleCopy()}
-      className="inline-flex min-h-[32px] items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--muted)] hover:text-[var(--text)]"
+      className="of-press of-hover-surface inline-flex min-h-[32px] items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
     >
       {copied ? "已复制域名" : "复制域名"}
     </button>

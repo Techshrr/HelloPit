@@ -28,10 +28,64 @@ import { ReasonConfirmDialog } from "../ReasonConfirmDialog";
 import {
   ADMIN_PAGE_SIZE,
   CASE_KIND_LABELS,
-  CASE_STATUS_LABELS,
+  caseStatusLabel,
+  caseStatusTone,
   formatAdminDateTime,
   formatShortDate,
+  type AdminBadgeTone,
 } from "../format";
+
+const TARGET_TYPE_LABELS: Record<string, string> = {
+  topic: "主题",
+  comment: "评论",
+  user: "用户",
+  giveaway: "抽奖活动",
+  giveaway_entry: "抽奖参与",
+  outbound_link: "外链",
+  link: "外链",
+  invite: "邀请",
+};
+
+const REPORT_REASON_LABELS: Record<string, string> = {
+  spam: "广告/灌水",
+  abuse: "辱骂/人身攻击",
+  harassment: "骚扰",
+  nsfw: "不当内容",
+  scam: "诈骗/诱导",
+  phishing: "钓鱼风险",
+  malware: "恶意链接",
+  copyright: "侵权",
+  illegal: "违法违规",
+  off_topic: "偏离主题",
+  privacy: "泄露隐私",
+  other: "其他原因",
+};
+
+function renderCaseStatusLabel(status: string): string {
+  switch (status) {
+    case "resolved":
+      return "已裁决";
+    case "dismissed":
+      return "已驳回";
+    case "pending_review":
+      return "待审核";
+    default:
+      return caseStatusLabel(status);
+  }
+}
+
+function renderCaseStatusTone(status: string): AdminBadgeTone {
+  switch (status) {
+    case "resolved":
+      return "good";
+    case "dismissed":
+      return "neutral";
+    case "pending_review":
+      return "warn";
+    default:
+      return caseStatusTone(status);
+  }
+}
 
 interface QueueRow {
   id: string;
@@ -502,7 +556,7 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
 
       <div className={activeCase ? "grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]" : "block"}>
         {/* 列表主区 */}
-        <section className="of-panel overflow-hidden">
+        <section className="of-panel min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5 text-[13px] text-[var(--muted)]">
             <span className="of-num">共 {data?.total ?? 0} 条案件</span>
             <DualPagination
@@ -578,11 +632,11 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
                         </button>
                         <div className="text-[12px] text-[var(--muted)]">对象 #{row.resourceId}</div>
                       </TableCell>
-                      <TableCell>{CASE_KIND_LABELS[row.kind] ?? row.kind}</TableCell>
-                      <TableCell>{row.categoryName ?? row.categorySlug ?? "全站"}</TableCell>
-                      <TableCell>
-                        <Badge tone={row.status === "open" ? "warn" : row.status === "claimed" ? "link" : "neutral"}>
-                          {CASE_STATUS_LABELS[row.status] ?? row.status}
+                      <TableCell className="whitespace-nowrap">{CASE_KIND_LABELS[row.kind] ?? row.kind}</TableCell>
+                      <TableCell className="whitespace-nowrap">{row.categoryName ?? row.categorySlug ?? "全站"}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Badge tone={renderCaseStatusTone(row.status)}>
+                          {renderCaseStatusLabel(row.status)}
                         </Badge>
                       </TableCell>
                       <TableCell numeric>{row.reportCount}</TableCell>
@@ -590,7 +644,7 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
                       <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                         {formatShortDate(row.createdAt)}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <Button variant="ghost" size="sm" onClick={() => void openCase(row.id)}>
                           查看
                         </Button>
@@ -661,17 +715,25 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
             <dl className="space-y-2 border-y border-[var(--border)] py-3 text-[13px]">
               <div className="flex justify-between gap-2">
                 <dt className="text-[var(--muted)]">状态</dt>
-                <dd className="m-0">{CASE_STATUS_LABELS[activeCase.status] ?? activeCase.status}</dd>
+                <dd className="m-0">
+                  <Badge tone={renderCaseStatusTone(activeCase.status)}>
+                    {renderCaseStatusLabel(activeCase.status)}
+                  </Badge>
+                </dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt className="text-[var(--muted)]">对象类型</dt>
-                <dd className="m-0">{activeCase.targetType} #{activeCase.resourceId}</dd>
+                <dd className="m-0">{TARGET_TYPE_LABELS[activeCase.targetType] ?? activeCase.targetType} #{activeCase.resourceId}</dd>
               </div>
               {activeCase.topicId ? (
                 <div className="flex justify-between gap-2">
                   <dt className="text-[var(--muted)]">关联主题</dt>
-                  <dd className="m-0 truncate">
-                    <Link href={`/t/${activeCase.topicId}`} className="text-[var(--link)] hover:underline">
+                  <dd className="m-0 min-w-0 truncate">
+                    <Link
+                      href={`/t/${activeCase.topicId}`}
+                      title={activeCase.topicTitle ?? `主题 #${activeCase.topicId}`}
+                      className="text-[var(--link)] hover:underline"
+                    >
                       {activeCase.topicTitle ?? `#${activeCase.topicId}`}
                     </Link>
                     {activeCase.commentFloor ? ` #${activeCase.commentFloor}楼` : ""}
@@ -687,7 +749,7 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
               {activeCase.reportSummary.reasons.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {activeCase.reportSummary.reasons.map((r) => (
-                    <Badge key={r} tone="neutral">{r}</Badge>
+                    <Badge key={r} tone="neutral">{REPORT_REASON_LABELS[r] ?? r}</Badge>
                   ))}
                 </div>
               ) : null}
@@ -724,7 +786,7 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
                       mode: "decision",
                       action: "confirm",
                       title: `确认违规 · 案件 #${activeCase.id}`,
-                      targetSummary: `案件 #${activeCase.id}（${activeCase.targetType} #${activeCase.resourceId}）`,
+                      targetSummary: `案件 #${activeCase.id}（${TARGET_TYPE_LABELS[activeCase.targetType] ?? activeCase.targetType} #${activeCase.resourceId}）`,
                       impactCount: 1,
                       reversibleNote: "被处置用户可在规定窗口内提出申诉，由其他无冲突复核者改判",
                       destructive: true,
@@ -883,7 +945,7 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
               )}
             </Field>
           ) : confirmState?.mode === "decision" ? (
-            <Field id="public-summary-input" label="公开裁决摘要（可选，脱敏展示于 /rulings）">
+            <Field id="public-summary-input" label="公开裁决摘要（可选，脱敏展示于 /ruling）">
               {(props) => (
                 <Input
                   {...props}

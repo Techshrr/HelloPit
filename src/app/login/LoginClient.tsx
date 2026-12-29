@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { GoogleOneTap, TurnstileWidget } from "@/ui/auth";
+import { GoogleOneTap, OAuthButtons, TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
 interface ContextResponse {
@@ -37,7 +37,9 @@ export function LoginClient({
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [oauthLoading, setOauthLoading] = useState<"google" | "github" | null>(null);
+  const [oneTapStatus, setOneTapStatus] = useState<
+    "idle" | "loading" | "ready" | "dismissed" | "unavailable"
+  >("idle");
   const emailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -101,35 +103,9 @@ export function LoginClient({
     }
   }
 
-  async function handleOauth(provider: "google" | "github") {
-    if (oauthLoading) return;
-    setError(null);
-    setOauthLoading(provider);
-    try {
-      const res = await fetch(`/api/auth/oauth/${provider}`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
-        },
-        body: JSON.stringify({ intent: "login", returnTo }),
-      });
-      const json = (await res.json()) as {
-        ok: boolean;
-        data?: { url?: string };
-      };
-      if (!res.ok || !json.ok || !json.data?.url) {
-        setError("未完成授权，你仍可使用邮箱登录");
-        return;
-      }
-      window.location.href = json.data.url;
-    } catch {
-      setError("未完成授权，你仍可使用邮箱登录");
-    } finally {
-      setOauthLoading(null);
-    }
-  }
+  const googleEnabled = methods.includes("google");
+  const githubEnabled = methods.includes("github");
+  const hasOAuth = googleEnabled || githubEnabled;
 
   return (
     <div className="space-y-5">
@@ -143,7 +119,32 @@ export function LoginClient({
           router.refresh();
         }}
         onError={(msg) => setError(msg)}
+        onStatusChange={(status) => setOneTapStatus(status)}
       />
+
+      {hasOAuth && (
+        <div className="space-y-2.5">
+          <OAuthButtons
+            googleEnabled={googleEnabled}
+            githubEnabled={githubEnabled}
+            intent="login"
+            returnTo={returnTo}
+            mode="login"
+            csrfToken={csrf}
+            onError={(msg) => setError(msg)}
+          />
+          {oneTapEnabled && oneTapStatus === "dismissed" ? (
+            <p className="m-0 text-center text-[12px] text-[var(--muted)]">
+              已关闭快捷登录提示，可点击上方按钮或使用邮箱继续。
+            </p>
+          ) : null}
+          <div className="relative flex items-center py-1" aria-hidden="true">
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            <span className="px-3 text-[12px] text-[var(--muted)]">或使用邮箱登录</span>
+            <span className="h-px flex-1 bg-[var(--border)]" />
+          </div>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} method="post" action="/api/auth/login" className="space-y-4">
         <input type="hidden" name="csrf" value={csrf} />
@@ -179,8 +180,9 @@ export function LoginClient({
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute inset-y-0 right-2 flex items-center px-2 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+                className="absolute inset-y-0 right-1.5 my-1 flex items-center rounded-[var(--radius-control)] px-2 text-[12px] font-medium text-[var(--muted)] transition-colors hover:bg-[var(--soft)] hover:text-[var(--text)]"
                 aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                aria-pressed={showPassword}
               >
                 {showPassword ? "隐藏" : "显示"}
               </button>
@@ -199,7 +201,7 @@ export function LoginClient({
           <div
             role="alert"
             aria-live="polite"
-            className="rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+            className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] leading-5 text-[var(--danger)]"
           >
             {error}
           </div>
@@ -208,7 +210,8 @@ export function LoginClient({
         <Button
           type="submit"
           variant="primary"
-          className="w-full"
+          size="lg"
+          fullWidth
           loading={loading}
           disabled={!csrf && !error}
         >
@@ -216,44 +219,17 @@ export function LoginClient({
         </Button>
       </form>
 
-      {(methods.includes("google") || methods.includes("github")) && (
-        <div className="space-y-2 border-t border-[var(--color-border)] pt-4">
-          {methods.includes("google") && (
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              loading={oauthLoading === "google"}
-              onClick={() => handleOauth("google")}
-            >
-              使用 Google 继续
-            </Button>
-          )}
-          {methods.includes("github") && (
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              loading={oauthLoading === "github"}
-              onClick={() => handleOauth("github")}
-            >
-              使用 GitHub 继续
-            </Button>
-          )}
-        </div>
-      )}
-
-      <div className="flex items-center justify-between text-sm text-[var(--color-text-muted)]">
-        <Link href="/forgot-password" className="hover:text-[var(--color-text)] hover:underline">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]">
+        <Link href="/forgot-password" className="no-underline hover:text-[var(--text)] hover:underline">
           忘记密码
         </Link>
-        <Link href="/register" className="hover:text-[var(--color-text)] hover:underline">
+        <Link href="/register" className="font-medium text-[var(--link)] no-underline hover:underline">
           注册新账号
         </Link>
       </div>
 
       <noscript>
-        <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-xs text-[var(--color-text-muted)]">
+        <p className="m-0 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2 text-[12px] leading-5 text-[var(--muted)]">
           当前浏览器未启用脚本。建议开启脚本后获取安全 CSRF 令牌再提交登录。
         </p>
       </noscript>

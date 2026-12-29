@@ -123,6 +123,10 @@ export function AdminLayoutShell({ brand, user, role, children }: AdminLayoutShe
   const pathname = usePathname() || "/admin";
   const activeId = resolveActiveNavId(pathname, role);
   const entries = React.useMemo(() => getNavItemsForRole(role), [role]);
+  const activeEntry = React.useMemo(
+    () => entries.find((item) => item.id === activeId),
+    [entries, activeId],
+  );
 
   const navGroups = React.useMemo<AdminNavGroup[]>(
     () =>
@@ -161,6 +165,12 @@ export function AdminLayoutShell({ brand, user, role, children }: AdminLayoutShe
             >
               管理后台
             </Link>
+            {activeEntry && activeEntry.id !== "overview" ? (
+              <>
+                <span aria-hidden="true" className="text-[var(--muted)]">/</span>
+                <span className="font-medium text-[var(--text)]">{activeEntry.label}</span>
+              </>
+            ) : null}
             <Badge tone={roleBadgeTone(role)}>{roleLabel(role)}</Badge>
             <span className="text-[var(--muted)]">
               当前操作身份：{user.displayName}（@{user.username}）

@@ -115,7 +115,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div
         aria-live="polite"
         aria-relevant="additions"
-        className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[min(360px,calc(100vw-32px))] flex-col gap-2"
+        style={{ bottom: "calc(16px + var(--of-cookie-banner-offset, 0px))" }}
+        className="pointer-events-none fixed right-4 z-50 flex w-[min(360px,calc(100vw-32px))] flex-col gap-2"
       >
         {items.map((item) => {
           const tone = item.tone ?? "info";

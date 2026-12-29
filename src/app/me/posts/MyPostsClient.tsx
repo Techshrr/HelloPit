@@ -18,6 +18,15 @@ const STATUS_TABS = [
   { key: "withdrawn", label: "已撤回" },
 ] as const;
 
+const REQUEST_KIND_LABELS: Record<string, string> = {
+  lock: "申请锁定",
+  unlock: "申请解锁",
+  remove: "申请移除",
+  move: "申请移区",
+  pin: "申请置顶",
+  feature: "申请加精",
+};
+
 function statusBadge(status: string) {
   switch (status) {
     case "published":
@@ -221,7 +230,7 @@ export function MyPostsClient({
                     >
                       {req.topicTitle}
                     </Link>
-                    <Badge tone="neutral">{req.kind}</Badge>
+                    <Badge tone="neutral">{REQUEST_KIND_LABELS[req.kind] ?? "管理申请"}</Badge>
                     <Badge
                       tone={
                         req.status === "accepted"

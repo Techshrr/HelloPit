@@ -23,7 +23,60 @@ import {
 import { AdminPageHeader } from "../AdminPageHeader";
 import { ReasonConfirmDialog } from "../ReasonConfirmDialog";
 import { hasAdminRole, type AdminRole } from "../nav";
-import { ADMIN_PAGE_SIZE, extractArray, formatShortDate } from "../format";
+import {
+  ADMIN_PAGE_SIZE,
+  extractArray,
+  formatShortDate,
+  jobStatusLabel,
+  jobStatusTone,
+  type AdminBadgeTone,
+} from "../format";
+
+const JOB_KIND_LABELS: Record<string, string> = {
+  "mail.send": "发送邮件",
+  "search.index": "搜索索引更新",
+  "search.delete": "搜索索引清理",
+  "topic.published": "主题发布同步",
+  "topic.updated": "主题更新同步",
+  "comment.published": "回复发布同步",
+  "comment.pending_review": "回复待审通知",
+  "giveaway.entered": "抽奖参与记录",
+  "giveaway.draw": "抽奖开奖执行",
+  "giveaway.drawn": "抽奖开奖结果通知",
+  "giveaway.cutoff": "抽奖截止快照",
+  "giveaway.fulfil": "奖品履约处理",
+  "giveaway.topic_permission_requested": "抽奖主题授权申请",
+  "content.matured": "主题经验成熟结算",
+  "answer.matured": "采纳经验成熟结算",
+  "vote.matured": "点赞经验成熟结算",
+  "privacy.export": "数据导出打包",
+  "privacy.erasure": "账号注销擦除",
+  "settings.published": "站点设置生效广播",
+  "growth.published": "成长规则生效广播",
+  "media.cleanup": "媒体附件清理",
+};
+
+function renderJobStatusLabel(state: string): string {
+  switch (state) {
+    case "leased":
+      return "执行中";
+    case "retry":
+      return "待重试";
+    default:
+      return jobStatusLabel(state);
+  }
+}
+
+function renderJobStatusTone(state: string): AdminBadgeTone {
+  switch (state) {
+    case "leased":
+      return "link";
+    case "retry":
+      return "warn";
+    default:
+      return jobStatusTone(state);
+  }
+}
 
 interface JobRow {
   id: string;
@@ -125,11 +178,11 @@ export function JobsView({ actorRole = "admin" }: { actorRole?: AdminRole }) {
                 }}
               >
                 <option value="">全部</option>
-                <option value="pending">待执行（pending）</option>
-                <option value="leased">执行中（leased）</option>
-                <option value="done">已完成（done）</option>
-                <option value="retry">待重试（retry）</option>
-                <option value="dead">死信（dead）</option>
+                <option value="pending">待执行</option>
+                <option value="leased">执行中</option>
+                <option value="done">已完成</option>
+                <option value="retry">待重试</option>
+                <option value="dead">死信</option>
               </Select>
             )}
           </Field>
@@ -173,23 +226,35 @@ export function JobsView({ actorRole = "admin" }: { actorRole?: AdminRole }) {
               </tr>
             </TableHeader>
             <TableBody>
-              {data.items.map((row) => (
+              {data.items.map((row) => {
+                const rawKind = row.kind ?? row.type;
+                const kindLabel = rawKind ? JOB_KIND_LABELS[rawKind] : undefined;
+                return (
                 <TableRow key={row.id}>
-                  <TableCell className="of-num font-mono">#{row.id}</TableCell>
-                  <TableCell className="font-mono text-[13px]">{row.kind ?? row.type ?? "—"}</TableCell>
-                  <TableCell>
-                    <Badge tone={row.state === "dead" ? "danger" : row.state === "done" ? "good" : "warn"}>
-                      {row.state}
+                  <TableCell className="of-num whitespace-nowrap font-mono">#{row.id}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {kindLabel ? (
+                      <>
+                        <div className="text-[13px] text-[var(--text)]">{kindLabel}</div>
+                        <div className="font-mono text-[11px] text-[var(--muted)]">{rawKind}</div>
+                      </>
+                    ) : (
+                      <span className="font-mono text-[13px]">{rawKind ?? "—"}</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge tone={renderJobStatusTone(row.state)}>
+                      {renderJobStatusLabel(row.state)}
                     </Badge>
                   </TableCell>
                   <TableCell numeric>{row.attempts ?? 0}</TableCell>
-                  <TableCell className="max-w-[260px] truncate text-[12px] text-[var(--muted)]">
+                  <TableCell className="max-w-[260px] truncate text-[12px] text-[var(--muted)]" title={row.lastError ?? undefined}>
                     {row.lastError ?? "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                     {formatShortDate(row.createdAt ?? row.nextAt)}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     {canReplay && (row.state === "dead" || row.state === "retry") ? (
                       <Button
                         variant="secondary"
@@ -206,7 +271,8 @@ export function JobsView({ actorRole = "admin" }: { actorRole?: AdminRole }) {
                     )}
                   </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
             </TableBody>
           </Table>
         )}

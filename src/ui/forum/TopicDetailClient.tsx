@@ -12,12 +12,75 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
-import { Button, Dialog, Field, Textarea, useToast } from "@/ui/primitives";
+import { Button, Dialog, Field, Select, Textarea, useToast } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
 import { apiRequest, makeIdempotencyKey } from "./api-client";
 
+const CODE_LANG_DISPLAY: Record<string, string> = {
+  ts: "TypeScript",
+  typescript: "TypeScript",
+  tsx: "TSX",
+  js: "JavaScript",
+  javascript: "JavaScript",
+  jsx: "JSX",
+  json: "JSON",
+  jsonc: "JSON",
+  bash: "Bash",
+  sh: "Shell",
+  zsh: "Shell",
+  shell: "Shell",
+  shellscript: "Shell",
+  sql: "SQL",
+  py: "Python",
+  python: "Python",
+  go: "Go",
+  rust: "Rust",
+  rs: "Rust",
+  html: "HTML",
+  css: "CSS",
+  yaml: "YAML",
+  yml: "YAML",
+  md: "Markdown",
+  markdown: "Markdown",
+  diff: "Diff",
+  xml: "XML",
+  toml: "TOML",
+  ini: "INI",
+  c: "C",
+  cpp: "C++",
+  java: "Java",
+  dockerfile: "Dockerfile",
+  docker: "Dockerfile",
+  text: "代码",
+  plaintext: "代码",
+  plain: "代码",
+};
+
+function resolveCodeLangLabel(pre: HTMLPreElement, container: HTMLElement | null): string {
+  const codeEl = pre.querySelector("code");
+  const fromAttr =
+    pre.getAttribute("data-lang") ??
+    container?.getAttribute("data-lang") ??
+    codeEl?.getAttribute("data-lang");
+  if (fromAttr) {
+    const key = fromAttr.trim().toLowerCase();
+    if (key) return CODE_LANG_DISPLAY[key] ?? fromAttr.trim();
+  }
+  const cls = `${codeEl?.className ?? ""} ${pre.className ?? ""}`;
+  const match = cls.match(/language-([a-z0-9_+-]+)/i);
+  if (match?.[1]) {
+    const key = match[1].toLowerCase();
+    return CODE_LANG_DISPLAY[key] ?? match[1];
+  }
+  return "代码";
+}
+
 /**
- * 增强 .of-prose 内代码块：添加常驻「复制」按钮，剪贴板失败时选中文本供手动复制。
+ * 增强 .of-prose 内代码块：
+ * - 封装为带独立顶部工具栏的 `.of-code-block`（同时保留 `.code-block` 类名兼容 E2E）
+ * - 顶部栏左侧显示语言名称或「代码」，右侧显示「复制」按钮
+ * - 下方 `<pre>` 独占纯净横向滚动区域，彻底避免移动端遮挡正文第一行
+ * - 剪贴板不可用时自动选中代码文本供手动复制
  */
 export function ProseWithCopy({
   html,
@@ -45,19 +108,41 @@ export function ProseWithCopy({
       if (pre.dataset.copyEnhanced === "true") continue;
       pre.dataset.copyEnhanced = "true";
 
-      const wrapper = document.createElement("div");
-      wrapper.className = "relative my-3";
-      pre.parentNode?.insertBefore(wrapper, pre);
-      wrapper.appendChild(pre);
+      const parent = pre.parentElement;
+      const existingBlock =
+        parent && parent.classList.contains("code-block") ? parent : null;
+
+      let wrapper: HTMLElement;
+      if (existingBlock) {
+        wrapper = existingBlock;
+        wrapper.classList.add("of-code-block", "code-block");
+      } else {
+        wrapper = document.createElement("div");
+        wrapper.className = "of-code-block code-block";
+        pre.parentNode?.insertBefore(wrapper, pre);
+        wrapper.appendChild(pre);
+      }
+
+      const header = document.createElement("div");
+      header.className = "of-code-block-header";
+
+      const langSpan = document.createElement("span");
+      langSpan.className = "of-code-lang";
+      langSpan.textContent = resolveCodeLangLabel(pre, existingBlock);
+      header.appendChild(langSpan);
 
       const btn = document.createElement("button");
       btn.type = "button";
       btn.textContent = "复制";
       btn.setAttribute("aria-label", "复制代码块");
-      btn.className =
-        "of-press absolute top-2 right-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[12px] font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer";
+      btn.className = "of-code-copy-btn";
 
+      let resetTimer: number | null = null;
       btn.addEventListener("click", async () => {
+        if (resetTimer !== null) {
+          window.clearTimeout(resetTimer);
+          resetTimer = null;
+        }
         const codeEl = pre.querySelector("code");
         const rawText =
           pre.getAttribute("data-code") ??
@@ -72,8 +157,10 @@ export function ProseWithCopy({
             throw new Error("clipboard unavailable");
           }
           btn.textContent = "已复制";
-          window.setTimeout(() => {
+          btn.dataset.copied = "true";
+          resetTimer = window.setTimeout(() => {
             btn.textContent = "复制";
+            delete btn.dataset.copied;
           }, 1600);
         } catch {
           // 回退：自动选中代码块文本，提示手动复制
@@ -87,12 +174,15 @@ export function ProseWithCopy({
             // ignore selection error
           }
           btn.textContent = "请按 Ctrl+C 复制";
-          window.setTimeout(() => {
+          delete btn.dataset.copied;
+          resetTimer = window.setTimeout(() => {
             btn.textContent = "复制";
           }, 2600);
         }
       });
-      wrapper.appendChild(btn);
+      header.appendChild(btn);
+
+      wrapper.insertBefore(header, pre);
     }
   }, [html, collapsible]);
 
@@ -430,7 +520,7 @@ export function ReactionActionBar({
         <div className="space-y-3">
           <Field label="举报原因" required id={`report-reason-${targetType}-${targetId}`}>
             {(controlProps) => (
-              <select
+              <Select
                 {...controlProps}
                 value={reportReason}
                 onChange={(e) =>
@@ -445,7 +535,6 @@ export function ReactionActionBar({
                       | "other",
                   )
                 }
-                className="w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[14px] text-[var(--text)]"
               >
                 <option value="spam">垃圾广告 / 灌水</option>
                 <option value="harassment">人身攻击 / 骚扰</option>
@@ -454,7 +543,7 @@ export function ReactionActionBar({
                 <option value="off_topic">严重偏题</option>
                 <option value="cheating">抽奖作弊 / 刷票</option>
                 <option value="other">其他原因</option>
-              </select>
+              </Select>
             )}
           </Field>
           <Field label="补充说明（可选）" id={`report-detail-${targetType}-${targetId}`}>

@@ -81,12 +81,15 @@ function resolveHostnameFromAppUrl(appUrl?: string): string {
  * 5. 四维反垃圾评分（scoreContentRiskV1，阈值来自 settings.moderation）
  */
 export async function runContentRiskPipeline(
-  params: ContentRiskPipelineParams,
+  params: ContentRiskPipelineParams & {
+    preloadedModeration?: Awaited<ReturnType<typeof getEffectiveRuntimeSection<"moderation">>>;
+    preloadedFeatures?: Awaited<ReturnType<typeof getEffectiveRuntimeSection<"features">>>;
+  },
 ): Promise<ContentRiskPipelineOutput> {
-  const [moderationCfg, featuresCfg] = await Promise.all([
-    getEffectiveRuntimeSection("moderation"),
-    getEffectiveRuntimeSection("features"),
-  ]);
+  const moderationCfg =
+    params.preloadedModeration ?? (await getEffectiveRuntimeSection("moderation"));
+  const featuresCfg =
+    params.preloadedFeatures ?? (await getEffectiveRuntimeSection("features"));
 
   const sandboxPolicy: SandboxPolicy = {
     sandboxDays: moderationCfg.sandboxDays,

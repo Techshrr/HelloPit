@@ -131,7 +131,7 @@ export default async function SearchPage({
                 defaultValue={rawQ}
                 maxLength={SEARCH_QUERY_MAX_LEN}
                 placeholder="搜索标题、正文、标签或作者…"
-                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] text-[var(--text)] focus:border-[var(--control)] focus:bg-[var(--surface)]"
+                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
               />
             </div>
 
@@ -143,7 +143,7 @@ export default async function SearchPage({
                 id="search-category"
                 name="category"
                 defaultValue={category}
-                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[14px] text-[var(--text)] focus:border-[var(--control)] focus:bg-[var(--surface)]"
+                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-2.5 text-[16px] text-[var(--text)] focus:border-[var(--accent)]"
               >
                 <option value="">全部分类</option>
                 {taxonomy.categories.map((cat) => (
@@ -164,7 +164,7 @@ export default async function SearchPage({
                 type="text"
                 defaultValue={tag}
                 placeholder="例如 nextjs"
-                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] text-[var(--text)] focus:border-[var(--control)] focus:bg-[var(--surface)]"
+                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
               />
             </div>
 
@@ -178,7 +178,7 @@ export default async function SearchPage({
                 type="text"
                 defaultValue={author}
                 placeholder="例如 alice"
-                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] text-[var(--text)] focus:border-[var(--control)] focus:bg-[var(--surface)]"
+                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
               />
             </div>
 
@@ -286,7 +286,7 @@ export default async function SearchPage({
 
             <ul className="m-0 list-none divide-y divide-[var(--border)] p-0">
               {searchResult.items.map((item) => (
-                <li key={item.id} className="px-5 py-4">
+                <li key={item.id} className="of-hover-row px-4 py-4 sm:px-5">
                   <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--muted)]">
                     <Link
                       href={`/c/${encodeURIComponent(item.category.slug)}`}

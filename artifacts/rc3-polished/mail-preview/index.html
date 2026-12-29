@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>山野同行 · 邮件模板预览（41 封）</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f7;
+      --surface: #ffffff;
+      --soft: #edf1f5;
+      --text: #192633;
+      --muted: #586777;
+      --border: #dfe5ea;
+      --accent: #334155;
+      --on: #ffffff;
+      --good: #116746;
+      --good-bg: #e7f5ee;
+      --warn: #7c4a08;
+      --warn-bg: #fbf4e4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #10161d;
+        --surface: #19212b;
+        --soft: #263342;
+        --text: #ecf1f7;
+        --muted: #acbaca;
+        --border: #354352;
+        --accent: #c4d4e9;
+        --on: #111b28;
+        --good: #76d2aa;
+        --good-bg: #1b332b;
+        --warn: #ffd190;
+        --warn-bg: #332717;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+    }
+    aside {
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .aside-head {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .aside-head h1 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .stats {
+      margin: 0 0 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .search {
+      width: 100%;
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+    }
+    .filters {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .pill.active {
+      background: var(--accent);
+      color: var(--on);
+      border-color: var(--accent);
+    }
+    .list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    .item {
+      width: 100%;
+      text-align: left;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text);
+      padding: 10px;
+      margin-bottom: 4px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .item:hover { background: var(--soft); }
+    .item.active {
+      background: var(--soft);
+      border-color: var(--border);
+    }
+    .item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .item-id {
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .badge-req { background: var(--warn-bg); color: var(--warn); }
+    .badge-opt { background: var(--good-bg); color: var(--good); }
+    .item-sub {
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .meta {
+      min-width: 0;
+    }
+    .meta-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0;
+    }
+    .meta-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 2px 0 0;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .stage {
+      flex: 1;
+      overflow: auto;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .frame-wrap {
+      width: 100%;
+      max-width: 640px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      transition: max-width 0.18s ease;
+    }
+    .frame-wrap.mobile { max-width: 375px; }
+    iframe {
+      display: block;
+      width: 100%;
+      height: 680px;
+      border: 0;
+      background: transparent;
+    }
+    pre.txt-view {
+      margin: 0;
+      width: 100%;
+      max-width: 640px;
+      padding: 20px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    @media (max-width: 820px) {
+      body { grid-template-columns: 1fr; grid-template-rows: 260px 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="aside-head">
+      <h1>山野同行 · 邮件预览</h1>
+      <p class="stats">共 41 封（必要 25 · 可选 16）</p>
+      <input id="q" class="search" type="search" placeholder="搜索模板 ID、场景或主题…">
+      <div class="filters" role="group" aria-label="筛选类型">
+        <button class="pill active" data-filter="all">全部 (41)</button>
+        <button class="pill" data-filter="required">必要 (25)</button>
+        <button class="pill" data-filter="optional">可选 (16)</button>
+      </div>
+    </div>
+    <div id="list" class="list"></div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <div class="meta">
+        <p id="meta-title" class="meta-title">请选择左侧模板</p>
+        <p id="meta-sub" class="meta-sub"></p>
+      </div>
+      <div class="controls">
+        <button id="btn-html" class="pill active">HTML</button>
+        <button id="btn-txt" class="pill">TXT</button>
+        <button id="btn-desktop" class="pill active">桌面 640px</button>
+        <button id="btn-mobile" class="pill">手机 375px</button>
+      </div>
+    </div>
+    <div class="stage">
+      <div id="frame-wrap" class="frame-wrap">
+        <iframe id="preview-frame" title="邮件 HTML 预览"></iframe>
+      </div>
+      <pre id="txt-view" class="txt-view" hidden></pre>
+    </div>
+  </main>
+  <script>
+    const RECORDS = [{"id":"site_claim","event":"初始化站点","category":"necessary","optional":false,"subject":"认领站点管理权限","url":"http://127.0.0.1:13004/install#token=preview_tok_a1b2c3d4e5f6g7h8","htmlFile":"site_claim.html","txtFile":"site_claim.txt"},{"id":"verify_email","event":"邮箱注册或补充邮箱","category":"necessary","optional":false,"subject":"请确认你的邮箱","url":"http://127.0.0.1:13004/verify-email#token=preview_tok_a1b2c3d4e5f6g7h8","htmlFile":"verify_email.html","txtFile":"verify_email.txt"},{"id":"existing_login","event":"已注册邮箱再次申请","category":"necessary","optional":false,"subject":"使用已有账号继续","url":"http://127.0.0.1:13004/login","htmlFile":"existing_login.html","txtFile":"existing_login.txt"},{"id":"reset_password","event":"忘记密码","category":"necessary","optional":false,"subject":"重新设置密码","url":"http://127.0.0.1:13004/reset-password#token=preview_tok_a1b2c3d4e5f6g7h8","htmlFile":"reset_password.html","txtFile":"reset_password.txt"},{"id":"provider_hint","event":"第三方账号恢复","category":"necessary","optional":false,"subject":"使用已绑定的方式登录","url":"http://127.0.0.1:13004/login","htmlFile":"provider_hint.html","txtFile":"provider_hint.txt"},{"id":"setup_password","event":"新增密码","category":"necessary","optional":false,"subject":"确认设置登录密码","url":"http://127.0.0.1:13004/settings/security/confirm#token=preview_tok_a1b2c3d4e5f6g7h8","htmlFile":"setup_password.html","txtFile":"setup_password.txt"},{"id":"change_email","event":"新地址确认","category":"necessary","optional":false,"subject":"确认新的联系邮箱","url":"http://127.0.0.1:13004/settings/security/confirm#token=preview_tok_a1b2c3d4e5f6g7h8","htmlFile":"change_email.html","txtFile":"change_email.txt"},{"id":"change_warning","event":"旧地址告警","category":"necessary","optional":false,"subject":"有人申请更换邮箱","url":"http://127.0.0.1:13004/settings/security","htmlFile":"change_warning.html","txtFile":"change_warning.txt"},{"id":"security_changed","event":"改密、换邮、二步或绑定变更","category":"necessary","optional":false,"subject":"账号安全设置已变更","url":"http://127.0.0.1:13004/settings/security","htmlFile":"security_changed.html","txtFile":"security_changed.txt"},{"id":"welcome","event":"标准欢迎","category":"necessary","optional":false,"subject":"欢迎加入 山野同行","url":"http://127.0.0.1:13004/","htmlFile":"welcome.html","txtFile":"welcome.txt"},{"id":"welcome_seed","event":"种子欢迎","category":"necessary","optional":false,"subject":"你获得了种子用户徽章","url":"http://127.0.0.1:13004/u/lin_zhou","htmlFile":"welcome_seed.html","txtFile":"welcome_seed.txt"},{"id":"invite_sent","event":"定向邀请","category":"necessary","optional":false,"subject":"你收到一份社区邀请","url":"http://127.0.0.1:13004/invite/INV_DEMO_9876","htmlFile":"invite_sent.html","txtFile":"invite_sent.txt"},{"id":"waitlist_verify","event":"申请候补","category":"necessary","optional":false,"subject":"确认候补申请","url":"http://127.0.0.1:13004/verify-email#token=preview_tok_a1b2c3d4e5f6g7h8","htmlFile":"waitlist_verify.html","txtFile":"waitlist_verify.txt"},{"id":"waitlist_approved","event":"候补通过","category":"necessary","optional":false,"subject":"你的申请已通过","url":"http://127.0.0.1:13004/invite/INV_DEMO_9876","htmlFile":"waitlist_approved.html","txtFile":"waitlist_approved.txt"},{"id":"waitlist_declined","event":"候补拒绝","category":"necessary","optional":false,"subject":"候补申请结果","url":"http://127.0.0.1:13004/legal/guidelines","htmlFile":"waitlist_declined.html","txtFile":"waitlist_declined.txt"},{"id":"notification_reply","event":"回复","category":"reply","optional":true,"subject":"有人回复了你的讨论","url":"http://127.0.0.1:13004/t/42?page=2#floor-12","htmlFile":"notification_reply.html","txtFile":"notification_reply.txt"},{"id":"notification_mention","event":"提及","category":"mention","optional":true,"subject":"有人在讨论中提到你","url":"http://127.0.0.1:13004/t/42","htmlFile":"notification_mention.html","txtFile":"notification_mention.txt"},{"id":"notification_accepted","event":"采纳","category":"accepted","optional":true,"subject":"你的回答被采纳了","url":"http://127.0.0.1:13004/t/42?page=2#floor-12","htmlFile":"notification_accepted.html","txtFile":"notification_accepted.txt"},{"id":"notification_featured","event":"精华","category":"featured","optional":true,"subject":"你的主题被选为精华","url":"http://127.0.0.1:13004/t/42","htmlFile":"notification_featured.html","txtFile":"notification_featured.txt"},{"id":"notification_subscribed","event":"订阅","category":"subscribed","optional":true,"subject":"关注的讨论有更新","url":"http://127.0.0.1:13004/t/42","htmlFile":"notification_subscribed.html","txtFile":"notification_subscribed.txt"},{"id":"digest","event":"每日汇总","category":"digest","optional":true,"subject":"今天有 5 条新动态","url":"http://127.0.0.1:13004/notifications","htmlFile":"digest.html","txtFile":"digest.txt"},{"id":"moderation_notice","event":"治理决定","category":"necessary","optional":false,"subject":"请查看内容处理通知","url":"http://127.0.0.1:13004/appeals/42","htmlFile":"moderation_notice.html","txtFile":"moderation_notice.txt"},{"id":"appeal_result","event":"申诉完成","category":"necessary","optional":false,"subject":"复核已有结果","url":"http://127.0.0.1:13004/appeals/42","htmlFile":"appeal_result.html","txtFile":"appeal_result.txt"},{"id":"invite_penalty_warning","event":"邀请复核决定","category":"necessary","optional":false,"subject":"邀请权限已调整","url":"http://127.0.0.1:13004/appeals/42","htmlFile":"invite_penalty_warning.html","txtFile":"invite_penalty_warning.txt"},{"id":"export_ready","event":"导出就绪","category":"necessary","optional":false,"subject":"你的资料已可下载","url":"http://127.0.0.1:13004/settings/privacy","htmlFile":"export_ready.html","txtFile":"export_ready.txt"},{"id":"closure","event":"申请注销","category":"necessary","optional":false,"subject":"已收到注销申请","url":"http://127.0.0.1:13004/settings/privacy/confirm#token=preview_tok_a1b2c3d4e5f6g7h8","htmlFile":"closure.html","txtFile":"closure.txt"},{"id":"legal_update","event":"条款重大变更","category":"necessary","optional":false,"subject":"社区条款将有更新","url":"http://127.0.0.1:13004/legal/privacy","htmlFile":"legal_update.html","txtFile":"legal_update.txt"},{"id":"system_upgrade_report","event":"升级结果","category":"necessary","optional":false,"subject":"系统升级报告","url":"http://127.0.0.1:13004/admin/upgrade","htmlFile":"system_upgrade_report.html","txtFile":"system_upgrade_report.txt"},{"id":"smtp_test","event":"管理员测邮","category":"necessary","optional":false,"subject":"邮件通道连接确认","url":"http://127.0.0.1:13004/admin/smtp","htmlFile":"smtp_test.html","txtFile":"smtp_test.txt"},{"id":"level_up","event":"升级提醒","category":"growth","optional":true,"subject":"你已达到 3 级","url":"http://127.0.0.1:13004/growth","htmlFile":"level_up.html","txtFile":"level_up.txt"},{"id":"task_ready","event":"任务完成","category":"growth","optional":true,"subject":"有新的任务奖励可领取","url":"http://127.0.0.1:13004/tasks","htmlFile":"task_ready.html","txtFile":"task_ready.txt"},{"id":"giveaway_review","event":"活动审核","category":"giveaway","optional":true,"subject":"你的活动审核有新进展","url":"http://127.0.0.1:13004/me/giveaways","htmlFile":"giveaway_review.html","txtFile":"giveaway_review.txt"},{"id":"giveaway_cancelled","event":"活动取消或流标","category":"giveaway","optional":true,"subject":"你参与的活动已结束","url":"http://127.0.0.1:13004/me/giveaways","htmlFile":"giveaway_cancelled.html","txtFile":"giveaway_cancelled.txt"},{"id":"award_offer","event":"中奖或候补递补","category":"giveaway","optional":true,"subject":"你有一份奖品待领取","url":"http://127.0.0.1:13004/me/giveaways/42/claim","htmlFile":"award_offer.html","txtFile":"award_offer.txt"},{"id":"award_reminder","event":"到期前提醒","category":"giveaway","optional":true,"subject":"奖品领取期限将至","url":"http://127.0.0.1:13004/me/giveaways/42/claim","htmlFile":"award_reminder.html","txtFile":"award_reminder.txt"},{"id":"award_delivery","event":"履约更新","category":"giveaway","optional":true,"subject":"奖品发放进度已更新","url":"http://127.0.0.1:13004/me/giveaways","htmlFile":"award_delivery.html","txtFile":"award_delivery.txt"},{"id":"moderator_invite","event":"版主任命","category":"necessary","optional":false,"subject":"收到分区版主任命邀请","url":"http://127.0.0.1:13004/settings/moderation","htmlFile":"moderator_invite.html","txtFile":"moderator_invite.txt"},{"id":"moderator_scope_changed","event":"版主权限变化","category":"necessary","optional":false,"subject":"你的管理范围已变更","url":"http://127.0.0.1:13004/settings/moderation","htmlFile":"moderator_scope_changed.html","txtFile":"moderator_scope_changed.txt"},{"id":"topic_request_result","event":"楼主申请","category":"moderationUpdates","optional":true,"subject":"主题管理申请已有结果","url":"http://127.0.0.1:13004/me/posts","htmlFile":"topic_request_result.html","txtFile":"topic_request_result.txt"},{"id":"entry_status","event":"评论报名变化","category":"giveaway","optional":true,"subject":"活动参与状态已更新","url":"http://127.0.0.1:13004/me/giveaways","htmlFile":"entry_status.html","txtFile":"entry_status.txt"},{"id":"topic_permission","event":"主题关联","category":"giveaway","optional":true,"subject":"有活动希望关联你的主题","url":"http://127.0.0.1:13004/me/posts","htmlFile":"topic_permission.html","txtFile":"topic_permission.txt"}];
+    let filter = 'all';
+    let query = '';
+    let view = 'html';
+    let activeId = RECORDS[0]?.id || null;
+
+    const listEl = document.getElementById('list');
+    const qEl = document.getElementById('q');
+    const metaTitle = document.getElementById('meta-title');
+    const metaSub = document.getElementById('meta-sub');
+    const frameWrap = document.getElementById('frame-wrap');
+    const frameEl = document.getElementById('preview-frame');
+    const txtEl = document.getElementById('txt-view');
+
+    function visibleRecords() {
+      const q = query.trim().toLowerCase();
+      return RECORDS.filter(r => {
+        if (filter === 'required' && r.optional) return false;
+        if (filter === 'optional' && !r.optional) return false;
+        if (!q) return true;
+        return r.id.toLowerCase().includes(q) || r.event.toLowerCase().includes(q) || r.subject.toLowerCase().includes(q);
+      });
+    }
+
+    async function renderPreview() {
+      const rec = RECORDS.find(r => r.id === activeId);
+      if (!rec) return;
+      metaTitle.textContent = rec.subject + ' — ' + rec.event;
+      metaSub.textContent = rec.id + ' · ' + rec.category + (rec.optional ? ' · 可选通知' : ' · 必要邮件');
+      if (view === 'html') {
+        frameWrap.hidden = false;
+        txtEl.hidden = true;
+        frameEl.src = rec.htmlFile;
+      } else {
+        frameWrap.hidden = true;
+        txtEl.hidden = false;
+        try {
+          const res = await fetch(rec.txtFile);
+          txtEl.textContent = await res.text();
+        } catch {
+          txtEl.textContent = '无法通过 file:// 读取 TXT，请直接打开 ' + rec.txtFile + ' 或用本地静态服务器访问 index.html。';
+        }
+      }
+    }
+
+    function renderList() {
+      const rows = visibleRecords();
+      listEl.innerHTML = '';
+      for (const r of rows) {
+        const btn = document.createElement('button');
+        btn.className = 'item' + (r.id === activeId ? ' active' : '');
+        btn.innerHTML =
+          '<div class="item-top">' +
+            '<span class="item-id"></span>' +
+            '<span class="badge ' + (r.optional ? 'badge-opt' : 'badge-req') + '">' + (r.optional ? '可选' : '必要') + '</span>' +
+          '</div>' +
+          '<div class="item-sub"></div>';
+        btn.querySelector('.item-id').textContent = r.id;
+        btn.querySelector('.item-sub').textContent = r.event + ' · ' + r.subject;
+        btn.addEventListener('click', () => {
+          activeId = r.id;
+          renderList();
+          renderPreview();
+        });
+        listEl.appendChild(btn);
+      }
+    }
+
+    qEl.addEventListener('input', () => {
+      query = qEl.value;
+      renderList();
+    });
+    document.querySelectorAll('[data-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        filter = btn.dataset.filter;
+        document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('active', b === btn));
+        renderList();
+      });
+    });
+    document.getElementById('btn-html').addEventListener('click', () => {
+      view = 'html';
+      document.getElementById('btn-html').classList.add('active');
+      document.getElementById('btn-txt').classList.remove('active');
+      renderPreview();
+    });
+    document.getElementById('btn-txt').addEventListener('click', () => {
+      view = 'txt';
+      document.getElementById('btn-txt').classList.add('active');
+      document.getElementById('btn-html').classList.remove('active');
+      renderPreview();
+    });
+    document.getElementById('btn-desktop').addEventListener('click', () => {
+      frameWrap.classList.remove('mobile');
+      document.getElementById('btn-desktop').classList.add('active');
+      document.getElementById('btn-mobile').classList.remove('active');
+    });
+    document.getElementById('btn-mobile').addEventListener('click', () => {
+      frameWrap.classList.add('mobile');
+      document.getElementById('btn-mobile').classList.add('active');
+      document.getElementById('btn-desktop').classList.remove('active');
+    });
+
+    renderList();
+    renderPreview();
+  </script>
+</body>
+</html>

@@ -246,7 +246,7 @@ export function PrivacyConfirmClient({
   return (
     <div className="flex flex-col gap-5">
       {isAuthenticated && !recentlyElevated ? (
-        <div className="rounded-[var(--radius-control)] border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-900 dark:text-amber-200">
+        <div className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-text)]">
           导出与注销属于敏感操作，需在 5 分钟内完成身份再认证。请先前往
           <Link href="/settings/security" className="mx-1 font-medium underline underline-offset-2">
             安全设置
@@ -260,8 +260,8 @@ export function PrivacyConfirmClient({
           role="status"
           className={`rounded-[var(--radius-control)] border px-4 py-3 text-[13px] ${
             message.ok
-              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]"
-              : "border-[var(--danger-border,var(--danger))] bg-[var(--danger-soft,rgba(220,38,38,0.08))] text-[var(--danger)]"
+              ? "border-[var(--mod-border)] bg-[var(--mod-bg)] text-[var(--mod-text)]"
+              : "border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]"
           }`}
         >
           {message.text}
@@ -270,7 +270,7 @@ export function PrivacyConfirmClient({
 
       {isAuthenticated && username ? (
         <>
-          <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+          <section className="of-panel p-6">
             <h1 className="m-0 text-[20px] font-semibold text-[var(--text)]">个人数据导出</h1>
             <p className="m-0 mt-1 text-[13px] text-[var(--muted)]">
               生成包含你的资料、发帖、回复、收藏、成长记录、抽奖参与及条款回执的 UTF-8 JSON 文件。不含密码、密钥、他人隐私、完整兑换码或原始外链。导出文件加密保存 24 小时，仅支持本人一次性下载。
@@ -331,7 +331,7 @@ export function PrivacyConfirmClient({
             ) : null}
           </section>
 
-          <section className="rounded-[var(--radius-card)] border border-[var(--danger-border,var(--border))] bg-[var(--surface)] p-6">
+          <section className="of-panel border-[var(--danger-border)] p-6">
             <h2 className="m-0 text-[18px] font-semibold text-[var(--danger)]">账号注销（7 日冷静期）</h2>
             <ul className="my-3 list-disc space-y-1 pl-5 text-[13px] text-[var(--muted)]">
               <li>提交后立即冻结全部业务会话与待发邮件投递。</li>
@@ -349,7 +349,7 @@ export function PrivacyConfirmClient({
                   onChange={(e) => setUsernameInput(e.target.value)}
                   required
                   autoComplete="off"
-                  className="mt-1.5 block w-full max-w-xs rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[14px] text-[var(--text)]"
+                  className="mt-1.5 block w-full max-w-xs rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 py-2 text-[16px] text-[var(--text)]"
                 />
               </label>
               <label className="flex cursor-pointer items-start gap-2 text-[13px] text-[var(--text)]">
@@ -373,7 +373,7 @@ export function PrivacyConfirmClient({
           </section>
         </>
       ) : (
-        <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+        <section className="of-panel p-6">
           <h1 className="m-0 text-[20px] font-semibold text-[var(--text)]">数据导出与注销确认</h1>
           <p className="m-0 mt-1 text-[13px] text-[var(--muted)]">
             若你已进入注销冷静期，可直接在下方填写邮件中的撤销令牌与原身份信息恢复账号。如需导出个人数据，请先
@@ -385,7 +385,7 @@ export function PrivacyConfirmClient({
         </section>
       )}
 
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+      <section className="of-panel p-6">
         <h2 className="m-0 text-[16px] font-semibold text-[var(--text)]">冷静期内撤销注销</h2>
         <form onSubmit={(e) => void handleCancelDelete(e)} className="mt-3 flex flex-col gap-3 sm:max-w-md">
           <input
@@ -394,7 +394,7 @@ export function PrivacyConfirmClient({
             onChange={(e) => setCancelToken(e.target.value)}
             placeholder="撤销令牌"
             required
-            className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[14px] text-[var(--text)]"
+            className="rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 py-2 text-[16px] text-[var(--text)]"
           />
           <input
             type="text"
@@ -402,7 +402,7 @@ export function PrivacyConfirmClient({
             onChange={(e) => setCancelProof(e.target.value)}
             placeholder="原用户名或注册邮箱"
             required
-            className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[14px] text-[var(--text)]"
+            className="rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 py-2 text-[16px] text-[var(--text)]"
           />
           <div>
             <Button type="submit" variant="secondary" disabled={busy}>

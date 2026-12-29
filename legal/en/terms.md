@@ -4,7 +4,7 @@ Version {{version}} · Effective {{effectiveDate}}
 
 ## Service and accounts
 
-{{operator}} operates {{siteName}} at {{siteUrl}} for public discussions and questions. Eligibility is governed by {{ageRule}}. Use an email account you control, protect your credentials and recovery methods, and report unexpected access to {{contact}} after revoking unfamiliar devices.
+{{operator}} operates {{siteName}} at {{siteUrl}} for public discussions and questions. Eligibility is governed by {{ageRule}}. Use an email account you control, protect your credentials and recovery methods, and report unexpected access to {{contact}} after revoking unfamiliar devices. To prevent account takeover, we never automatically merge accounts based on a matching email address alone; linking a third-party sign-in requires signing in to the existing account and confirming explicitly.
 
 ## Content licence
 

@@ -7,6 +7,15 @@ export const ONETAP_TAB_PROMPTED_KEY = "of_onetap_tab_prompted";
 export const ONETAP_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 
+interface GooglePromptNotification {
+  isNotDisplayed?: () => boolean;
+  isSkippedMoment?: () => boolean;
+  isDismissedMoment?: () => boolean;
+  getNotDisplayedReason?: () => string;
+  getSkippedReason?: () => string;
+  getDismissedReason?: () => string;
+}
+
 interface GoogleAccountsIdApi {
   initialize(config: {
     client_id: string;
@@ -15,7 +24,7 @@ interface GoogleAccountsIdApi {
     auto_select?: boolean;
     cancel_on_tap_outside?: boolean;
   }): void;
-  prompt(): void;
+  prompt(callback?: (notification: GooglePromptNotification) => void): void;
   disableAutoSelect?: () => void;
 }
 
@@ -67,6 +76,8 @@ export interface GoogleOneTapProps {
   csrfToken?: string;
   onRedirect?: (path: string) => void;
   onError?: (message: string) => void;
+  /** 仅用于展示低干扰状态说明（如用户关闭、浏览器拦截或暂不可用） */
+  onStatusChange?: (status: "loading" | "ready" | "dismissed" | "unavailable") => void;
 }
 
 /**
@@ -83,6 +94,7 @@ export function GoogleOneTap({
   csrfToken,
   onRedirect,
   onError,
+  onStatusChange,
 }: GoogleOneTapProps) {
   const startedRef = React.useRef(false);
 
@@ -92,7 +104,10 @@ export function GoogleOneTap({
     if (typeof window === "undefined") return;
     // 若父组件显式接管 CSRF（csrfToken !== undefined），必须等令牌就绪后再发起 challenge，严禁再发 /api/auth/context
     if (csrfToken !== undefined && !csrfToken.trim()) return;
-    if (isOneTapInCooldown()) return;
+    if (isOneTapInCooldown()) {
+      onStatusChange?.("dismissed");
+      return;
+    }
 
     try {
       if (window.sessionStorage.getItem(ONETAP_TAB_PROMPTED_KEY) === "1") {
@@ -163,6 +178,7 @@ export function GoogleOneTap({
         const gsi = window.google?.accounts?.id;
         if (!gsi || !clientId) return;
 
+        onStatusChange?.("loading");
         gsi.initialize({
           client_id: clientId,
           nonce: challengeData.nonce,
@@ -205,7 +221,16 @@ export function GoogleOneTap({
             })();
           },
         });
-        gsi.prompt();
+        gsi.prompt((notification) => {
+          if (cancelled) return;
+          if (notification?.isNotDisplayed?.() || notification?.isSkippedMoment?.()) {
+            onStatusChange?.("unavailable");
+          } else if (notification?.isDismissedMoment?.()) {
+            onStatusChange?.("dismissed");
+          } else {
+            onStatusChange?.("ready");
+          }
+        });
       };
 
       if (window.google?.accounts?.id) {
@@ -227,7 +252,8 @@ export function GoogleOneTap({
       script.defer = true;
       script.onload = initAndPrompt;
       script.onerror = () => {
-        // 外部脚本被拦截时静默保留普通按钮
+        // 外部脚本被拦截时静默保留普通按钮与邮箱登录
+        onStatusChange?.("unavailable");
       };
       document.head.appendChild(script);
     }
@@ -237,7 +263,7 @@ export function GoogleOneTap({
     return () => {
       cancelled = true;
     };
-  }, [clientId, csrfToken, enabled, isAuthenticated, onError, onRedirect]);
+  }, [clientId, csrfToken, enabled, isAuthenticated, onError, onRedirect, onStatusChange]);
 
   return null;
 }

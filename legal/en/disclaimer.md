@@ -12,4 +12,4 @@ External sites have their own rules. Check the domain and never give strangers c
 
 ## Check before leaving
 
-Exit notices check address format and local policies only. They cannot guarantee the destination or later redirects. Return and report suspicious links.
+External links pass through an exit confirmation page that checks address format and applies local risk blocking or warnings, but cannot guarantee the destination or later redirects. Exit notices do not build a personal click history. Return and report suspicious links.

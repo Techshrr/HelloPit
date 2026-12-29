@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { Button, Field, Input } from "@/ui/primitives";
 
 export function InviteClient({
@@ -72,13 +73,23 @@ export function InviteClient({
   return (
     <form onSubmit={handleValidate} className="space-y-4">
       {initialValid && expiresAt && (
-        <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-sm text-[var(--color-text)]">
-          邀请码当前可用，剩余可用次数：{remainingUses ?? 1}
-          <br />
-          有效期至：{new Date(expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
-          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-            打开本页不会消耗邀请码，仅在你完成注册时才会正式核销。
-          </p>
+        <div className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3.5 py-2.5 text-[13px] leading-5 text-[var(--text)]">
+          <CheckCircle2
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--good)]"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <div className="min-w-0 space-y-0.5">
+            <p className="m-0 font-medium text-[var(--text)]">
+              邀请码当前可用（剩余 {remainingUses ?? 1} 次）
+            </p>
+            <p className="m-0 text-[12px] text-[var(--muted)] tabular-nums">
+              有效期至：{new Date(expiresAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
+            </p>
+            <p className="m-0 text-[12px] text-[var(--muted)]">
+              打开本页不会消耗邀请码，仅在你完成注册时才会正式核销。
+            </p>
+          </div>
         </div>
       )}
 
@@ -89,8 +100,11 @@ export function InviteClient({
             name="code"
             type="text"
             autoComplete="off"
+            spellCheck={false}
             value={code}
             onChange={(e) => setCode(e.target.value)}
+            placeholder="输入专属邀请码"
+            className="font-mono tracking-wider"
           />
         )}
       </Field>
@@ -99,21 +113,21 @@ export function InviteClient({
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+          className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] leading-5 text-[var(--danger)]"
         >
           {error}
         </div>
       )}
 
-      <Button type="submit" variant="primary" className="w-full" loading={loading}>
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
         保留邀请资格并继续注册
       </Button>
 
-      <div className="flex justify-between text-sm text-[var(--color-text-muted)]">
-        <Link href="/waitlist" className="hover:text-[var(--color-text)] hover:underline">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]">
+        <Link href="/waitlist" className="no-underline hover:text-[var(--text)] hover:underline">
           没有邀请码，申请候补
         </Link>
-        <Link href="/login" className="hover:text-[var(--color-text)] hover:underline">
+        <Link href="/login" className="no-underline hover:text-[var(--text)] hover:underline">
           已有账号登录
         </Link>
       </div>

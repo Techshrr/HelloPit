@@ -11,6 +11,8 @@ export interface OAuthButtonsProps {
   returnTo?: string;
   mode?: "login" | "register" | "security";
   csrfToken?: string;
+  /** 当父组件在无第三方可用且希望提示回退说明时启用 */
+  showUnavailableFallback?: boolean;
   onError?: (message: string) => void;
   className?: string;
 }
@@ -70,6 +72,7 @@ export function OAuthButtons({
   returnTo = "/",
   mode = "login",
   csrfToken,
+  showUnavailableFallback = false,
   onError,
   className,
 }: OAuthButtonsProps) {
@@ -84,7 +87,17 @@ export function OAuthButtons({
   }, []);
 
   if (!googleEnabled && !githubEnabled) {
-    return null;
+    if (!showUnavailableFallback) return null;
+    return (
+      <p
+        className={cn(
+          "m-0 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2 text-[12px] leading-5 text-[var(--muted)]",
+          className,
+        )}
+      >
+        当前未启用第三方账号登录，请使用邮箱继续。
+      </p>
+    );
   }
 
   async function startProvider(provider: "google" | "github") {
@@ -128,17 +141,21 @@ export function OAuthButtons({
       const json = (await res.json()) as {
         ok?: boolean;
         data?: { url?: string };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !json.ok || !json.data?.url) {
-        throw new Error(json.error?.message || "未完成授权，你仍可使用邮箱登录");
+        const fallbackMsg =
+          json.error?.code === "CANCELLED"
+            ? "已取消第三方授权，你仍可使用邮箱方式继续"
+            : json.error?.message || "未完成授权，你仍可使用邮箱方式继续";
+        throw new Error(fallbackMsg);
       }
       window.location.assign(json.data.url);
     } catch (err) {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       setLoadingProvider(null);
       const message =
-        err instanceof Error ? err.message : "未完成授权，你仍可使用邮箱登录";
+        err instanceof Error ? err.message : "未完成授权，你仍可使用邮箱方式继续";
       setLocalError(message);
       onError?.(message);
     }
@@ -172,11 +189,13 @@ export function OAuthButtons({
           )}
         >
           {loadingProvider === "google" ? (
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.8} aria-hidden="true" />
           ) : (
             <GoogleMark />
           )}
-          <span>{googleLabel}</span>
+          <span className="truncate">
+            {loadingProvider === "google" ? "正在跳转 Google…" : googleLabel}
+          </span>
         </button>
       ) : null}
 
@@ -193,11 +212,13 @@ export function OAuthButtons({
           )}
         >
           {loadingProvider === "github" ? (
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin" strokeWidth={1.8} aria-hidden="true" />
           ) : (
             <GitHubMark />
           )}
-          <span>{githubLabel}</span>
+          <span className="truncate">
+            {loadingProvider === "github" ? "正在跳转 GitHub…" : githubLabel}
+          </span>
         </button>
       ) : null}
 

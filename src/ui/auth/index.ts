@@ -1,3 +1,4 @@
+export { AuthShell, type AuthShellProps } from "./AuthShell";
 export { OAuthButtons, type OAuthButtonsProps } from "./OAuthButtons";
 export {
   GoogleOneTap,

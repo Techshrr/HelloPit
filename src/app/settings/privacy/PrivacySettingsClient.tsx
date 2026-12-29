@@ -13,7 +13,7 @@ export function PrivacySettingsClient({
 }) {
   return (
     <div className="flex flex-col gap-5">
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+      <section className="of-panel p-5 sm:p-6">
         <h1 className="m-0 text-[20px] font-semibold text-[var(--text)]">隐私与数据</h1>
         <p className="m-0 mt-1 mb-4 text-[13px] text-[var(--muted)]">
           你的邮箱、IP、设备与邀请关系绝不会在公开个人主页展示。
@@ -55,7 +55,7 @@ export function PrivacySettingsClient({
         </div>
       </section>
 
-      <section className="rounded-[var(--radius-card)] border border-[var(--danger-border)] bg-[var(--surface)] p-6">
+      <section className="of-panel border-[var(--danger-border)] p-5 sm:p-6">
         <h2 className="m-0 text-[16px] font-semibold text-[var(--danger)]">数据导出与账号注销（危险区）</h2>
         <p className="m-0 mt-1 text-[13px] text-[var(--muted)]">
           如需申请个人数据导出或发起账号注销冷静期流程，请前往隐私确认页面完成近期认证与二次确认。

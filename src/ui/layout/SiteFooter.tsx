@@ -21,7 +21,7 @@ export function SiteFooter({
   const safeName = siteName.trim() || "OpenForum";
   return (
     <footer
-      className="mt-10 border-t border-[var(--border)] bg-[var(--surface)]/60"
+      className="mt-10 border-t border-[var(--border)] bg-[var(--surface)]"
       style={{ paddingBottom: "var(--of-cookie-banner-offset, 0px)" }}
     >
       <PluginSlot name="footer.before" registry={slotRegistry} />

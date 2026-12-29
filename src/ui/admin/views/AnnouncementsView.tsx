@@ -184,12 +184,12 @@ export function AnnouncementsView() {
             <TableBody>
               {items.map((a) => (
                 <TableRow key={a.id}>
-                  <TableCell>
+                  <TableCell className="min-w-[180px]">
                     <div className="font-medium text-[var(--text)]">{a.title}</div>
                     <div className="text-[12px] text-[var(--muted)]">#{a.id}</div>
                   </TableCell>
-                  <TableCell>{a.categoryId ? `分类 #${a.categoryId}` : "全站"}</TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">{a.categoryId ? `分类 #${a.categoryId}` : "全站"}</TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Badge tone={a.status === "published" ? "good" : a.status === "withdrawn" ? "danger" : "neutral"}>
                       {a.status === "published" ? "已发布" : a.status === "withdrawn" ? "已撤下" : "草稿"}
                     </Badge>
@@ -198,7 +198,7 @@ export function AnnouncementsView() {
                     <div>{formatShortDate(a.startsAt)}</div>
                     <div>至 {formatShortDate(a.endsAt)}</div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Button
                       variant="ghost"
                       size="sm"

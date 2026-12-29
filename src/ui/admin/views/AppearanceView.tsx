@@ -14,7 +14,11 @@ import {
 } from "@/ui/primitives";
 import { AdminPageHeader } from "../AdminPageHeader";
 import { ReasonConfirmDialog } from "../ReasonConfirmDialog";
-import { formatAdminDateTime } from "../format";
+import {
+  formatAdminDateTime,
+  settingsStateLabel,
+  settingsStateTone,
+} from "../format";
 
 interface BrandValues {
   logoId: string | null;
@@ -83,13 +87,6 @@ const ACCENT_PREVIEW: Record<string, string> = {
   emerald: "#066347",
   amber: "#8b490c",
   rose: "#be123c",
-};
-
-const STATE_LABELS: Record<string, string> = {
-  published: "已发布",
-  draft: "草稿（访客不可见）",
-  archived: "已归档",
-  default: "系统默认",
 };
 
 export function AppearanceView() {
@@ -305,8 +302,10 @@ export function AppearanceView() {
           <section className="of-panel space-y-5 p-5">
             {meta ? (
               <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                <Badge tone={meta.state === "published" ? "good" : "warn"}>
-                  {STATE_LABELS[meta.state] ?? meta.state}
+                <Badge tone={settingsStateTone(meta.state)}>
+                  {meta.state === "draft"
+                    ? "草稿（访客不可见）"
+                    : settingsStateLabel(meta.state)}
                 </Badge>
                 <span className="of-num text-[var(--muted)]">
                   修订 r{meta.revision} · 版本 v{meta.version}
@@ -631,8 +630,8 @@ export function AppearanceView() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="of-num font-semibold text-[var(--text)]">r{item.revision}</span>
-                          <Badge tone={item.state === "published" ? "good" : "neutral"}>
-                            {STATE_LABELS[item.state] ?? item.state}
+                          <Badge tone={settingsStateTone(item.state)}>
+                            {settingsStateLabel(item.state)}
                           </Badge>
                         </div>
                         <div className="truncate text-[var(--text)]/80">{assetSummary}</div>
@@ -670,8 +669,8 @@ export function AppearanceView() {
         onOpenChange={(open) => {
           if (!open) setMode(null);
         }}
-        title={mode === "draft" ? "保存外观草稿" : mode === "publish" ? "发布外观与品牌配置" : `回退外观至 r${revertRev}`}
-        targetSummary="brand 配置分区"
+        title={mode === "draft" ? "保存外观草稿" : mode === "publish" ? "发布外观与品牌配置" : `回退外观至修订 r${revertRev}`}
+        targetSummary="外观与品牌配置"
         impactCount={1}
         reversibleNote="历史修订随时可回退"
         destructive={mode !== "draft"}

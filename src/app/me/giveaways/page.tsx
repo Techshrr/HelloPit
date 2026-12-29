@@ -4,6 +4,13 @@ import { redirect } from "next/navigation";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { listAccountGiveaways } from "@/modules/giveaways";
 import { AppFrame } from "@/ui/layout/AppFrame";
+import {
+  getAwardStatusLabel,
+  getEntryModeLabel,
+  getGiveawayStateLabel,
+  getGiveawayStateTone,
+  getParticipationStateLabel,
+} from "@/ui/giveaways/labels";
 import { Badge, buttonClasses, EmptyState } from "@/ui/primitives";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 
@@ -64,17 +71,18 @@ export default async function MyGiveawaysPage({
           </Link>
         </div>
 
-        <nav aria-label="我的活动分类" className="mb-4 flex gap-2">
+        <nav aria-label="我的活动分类" className="mb-4 flex flex-wrap gap-2">
           {TABS.map((t) => {
             const active = tab === t.key;
             return (
               <Link
                 key={t.key}
                 href={`/me/giveaways?tab=${t.key}`}
-                className={`rounded-[6px] border px-3.5 py-1.5 text-[14px] ${
+                aria-current={active ? "page" : undefined}
+                className={`of-press rounded-[var(--radius-control)] border px-3.5 py-1.5 text-[14px] no-underline ${
                   active
-                    ? "border-[var(--link)] bg-[var(--soft)] font-semibold text-[var(--link)]"
-                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                    ? "border-[var(--accent)] bg-[var(--soft)] font-semibold text-[var(--text)]"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
                 }`}
               >
                 {t.label}
@@ -111,10 +119,10 @@ export default async function MyGiveawaysPage({
                           {item.title}
                         </Link>
                         <Badge tone={item.state === "entered" ? "good" : item.state === "pending" ? "warn" : "neutral"}>
-                          {item.state === "pending" ? "待审未报名" : item.state}
+                          {item.state === "pending" ? "待审未报名" : getParticipationStateLabel(item.state)}
                         </Badge>
                       </div>
-                      <p className="mt-1 mb-0 text-[13px] text-[var(--muted)]">
+                      <p className="of-num mt-1 mb-0 text-[13px] text-[var(--muted)]">
                         {item.ticket ? `私有票号：${item.ticket}` : "暂无票号"}
                         {item.sourceFloor ? ` · 来源第 ${item.sourceFloor} 楼` : ""}
                         {item.reason ? ` · ${item.reason}` : ""}
@@ -145,10 +153,10 @@ export default async function MyGiveawaysPage({
                           >
                             {item.title}
                           </Link>
-                          <Badge tone="neutral">{item.state}</Badge>
-                          <Badge tone="link">{item.entryMode}</Badge>
+                          <Badge tone={getGiveawayStateTone(item.state)}>{getGiveawayStateLabel(item.state)}</Badge>
+                          <Badge tone="link">{getEntryModeLabel(item.entryMode)}</Badge>
                         </div>
-                        <p className="mt-1 mb-0 text-[13px] text-[var(--muted)]">
+                        <p className="of-num mt-1 mb-0 text-[13px] text-[var(--muted)]">
                           规则 v{item.rulesRevision} · 当前有效参与 {item.entryCount} 人
                         </p>
                       </div>
@@ -173,11 +181,11 @@ export default async function MyGiveawaysPage({
                       <div>
                         <div className="flex items-center gap-2">
                           <strong>{item.label}</strong>
-                          <Badge tone={item.status === "offered" ? "warn" : "good"}>
-                            {item.status}
+                          <Badge tone={item.status === "offered" ? "warn" : item.status === "expired" ? "danger" : "good"}>
+                            {getAwardStatusLabel(item.status)}
                           </Badge>
                         </div>
-                        <p className="mt-1 mb-0 text-[13px] text-[var(--muted)]">
+                        <p className="of-num mt-1 mb-0 text-[13px] text-[var(--muted)]">
                           {item.giveawayTitle} · 第 {item.round} 轮
                         </p>
                       </div>

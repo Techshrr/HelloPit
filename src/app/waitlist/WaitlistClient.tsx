@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { Button, Field, Input, Textarea } from "@/ui/primitives";
 
 export function WaitlistClient() {
@@ -62,13 +63,20 @@ export function WaitlistClient() {
         <div
           role="status"
           aria-live="polite"
-          className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-4 py-3 text-sm text-[var(--color-text)]"
+          className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3.5 py-3 text-[13px] leading-5 text-[var(--text)]"
         >
-          {doneMessage}
+          <CheckCircle2
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--good)]"
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span>{doneMessage}</span>
         </div>
-        <Link href="/" className="inline-block text-sm text-[var(--color-accent)] hover:underline">
-          返回首页
-        </Link>
+        <div className="border-t border-[var(--border)] pt-4 text-center text-[13px]">
+          <Link href="/" className="font-medium text-[var(--link)] no-underline hover:underline">
+            返回首页
+          </Link>
+        </div>
       </div>
     );
   }
@@ -89,7 +97,12 @@ export function WaitlistClient() {
         )}
       </Field>
 
-      <Field id="waitlist-reason" label="申请理由" required hint="至少 10 个字，简要介绍你感兴趣的话题">
+      <Field
+        id="waitlist-reason"
+        label="申请理由"
+        required
+        hint={`至少 10 个字，当前 ${reason.trim().length} / 500`}
+      >
         {(p) => (
           <Textarea
             {...p}
@@ -99,6 +112,7 @@ export function WaitlistClient() {
             maxLength={500}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
+            placeholder="简要介绍你感兴趣的话题或希望参与的讨论方向"
           />
         )}
       </Field>
@@ -107,21 +121,21 @@ export function WaitlistClient() {
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-md border border-[var(--color-danger-line)] bg-[var(--color-danger-soft)] px-3 py-2 text-sm text-[var(--color-danger)]"
+          className="rounded-[var(--radius-control)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-3 py-2 text-[13px] leading-5 text-[var(--danger)]"
         >
           {error}
         </div>
       )}
 
-      <Button type="submit" variant="primary" className="w-full" loading={loading}>
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
         提交候补申请
       </Button>
 
-      <div className="flex justify-between text-sm text-[var(--color-text-muted)]">
-        <Link href="/register" className="hover:text-[var(--color-text)] hover:underline">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]">
+        <Link href="/register" className="no-underline hover:text-[var(--text)] hover:underline">
           我有邀请码
         </Link>
-        <Link href="/login" className="hover:text-[var(--color-text)] hover:underline">
+        <Link href="/login" className="no-underline hover:text-[var(--text)] hover:underline">
           返回登录
         </Link>
       </div>

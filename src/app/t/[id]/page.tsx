@@ -184,6 +184,16 @@ export default async function TopicDetailPage({
   const topic = result.data;
   const basePath = `/t/${encodeURIComponent(topic.id)}`;
   const paginationQuery = onlyOp ? { only_op: "1" } : undefined;
+  const actualFloorRange =
+    topic.floors.length > 0
+      ? (() => {
+          const actualStart = topic.floors[0]!.floor;
+          const actualEnd = topic.floors[topic.floors.length - 1]!.floor;
+          return actualStart === actualEnd
+            ? `#${actualStart}`
+            : `#${actualStart}–#${actualEnd}`;
+        })()
+      : null;
 
   const actorForRoles = auth
     ? {
@@ -244,11 +254,11 @@ export default async function TopicDetailPage({
           <dt>回复数</dt>
           <dd className="of-num m-0 font-medium text-[var(--text)]">{topic.replyCount}</dd>
         </div>
-        {topic.floors.length > 0 ? (
+        {actualFloorRange ? (
           <div className="flex items-center justify-between gap-2">
             <dt>当前楼层区间</dt>
             <dd className="of-num m-0 text-[var(--text)]">
-              #{topic.floorStart}–#{topic.floorEnd}
+              {actualFloorRange}
             </dd>
           </div>
         ) : null}
@@ -513,9 +523,9 @@ export default async function TopicDetailPage({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
             <h2 className="of-num m-0 text-[15px] font-semibold text-[var(--text)]">
               {onlyOp ? "只看楼主回复" : `全部回复（${topic.replyCount}）`}
-              {topic.floors.length > 0 ? (
+              {actualFloorRange ? (
                 <span className="ml-2 text-[12px] font-normal text-[var(--muted)]">
-                  第 {topic.page} 页 · 楼层 #{topic.floorStart}–#{topic.floorEnd}
+                  第 {topic.page} 页 · 楼层 {actualFloorRange}
                 </span>
               ) : null}
             </h2>
@@ -531,7 +541,7 @@ export default async function TopicDetailPage({
           {topic.floors.length === 0 ? (
             onlyOp ? (
               <EmptyState
-                title="当前楼层区间内楼主没有发言"
+                title={`当前第 ${topic.page} 页区间 #${topic.floorStart}–#${topic.floorEnd} 内楼主没有发言`}
                 description="为保持固定楼号与原页码，空白页不重排楼层。"
                 action={
                   <>

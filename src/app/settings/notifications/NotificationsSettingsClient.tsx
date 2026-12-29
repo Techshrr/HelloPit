@@ -97,7 +97,7 @@ export function NotificationsSettingsClient({
   }
 
   return (
-    <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
+    <div className="of-panel p-5 sm:p-6">
       <h1 className="m-0 text-[20px] font-semibold text-[var(--text)]">邮件与通知</h1>
       <p className="m-0 mt-1 mb-5 text-[13px] text-[var(--muted)]">
         必要安全与治理通知始终发送；以下可选类别默认关闭，可按需开启。

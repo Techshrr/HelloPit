@@ -1347,6 +1347,19 @@ export async function executeModerationAction(params: {
   const targetType = params.targetType ?? "topic";
   const items: Array<{ id: string; ok: boolean; status: "succeeded" | "failed"; code?: string; message?: string }> = [];
 
+  // 在进入事务循环与 connect() 之前预读运行时配置，避免持连接期间二次借连接导致池死锁
+  const preloadedGrowthCfg =
+    targetType === "topic" && params.action === "approve"
+      ? await getEffectiveRuntimeSection("growth")
+      : null;
+  const [preloadedCommunityCfg, preloadedModCfg] =
+    targetType === "topic" && params.action === "pin"
+      ? await Promise.all([
+          getEffectiveRuntimeSection("community"),
+          getEffectiveRuntimeSection("moderators"),
+        ])
+      : [null, null];
+
   for (const id of params.ids) {
     const client = await getAppPool().connect();
     try {
@@ -1513,6 +1526,25 @@ export async function executeModerationAction(params: {
            VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'ok')`,
           [params.actor.id!, `comment.${params.action}`, `comment:${c.id}`, reason, JSON.stringify({ action: params.action }), params.requestId],
         );
+
+        // 审核/驳回/隐藏评论时同步关闭对应的待审/风控案件，避免滞留队列引发重复审核冲突
+        if (params.action === "approve" || params.action === "reject" || params.action === "hide") {
+          await client.query(
+            `UPDATE "cases"
+             SET "status" = 'resolved',
+                 "decision" = $2,
+                 "reason" = $3,
+                 "assignee_id" = $4,
+                 "lease_until" = NULL,
+                 "decided_at" = COALESCE("decided_at", $5),
+                 "version" = "version" + 1,
+                 "updated_at" = $5
+             WHERE "kind" IN ('risk_comment', 'turnstile_comment')
+               AND "resource_id" = $1
+               AND "status" IN ('open', 'claimed')`,
+            [c.id, params.action, reason, params.actor.id!, now],
+          );
+        }
 
         await client.query("COMMIT");
         items.push({ id, ok: true, status: "succeeded" });
@@ -1735,7 +1767,7 @@ export async function executeModerationAction(params: {
             ],
           );
 
-          const growthCfg = await getEffectiveRuntimeSection("growth");
+          const growthCfg = preloadedGrowthCfg!;
           const matureAt = new Date(now.getTime() + (growthCfg.events.matureHours ?? 24) * 3600_000);
           await client.query(
             `INSERT INTO "outbox"
@@ -1806,10 +1838,8 @@ export async function executeModerationAction(params: {
            WHERE "category_id" = $1 AND "pin_scope" = 'category' AND ("pin_until" IS NULL OR "pin_until" > $2) AND "id" <> $3`,
           [topic.category_id, now, topic.id],
         );
-        const [communityCfg, modCfg] = await Promise.all([
-          getEffectiveRuntimeSection("community"),
-          getEffectiveRuntimeSection("moderators"),
-        ]);
+        const communityCfg = preloadedCommunityCfg!;
+        const modCfg = preloadedModCfg!;
         const maxCategoryPins = communityCfg.maxPinCount ?? MAX_CATEGORY_PINS;
         const maxModPinDays = modCfg.maxPinDays ?? MAX_MOD_PIN_DAYS;
         if (Number(pinCnt.rows[0]?.cnt ?? 0) >= maxCategoryPins) {
@@ -1877,6 +1907,25 @@ export async function executeModerationAction(params: {
          VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'ok')`,
         [params.actor.id!, `topic.${params.action}`, `topic:${topic.id}`, reason, JSON.stringify({ action: params.action }), params.requestId],
       );
+
+      // 审核/驳回/隐藏主题时同步关闭对应的待审/风控案件，避免滞留队列引发重复审核冲突
+      if (params.action === "approve" || params.action === "reject" || params.action === "hide") {
+        await client.query(
+          `UPDATE "cases"
+           SET "status" = 'resolved',
+               "decision" = $2,
+               "reason" = $3,
+               "assignee_id" = $4,
+               "lease_until" = NULL,
+               "decided_at" = COALESCE("decided_at", $5),
+               "version" = "version" + 1,
+               "updated_at" = $5
+           WHERE "kind" IN ('risk_topic', 'turnstile_topic')
+             AND "resource_id" = $1
+             AND "status" IN ('open', 'claimed')`,
+          [topic.id, params.action, reason, params.actor.id!, now],
+        );
+      }
 
       await client.query("COMMIT");
       items.push({ id, ok: true, status: "succeeded" });

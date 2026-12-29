@@ -1,6 +1,9 @@
+import type { BadgeTone } from "@/ui/primitives";
 import type { AdminRole } from "./nav";
 
 export const ADMIN_PAGE_SIZE = 25;
+
+export type AdminBadgeTone = BadgeTone;
 
 export function roleLabel(role: string): string {
   switch (role) {
@@ -172,6 +175,413 @@ export const MOD_SCOPE_STATE_LABELS: Record<string, string> = {
   revoked: "已撤销",
   declined: "已拒绝",
 };
+
+export const USER_STATUS_LABELS: Record<string, string> = {
+  active: "正常",
+  pending: "待验证",
+  restricted: "受限",
+  banned: "封禁",
+  closing: "注销冷静期",
+  deleted: "已注销",
+  erased: "已注销",
+};
+
+export function userStatusLabel(status: string | null | undefined): string {
+  if (!status) return "未知";
+  return USER_STATUS_LABELS[status] ?? status;
+}
+
+export function userStatusTone(status: string | null | undefined): AdminBadgeTone {
+  switch (status) {
+    case "active":
+      return "good";
+    case "pending":
+    case "restricted":
+    case "closing":
+      return "warn";
+    case "banned":
+      return "danger";
+    case "deleted":
+    case "erased":
+    default:
+      return "neutral";
+  }
+}
+
+export const SETTINGS_STATE_LABELS: Record<string, string> = {
+  default: "默认",
+  draft: "草稿",
+  published: "已发布",
+  archived: "已归档",
+};
+
+export function settingsStateLabel(state: string | null | undefined): string {
+  if (!state) return "未知";
+  return SETTINGS_STATE_LABELS[state] ?? state;
+}
+
+export function settingsStateTone(state: string | null | undefined): AdminBadgeTone {
+  switch (state) {
+    case "published":
+      return "good";
+    case "draft":
+      return "warn";
+    case "archived":
+    case "default":
+    default:
+      return "neutral";
+  }
+}
+
+export function giveawayStateLabel(state: string | null | undefined): string {
+  if (!state) return "未知";
+  return GIVEAWAY_STATE_LABELS[state] ?? state;
+}
+
+export function giveawayStateTone(state: string | null | undefined): AdminBadgeTone {
+  if (!state) return "neutral";
+  return GIVEAWAY_STATE_TONES[state] ?? "neutral";
+}
+
+export const GIVEAWAY_ENTRY_MODE_LABELS: Record<string, string> = {
+  button: "按钮报名",
+  comment: "评论报名",
+  phrase: "口令报名",
+  keyword: "关键词报名",
+};
+
+export function giveawayEntryModeLabel(mode: string | null | undefined): string {
+  if (!mode) return "未知";
+  return GIVEAWAY_ENTRY_MODE_LABELS[mode] ?? mode;
+}
+
+export const AWARD_STATUS_LABELS: Record<string, string> = {
+  pending: "待发放",
+  offered: "待领奖",
+  claimed: "已领奖",
+  confirmed: "已确认",
+  shipped: "已发货",
+  fulfilled: "已履约",
+  delivered: "已送达",
+  unclaimed: "未领取",
+  declined: "已放弃",
+  expired: "已过期",
+  forfeited: "已放弃",
+  replaced: "已递补",
+  cancelled: "已取消",
+  revoked: "已撤销",
+};
+
+export function awardStatusLabel(status: string | null | undefined): string {
+  if (!status) return "未知";
+  return AWARD_STATUS_LABELS[status] ?? status;
+}
+
+export function awardStatusTone(status: string | null | undefined): AdminBadgeTone {
+  switch (status) {
+    case "claimed":
+    case "confirmed":
+    case "shipped":
+    case "fulfilled":
+    case "delivered":
+      return "good";
+    case "offered":
+    case "pending":
+    case "unclaimed":
+      return "warn";
+    case "replaced":
+      return "link";
+    case "cancelled":
+    case "revoked":
+      return "danger";
+    case "declined":
+    case "expired":
+    case "forfeited":
+    default:
+      return "neutral";
+  }
+}
+
+export function caseStatusLabel(status: string | null | undefined): string {
+  if (!status) return "未知";
+  const extra: Record<string, string> = {
+    pending_review: "待审核",
+    resolved: "已处理",
+    dismissed: "已驳回",
+  };
+  return CASE_STATUS_LABELS[status] ?? extra[status] ?? status;
+}
+
+export function caseStatusTone(status: string | null | undefined): AdminBadgeTone {
+  switch (status) {
+    case "open":
+    case "pending_review":
+      return "warn";
+    case "claimed":
+      return "link";
+    case "decided":
+    case "resolved":
+      return "good";
+    case "appealed":
+      return "accent";
+    case "dismissed":
+    case "closed":
+    default:
+      return "neutral";
+  }
+}
+
+export const APPEAL_STATUS_LABELS: Record<string, string> = {
+  open: "待复核",
+  pending: "待复核",
+  submitted: "待复核",
+  claimed: "复核中",
+  reviewing: "复核中",
+  uphold: "维持原判",
+  upheld: "维持原判",
+  rejected: "已驳回",
+  overturn: "已改判",
+  overturned: "已改判",
+  approved: "已通过",
+  withdrawn: "已撤回",
+  resolved: "已结案",
+  closed: "已结案",
+};
+
+export function appealStatusLabel(status: string | null | undefined): string {
+  if (!status) return "未知";
+  return APPEAL_STATUS_LABELS[status] ?? status;
+}
+
+export function appealStatusTone(status: string | null | undefined): AdminBadgeTone {
+  switch (status) {
+    case "open":
+    case "pending":
+    case "submitted":
+      return "warn";
+    case "claimed":
+    case "reviewing":
+      return "link";
+    case "overturn":
+    case "overturned":
+    case "approved":
+      return "good";
+    case "rejected":
+      return "danger";
+    case "uphold":
+    case "upheld":
+    case "withdrawn":
+    case "resolved":
+    case "closed":
+    default:
+      return "neutral";
+  }
+}
+
+export const JOB_STATUS_LABELS: Record<string, string> = {
+  queued: "排队中",
+  pending: "待执行",
+  leased: "执行中",
+  running: "执行中",
+  processing: "处理中",
+  succeeded: "已完成",
+  completed: "已完成",
+  done: "已完成",
+  retry: "等待重试",
+  retry_wait: "等待重试",
+  retrying: "重试中",
+  failed: "失败",
+  dead: "死信",
+  dead_letter: "死信",
+  paused: "已暂停",
+  cancelled: "已取消",
+  canceled: "已取消",
+};
+
+export function jobStatusLabel(status: string | null | undefined): string {
+  if (!status) return "未知";
+  return JOB_STATUS_LABELS[status] ?? status;
+}
+
+export function jobStatusTone(status: string | null | undefined): AdminBadgeTone {
+  switch (status) {
+    case "succeeded":
+    case "completed":
+    case "done":
+      return "good";
+    case "leased":
+    case "running":
+    case "processing":
+      return "link";
+    case "retry":
+    case "retry_wait":
+    case "retrying":
+    case "paused":
+      return "warn";
+    case "failed":
+    case "dead":
+    case "dead_letter":
+      return "danger";
+    case "queued":
+    case "pending":
+    case "cancelled":
+    case "canceled":
+    default:
+      return "neutral";
+  }
+}
+
+export const PRIVACY_STATUS_LABELS: Record<string, string> = {
+  pending: "待处理",
+  requested: "已申请",
+  processing: "处理中",
+  running: "处理中",
+  cooling: "冷静期",
+  grace: "冷静期",
+  scheduled: "已排期",
+  ready: "已就绪",
+  completed: "已完成",
+  done: "已完成",
+  expired: "已过期",
+  cancelled: "已取消",
+  canceled: "已取消",
+  failed: "失败",
+};
+
+export function privacyStatusLabel(status: string | null | undefined): string {
+  if (!status) return "未知";
+  return PRIVACY_STATUS_LABELS[status] ?? status;
+}
+
+export function privacyStatusTone(status: string | null | undefined): AdminBadgeTone {
+  switch (status) {
+    case "ready":
+    case "completed":
+    case "done":
+      return "good";
+    case "processing":
+    case "running":
+      return "link";
+    case "pending":
+    case "requested":
+    case "cooling":
+    case "grace":
+    case "scheduled":
+      return "warn";
+    case "failed":
+      return "danger";
+    case "expired":
+    case "cancelled":
+    case "canceled":
+    default:
+      return "neutral";
+  }
+}
+
+export const PRIVACY_KIND_LABELS: Record<string, string> = {
+  export: "数据导出",
+  data_export: "数据导出",
+  delete: "账号注销",
+  deletion: "账号注销",
+  account_deletion: "账号注销",
+  closure: "账号注销",
+  rectification: "信息更正",
+  consent: "隐私同意",
+};
+
+export function privacyKindLabel(kind: string | null | undefined): string {
+  if (!kind) return "未知";
+  return PRIVACY_KIND_LABELS[kind] ?? kind;
+}
+
+export const INVITE_STATUS_LABELS: Record<string, string> = {
+  unused: "可用",
+  active: "可用",
+  available: "可用",
+  used: "已使用",
+  redeemed: "已使用",
+  expired: "已过期",
+  revoked: "已作废",
+  pending: "待审核",
+  verified: "已验证",
+  approved: "已通过",
+  declined: "已拒绝",
+  rejected: "已拒绝",
+};
+
+export function inviteStatusLabel(status: string | null | undefined): string {
+  if (!status) return "未知";
+  return INVITE_STATUS_LABELS[status] ?? status;
+}
+
+export function inviteStatusTone(status: string | null | undefined): AdminBadgeTone {
+  switch (status) {
+    case "unused":
+    case "active":
+    case "available":
+    case "approved":
+      return "good";
+    case "verified":
+      return "link";
+    case "pending":
+      return "warn";
+    case "revoked":
+    case "declined":
+    case "rejected":
+      return "danger";
+    case "used":
+    case "redeemed":
+    case "expired":
+    default:
+      return "neutral";
+  }
+}
+
+export const TASK_EVENT_LABELS: Record<string, string> = {
+  profile: "完善个人资料",
+  first_topic: "发布首个主题",
+  check_today: "完成每日签到",
+  save_today: "收藏社区内容",
+  useful_answers: "获得有用回答",
+  days_30: "累计活跃 30 天",
+};
+
+export function taskEventLabel(event: string | null | undefined): string {
+  if (!event) return "未知";
+  return TASK_EVENT_LABELS[event] ?? event;
+}
+
+export const TASK_PERIOD_LABELS: Record<string, string> = {
+  once: "一次性",
+  day: "每日",
+  lifetime: "终身成就",
+};
+
+export function taskPeriodLabel(period: string | null | undefined): string {
+  if (!period) return "未知";
+  return TASK_PERIOD_LABELS[period] ?? period;
+}
+
+export const UPGRADE_STATE_LABELS: Record<string, string> = {
+  pending: "待预检",
+  checking: "预检中",
+  checked: "预检通过",
+  check_failed: "预检失败",
+  backing_up: "备份中",
+  migrating: "迁移中",
+  switching: "切换中",
+  verifying: "探针校验中",
+  succeeded: "升级成功",
+  failed: "升级失败",
+  rolling_back: "回滚中",
+  rolled_back: "已回滚",
+  maintenance: "维护态",
+};
+
+export function upgradeStateLabel(state: string | null | undefined): string {
+  if (!state) return "未知";
+  return UPGRADE_STATE_LABELS[state] ?? state;
+}
 
 export function buildAdminQuery(
   params: Record<string, string | number | undefined | null>,

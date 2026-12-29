@@ -23,7 +23,7 @@ function createManagedPool(
     connectionString,
     max: role === "app" ? 15 : 4,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 15_000,
     ...extra,
   });
 

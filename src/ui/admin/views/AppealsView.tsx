@@ -22,7 +22,36 @@ import {
 } from "@/ui/primitives";
 import { AdminPageHeader } from "../AdminPageHeader";
 import { ReasonConfirmDialog } from "../ReasonConfirmDialog";
-import { ADMIN_PAGE_SIZE, CASE_KIND_LABELS, formatShortDate } from "../format";
+import {
+  ADMIN_PAGE_SIZE,
+  CASE_KIND_LABELS,
+  appealStatusLabel,
+  appealStatusTone,
+  formatShortDate,
+  type AdminBadgeTone,
+} from "../format";
+
+function renderAppealStatusLabel(status: string): string {
+  switch (status) {
+    case "submitted":
+      return "待复核";
+    case "resolved":
+      return "已裁决";
+    default:
+      return appealStatusLabel(status);
+  }
+}
+
+function renderAppealStatusTone(status: string): AdminBadgeTone {
+  switch (status) {
+    case "submitted":
+      return "warn";
+    case "resolved":
+      return "good";
+    default:
+      return appealStatusTone(status);
+  }
+}
 
 interface AppealRow {
   id: string;
@@ -44,12 +73,6 @@ interface AppealPage {
   hasMore: boolean;
   total: number;
 }
-
-const APPEAL_STATUS_LABELS: Record<string, string> = {
-  submitted: "待复核",
-  reviewing: "复核中",
-  resolved: "已裁决",
-};
 
 export function AppealsView() {
   const router = useRouter();
@@ -201,32 +224,34 @@ export function AppealsView() {
             <TableBody>
               {items.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="of-num font-mono">#{row.id}</TableCell>
-                  <TableCell className="of-num">
+                  <TableCell className="of-num whitespace-nowrap font-mono">#{row.id}</TableCell>
+                  <TableCell className="of-num whitespace-nowrap">
                     <div>#{row.caseId}</div>
                     <div className="text-[12px] text-[var(--muted)]">
                       {CASE_KIND_LABELS[row.caseKind] ?? row.caseKind}
                     </div>
                   </TableCell>
-                  <TableCell className="max-w-[360px]">
-                    <p className="m-0 line-clamp-2 text-[13px] text-[var(--text)]">{row.statement}</p>
+                  <TableCell className="min-w-[200px] max-w-[360px]">
+                    <p className="m-0 line-clamp-2 text-[13px] text-[var(--text)]" title={row.statement}>
+                      {row.statement}
+                    </p>
                   </TableCell>
-                  <TableCell>
-                    <Badge tone={row.status === "submitted" ? "warn" : row.status === "resolved" ? "good" : "link"}>
-                      {APPEAL_STATUS_LABELS[row.status] ?? row.status}
+                  <TableCell className="whitespace-nowrap">
+                    <Badge tone={renderAppealStatusTone(row.status)}>
+                      {renderAppealStatusLabel(row.status)}
                     </Badge>
                   </TableCell>
-                  <TableCell>
-                    {row.result === "overturn"
+                  <TableCell className="whitespace-nowrap">
+                    {row.result === "overturn" || row.result === "overturned"
                       ? "已改判"
-                      : row.result === "uphold"
+                      : row.result === "uphold" || row.result === "upheld"
                         ? "维持原判"
                         : "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-[12px] text-[var(--muted)]">
                     {formatShortDate(row.createdAt)}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     {row.status !== "resolved" ? (
                       <div className="flex items-center gap-1.5">
                         <Button

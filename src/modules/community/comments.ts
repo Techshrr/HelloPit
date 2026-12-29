@@ -100,7 +100,11 @@ export async function createComment(params: {
   }
 
   const now = params.now ?? new Date();
-  const communityCfg = await getEffectiveRuntimeSection("community");
+  const [communityCfg, moderationCfg, featuresCfg] = await Promise.all([
+    getEffectiveRuntimeSection("community"),
+    getEffectiveRuntimeSection("moderation"),
+    getEffectiveRuntimeSection("features"),
+  ]);
   const repliesPerPage = communityCfg.repliesPerPage ?? REPLIES_PER_PAGE;
   const rendered = await renderMarkdown(bodyMd, { appUrl: params.appUrl, isPreview: false });
 
@@ -176,6 +180,8 @@ export async function createComment(params: {
       appUrl: params.appUrl,
       remoteIp: params.remoteIp ?? null,
       now,
+      preloadedModeration: moderationCfg,
+      preloadedFeatures: featuresCfg,
     });
     const targetStatus: "published" | "pending_review" =
       params.initialStatus === "pending_review" ? "pending_review" : riskResult.effectiveStatus;
@@ -431,6 +437,8 @@ export async function publishPendingComment(params: {
   appUrl?: string;
 }): Promise<ReplyWriteDto> {
   const now = params.now ?? new Date();
+  const pubCommunityCfg = await getEffectiveRuntimeSection("community");
+  const pubPageSize = pubCommunityCfg.repliesPerPage ?? REPLIES_PER_PAGE;
   const client = await getAppPool().connect();
 
   try {
@@ -575,8 +583,6 @@ export async function publishPendingComment(params: {
           [cm.parent_id],
         )
       : { rows: [] as Array<{ author_id: string }> };
-    const pubCommunityCfg = await getEffectiveRuntimeSection("community");
-    const pubPageSize = pubCommunityCfg.repliesPerPage ?? REPLIES_PER_PAGE;
     await dispatchCommentNotifications(client, {
       topicId,
       topicTitle: topic.title,

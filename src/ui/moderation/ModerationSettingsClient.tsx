@@ -96,7 +96,7 @@ export function ModerationSettingsClient({
       </div>
 
       {!mfaEnabled ? (
-        <div className="rounded-[var(--radius-card)] border border-amber-300 bg-amber-50 p-4 text-[14px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="rounded-[var(--radius-panel)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-4 text-[14px] text-[var(--warn-text)]">
           你尚未启用二步验证（TOTP），暂时无法接受版主任命或续期。请先前往{" "}
           <Link href="/settings/security" className="font-medium underline">
             账号安全
@@ -107,7 +107,7 @@ export function ModerationSettingsClient({
 
       <section className="of-panel p-4 text-[13px] text-[var(--muted)] space-y-1">
         <div className="flex items-center gap-2 font-medium text-[var(--text)]">
-          <ShieldCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+          <ShieldCheck className="h-4 w-4 text-[var(--good)]" strokeWidth={1.8} aria-hidden="true" />
           <span>版主规范要点</span>
         </div>
         <ul className="list-disc pl-5 space-y-0.5">
@@ -118,12 +118,12 @@ export function ModerationSettingsClient({
       </section>
 
       {error ? (
-        <div role="alert" className="rounded-[var(--radius-card)] border border-red-300 bg-red-50 px-4 py-3 text-[14px] text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+        <div role="alert" className="rounded-[var(--radius-panel)] border border-[var(--danger-border)] bg-[var(--danger-soft)] px-4 py-3 text-[14px] text-[var(--danger)]">
           {error}
         </div>
       ) : null}
       {notice ? (
-        <div role="status" className="rounded-[var(--radius-card)] border border-emerald-300 bg-emerald-50 px-4 py-3 text-[14px] text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+        <div role="status" className="rounded-[var(--radius-panel)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-4 py-3 text-[14px] text-[var(--mod-text)]">
           {notice}
         </div>
       ) : null}

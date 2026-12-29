@@ -223,6 +223,35 @@ function assertSafeHtmlOutput(html: string): void {
   }
 }
 
+function deriveBrandInitial(siteName: string): string {
+  const first = Array.from(siteName.trim())[0];
+  return (first || "O").toUpperCase();
+}
+
+function buildPreheader(body: string): string {
+  const normalized = body.replace(/\s+/g, " ").trim();
+  const chars = Array.from(normalized);
+  if (chars.length <= 90) return normalized;
+  return `${chars.slice(0, 89).join("")}…`;
+}
+
+function buildSecurityNote(
+  templateId: MailTemplateId,
+  optional: boolean,
+  resolvedPath: string,
+): string {
+  if (resolvedPath.includes("#token=")) {
+    return "此链接包含一次性安全令牌，请勿转发给他人。若非本人操作，可忽略此邮件并检查账号安全设置。";
+  }
+  if (templateId === "invite_sent" || templateId === "waitlist_approved") {
+    return "专属邀请链接仅供受邀人使用，请勿公开张贴或转发他人。";
+  }
+  if (!optional) {
+    return "此为账号安全、治理或系统必要通知。站务不会通过邮件索取你的密码或验证码。";
+  }
+  return "此为可选社区通知，你可随时通过底部链接调整通知频率或退订。";
+}
+
 /**
  * 安全双格式邮件渲染器（严格遵循 docs/10-mail.md）：
  * 1. 仅接受 41 个封闭枚举模板 ID
@@ -291,12 +320,19 @@ export function renderMailTemplate(input: RenderMailInput): RenderedMail {
   }
   const footer = footerParts.join("\n");
 
+  const preheader = buildPreheader(body);
+  const brandInitial = deriveBrandInitial(siteName);
+  const securityNote = buildSecurityNote(input.template, entry.optional, resolvedPath);
+
   const shellFields: Record<string, string> = {
     siteName,
+    brandInitial,
+    preheader,
     subject,
     body,
     cta,
     url,
+    securityNote,
     footer,
   };
 

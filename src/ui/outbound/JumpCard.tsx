@@ -1,4 +1,5 @@
 import * as React from "react";
+import { AlertTriangle, CircleAlert, Clock, ExternalLink, ShieldAlert } from "lucide-react";
 import type { OutboundClassification } from "@/modules/outbound/classify";
 import { CopyHostButton } from "./CopyHostButton";
 import { OutboundReportForm } from "./OutboundReportForm";
@@ -19,7 +20,7 @@ function DomainHighlight({
   allowCopy: boolean;
 }) {
   return (
-    <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3 text-left">
+    <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-4 py-3 text-left">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
           {isIdn ? (
@@ -83,39 +84,39 @@ export function JumpCard({
 
   let title = `即将离开 ${siteName}`;
   let lead = "你将前往以下网站，请核对域名。对方网站有自己的隐私和使用规则。";
-  let iconBg = "bg-[var(--accent-soft)] text-[var(--accent)]";
-  let iconChar = "↗";
+  let iconBg = "border border-[var(--op-border)] bg-[var(--op-bg)] text-[var(--op-text)]";
+  let iconNode: React.ReactNode = <ExternalLink className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />;
 
   if (isWarn) {
     title = "请再次核对目标";
     lead = "该链接存在以下需要特别注意的情况，请确认无误后再继续访问。";
-    iconBg = "bg-amber-500/15 text-amber-700 dark:text-amber-300";
-    iconChar = "!";
+    iconBg = "border border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]";
+    iconNode = <AlertTriangle className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />;
   } else if (isBlocked) {
     title = "此链接已被限制";
     lead = "根据站点安全策略，此目标域名暂不允许通过跳转页访问。";
-    iconBg = "bg-[var(--danger-soft,rgba(220,38,38,0.12))] text-[var(--danger)]";
-    iconChar = "×";
+    iconBg = "border border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]";
+    iconNode = <ShieldAlert className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />;
   } else if (status === "invalid") {
     title = "链接格式不正确";
     lead = "该地址未通过安全校验（可能缺少协议、包含敏感参数、私网地址或额外参数）。";
-    iconBg = "bg-[var(--surface-2)] text-[var(--muted)]";
-    iconChar = "!";
+    iconBg = "border border-[var(--border)] bg-[var(--soft)] text-[var(--muted)]";
+    iconNode = <CircleAlert className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />;
   } else if (status === "expired") {
     title = "链接已失效，请从原文重新打开";
     lead = "临时跳转引用已超过有效期或不存在，无法继续解析原目标。";
-    iconBg = "bg-[var(--surface-2)] text-[var(--muted)]";
-    iconChar = "○";
+    iconBg = "border border-[var(--border)] bg-[var(--soft)] text-[var(--muted)]";
+    iconNode = <Clock className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />;
   } else if (status === "unavailable") {
     title = "来源内容已不可见";
     lead = sourceUnavailableMessage ?? "原内容已删除、隐藏或已编辑，旧链接引用已失效。";
-    iconBg = "bg-[var(--surface-2)] text-[var(--muted)]";
-    iconChar = "○";
+    iconBg = "border border-[var(--border)] bg-[var(--soft)] text-[var(--muted)]";
+    iconNode = <CircleAlert className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />;
   } else if (status === "policy_unavailable") {
     title = "暂时无法核对链接";
     lead = "策略核验服务暂时不可用，请稍后重试或返回原页面。";
-    iconBg = "bg-amber-500/15 text-amber-700 dark:text-amber-300";
-    iconChar = "!";
+    iconBg = "border border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]";
+    iconNode = <AlertTriangle className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />;
   }
 
   const hostAscii = classification?.hostAscii ?? "";
@@ -126,14 +127,14 @@ export function JumpCard({
   return (
     <section
       aria-labelledby="jump-title"
-      className="w-full max-w-[560px] rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm sm:p-6"
+      className="of-panel w-full max-w-[560px] p-5 sm:p-6"
     >
       <div className="mb-4 flex flex-col items-start gap-3">
         <div
           aria-hidden="true"
-          className={`flex h-10 w-10 items-center justify-center rounded-full text-[18px] font-semibold ${iconBg}`}
+          className={`flex h-10 w-10 items-center justify-center rounded-full ${iconBg}`}
         >
-          {iconChar}
+          {iconNode}
         </div>
         <div className="min-w-0 space-y-1">
           <h1 id="jump-title" className="m-0 text-[20px] font-semibold leading-7 text-[var(--text)]">
@@ -177,7 +178,7 @@ export function JumpCard({
 
           {/* 警告原因列表（HTTP 明文 / IDN / 短链 / 规则警示，可同时展示多项） */}
           {isWarn && classification.reasons.length > 0 ? (
-            <ul className="m-0 list-disc space-y-1 rounded-[var(--radius-control)] border border-amber-500/40 bg-amber-500/10 py-2.5 pr-3.5 pl-7 text-[13px] text-amber-900 dark:text-amber-200">
+            <ul className="m-0 list-disc space-y-1 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] py-2.5 pr-3.5 pl-7 text-[13px] text-[var(--warn-text)]">
               {classification.reasons.map((item) => (
                 <li key={item}>{item}</li>
               ))}
@@ -197,7 +198,7 @@ export function JumpCard({
           <input type="hidden" name="challenge" value={challenge!} />
 
           {isWarn ? (
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-3 text-[13px] text-[var(--text)]">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3.5 py-3 text-[13px] text-[var(--text)]">
               <input
                 type="checkbox"
                 name="acknowledged"
@@ -213,13 +214,13 @@ export function JumpCard({
             <a
               href={backHref}
               autoFocus
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-4 text-[14px] font-medium text-[var(--text)] no-underline hover:bg-[var(--surface-2)] sm:w-auto sm:flex-1"
+              className="of-press of-hover-surface inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-4 text-[14px] font-medium text-[var(--text)] no-underline sm:w-auto sm:flex-1"
             >
               {backLabel}
             </a>
             <button
               type="submit"
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)] px-4 text-[14px] font-medium text-white hover:opacity-95 sm:w-auto sm:flex-1"
+              className="of-press of-hover-dim inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)] px-4 text-[14px] font-medium text-[var(--on)] cursor-pointer sm:w-auto sm:flex-1"
             >
               继续访问
             </button>
@@ -230,14 +231,14 @@ export function JumpCard({
           <a
             href={backHref}
             autoFocus
-            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-4 text-[14px] font-medium text-[var(--text)] no-underline hover:bg-[var(--surface-2)] sm:w-auto sm:flex-1"
+            className="of-press of-hover-surface inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-4 text-[14px] font-medium text-[var(--text)] no-underline sm:w-auto sm:flex-1"
           >
             {backLabel}
           </a>
           {status === "policy_unavailable" && refId ? (
             <a
               href={`/jump/${encodeURIComponent(refId)}`}
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)] px-4 text-[14px] font-medium text-white no-underline hover:opacity-95 sm:w-auto sm:flex-1"
+              className="of-press of-hover-dim inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent)] px-4 text-[14px] font-medium text-[var(--on)] no-underline sm:w-auto sm:flex-1"
             >
               重试核验
             </a>
