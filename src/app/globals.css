@@ -895,9 +895,14 @@ pre,
   font-size: 13px;
 }
 
-/* 零内联 style 安全策略下优先用浏览器原生 MathML 渲染公式 */
-.of-prose .katex-html {
-  display: none;
+/* 零内联 style 安全策略下优先用浏览器原生 MathML 渲染公式（显式覆盖 .katex-display > .katex > .katex-html 高优先级规则） */
+.of-prose .katex-html,
+.of-prose .katex-display > .katex > .katex-html {
+  display: none !important;
+}
+
+.of-prose .katex-display {
+  margin: 0;
 }
 
 .of-prose .katex-mathml {

@@ -116,10 +116,10 @@ export function SiteBrand({
       data-brand-name="true"
       title={safeName}
       className={cn(
-        "min-w-0 font-bold tracking-[-0.02em] text-[var(--text)] [overflow-wrap:anywhere]",
+        "min-w-0 font-bold tracking-[-0.02em] text-[var(--text)]",
         compact
-          ? "text-[16px] leading-5 whitespace-nowrap"
-          : "text-[15px] leading-5 max-[419px]:whitespace-nowrap sm:text-[19px] sm:leading-6 sm:line-clamp-2",
+          ? "truncate text-[16px] leading-5"
+          : "text-[15px] leading-5 max-[419px]:truncate sm:text-[19px] sm:leading-6 sm:line-clamp-2 sm:[overflow-wrap:anywhere]",
       )}
     >
       {compact ? (
@@ -191,7 +191,7 @@ export function SiteBrand({
   ) : (
     <span
       data-brand-text-mode="true"
-      className="inline-flex min-w-0 max-w-[min(320px,62vw)] items-center gap-2"
+      className="inline-flex min-w-0 max-w-full overflow-hidden items-center gap-2"
     >
       {renderMark()}
       {renderText()}
