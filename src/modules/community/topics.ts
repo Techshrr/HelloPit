@@ -15,7 +15,9 @@ import { persistRiskSignal } from "@/modules/moderation/scoring";
 import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import { enqueueNotification } from "@/modules/notifications/service";
 import { recordTaskEvent } from "@/modules/tasks/service";
+import { createWorkDraftForTopic } from "@/modules/works/versions";
 import type { TopicDto } from "@/contracts/forum";
+import type { TopicWorkDraftInput } from "@/contracts/works";
 import {
   assertMandatoryConsentsAccepted,
   createRiskReviewCase,
@@ -238,6 +240,7 @@ export interface CreateTopicInput {
   draftVersion?: number;
   signals?: unknown;
   turnstile?: string | null;
+  work?: TopicWorkDraftInput;
 }
 
 /**
@@ -339,6 +342,22 @@ export async function createTopic(params: {
 
     const topicId = insertRes.rows[0]!.id;
     const version = Number(insertRes.rows[0]!.version);
+
+    // 可选互动作品扩展草稿（默认普通讨论无此字段；受 works && workSubmissions 双开关门控）
+    if (params.input.work) {
+      if (!featuresCfg.works || !featuresCfg.workSubmissions) {
+        throw new AppError("FORBIDDEN", {
+          message: "当前站点未开启互动作品投稿功能",
+        });
+      }
+      await createWorkDraftForTopic(client, {
+        topicId,
+        actorId,
+        draft: params.input.work,
+        appUrl: params.appUrl,
+        now,
+      });
+    }
 
     // 持久化四维风控评分信号
     await persistRiskSignal(client, {

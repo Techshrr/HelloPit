@@ -589,6 +589,28 @@ export const OUTBOX_EVENT_MAP: Readonly<Record<string, EventMapping>> = {
     idempotencyStrategy: "notifications(recipient_id, event_key) + 幂等过期清理 + deliveries",
     deadLetterPolicy: DEFAULT_DLQ,
   },
+
+  // ── 互动作品安全扫描与版本发布（work_media） ─────────────────────────────
+  "work_media.scan": {
+    kind: "work_media.scan",
+    producers: ["src/modules/works/service.ts"],
+    eventType: "platform",
+    consumers: ["work_media"],
+    sideEffects: "调用 ClamdScannerAdapter 扫描原件 -> Sharp 去 EXIF 重编码派生副本 -> 二次扫描 -> 入待审或标记失败分类",
+    retryPolicy: DEFAULT_RETRY,
+    idempotencyStrategy: "work_media_assets 状态机校验 + digest 查重 + deliveries(event_id, consumer)",
+    deadLetterPolicy: DEFAULT_DLQ,
+  },
+  "work.version_published": {
+    kind: "work.version_published",
+    producers: ["src/modules/works/versions.ts"],
+    eventType: "content",
+    consumers: ["work_media"],
+    sideEffects: "同步关联主题搜索索引并向被回应建议者发送不含原始体验输入的合并幂等站内通知",
+    retryPolicy: DEFAULT_RETRY,
+    idempotencyStrategy: "notifications(recipient_id, event_key) + deliveries(event_id, consumer)",
+    deadLetterPolicy: DEFAULT_DLQ,
+  },
 };
 
 export function getEventMapping(kind: string): EventMapping | undefined {

@@ -30,10 +30,10 @@ export interface MemberGrowthCardProps {
  * - 绝不自动触发签到，必须由本人进入或点击
  */
 export function MemberGrowthCard({ summary, features, className }: MemberGrowthCardProps) {
-  const showGrowth = features?.growth !== false;
-  const showCheckin = features?.checkin !== false;
-  const showTasks = features?.tasks !== false;
-  const showRankings = features?.rankings !== false;
+  const showGrowth = features?.growth === true;
+  const showCheckin = features?.checkin === true;
+  const showTasks = features?.tasks === true;
+  const showRankings = features?.rankings === true;
 
   if (!showGrowth && !showCheckin && !showTasks && !showRankings) {
     return null;

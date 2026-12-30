@@ -8,16 +8,37 @@ import type { PublicUserProfileResult } from "@/modules/account/profile";
 import { Badge, buttonClasses, DualPagination, EmptyState, LevelBadge, RoleTag } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
 
+const WORK_KIND_LABELS: Record<string, string> = {
+  tool: "工具",
+  agent: "Agent",
+  game: "游戏",
+  simulator: "模拟器",
+  miniprogram: "小程序",
+  app: "应用",
+};
+
+const WORK_DELIVERY_LABELS: Record<string, string> = {
+  local_module: "站内受控模块",
+  interactive_demo: "本地互动演示",
+  prerecorded: "预录演示",
+  rule_demo: "规则示例",
+  external_web: "外部网站",
+  intro_only: "图文介绍",
+};
+
 export function PublicProfileClient({
   profile,
   isSelf,
+  worksEnabled = false,
 }: {
   profile: PublicUserProfileResult;
   isSelf: boolean;
+  worksEnabled?: boolean;
 }) {
   const joinedDate = profile.joinedAt.slice(0, 10);
   const basePath = `/u/${encodeURIComponent(profile.username)}`;
-  const isPaginatedTab = profile.tab === "topics" || profile.tab === "comments";
+  const isPaginatedTab =
+    profile.tab === "topics" || profile.tab === "comments" || profile.tab === "works";
   const pagination = resolvePaginationState({
     page: profile.page,
     pageSize: profile.pageSize,
@@ -26,6 +47,7 @@ export function PublicProfileClient({
   const tabs: ReadonlyArray<{ key: PublicUserProfileResult["tab"]; label: string }> = [
     { key: "topics", label: "公开主题" },
     { key: "comments", label: "公开回复" },
+    ...(worksEnabled ? [{ key: "works" as const, label: "作品" }] : []),
     { key: "badges", label: "徽章" },
   ];
 
@@ -253,6 +275,65 @@ export function PublicProfileClient({
                     <p className="m-0 text-[14px] leading-6 text-[var(--muted)] [overflow-wrap:anywhere]">
                       {cm.excerpt}
                     </p>
+                  </li>
+                ))}
+              </ul>
+              {pagination.displayTotalPages > 1 ? (
+                <DualPagination
+                  page={pagination.page}
+                  totalPages={pagination.displayTotalPages}
+                  basePath={basePath}
+                  query={{ tab: profile.tab }}
+                  variant="bottom"
+                />
+              ) : null}
+            </div>
+          )
+        ) : profile.tab === "works" ? (
+          (profile.works ?? []).length === 0 ? (
+            <EmptyState
+              title="暂无公开作品"
+              description="该用户还没有已发布且可见的作品。"
+            />
+          ) : (
+            <div className="of-panel overflow-hidden">
+              <ul className="m-0 list-none divide-y divide-[var(--border)] p-0">
+                {(profile.works ?? []).map((work) => (
+                  <li key={work.id} className="of-hover-row flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/t/${work.topicId}`}
+                          className="text-[15px] font-medium leading-6 text-[var(--text)] of-hover-link [overflow-wrap:anywhere]"
+                        >
+                          {work.title}
+                        </Link>
+                        <Badge tone="neutral">{work.versionLabel}</Badge>
+                        <Badge tone="link">{WORK_KIND_LABELS[work.kind] ?? work.kind}</Badge>
+                        <Badge tone={work.delivery === "external_web" ? "warn" : "neutral"}>
+                          {WORK_DELIVERY_LABELS[work.delivery] ?? work.delivery}
+                        </Badge>
+                      </div>
+                      <p className="m-0 text-[13px] leading-5 text-[var(--muted)] [overflow-wrap:anywhere]">
+                        {work.tagline}
+                      </p>
+                      <div className="of-num flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] text-[var(--muted)]">
+                        <span>赞 {work.likes}</span>
+                        {work.publishedAt ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{work.publishedAt.slice(0, 10)}</span>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                    <Link
+                      href={`/t/${work.topicId}#replies`}
+                      aria-label={`${work.replyCount} 条回复`}
+                      className="of-num inline-flex min-w-[36px] shrink-0 items-center justify-center rounded-[6px] bg-[var(--soft)] px-2 py-0.5 text-[13px] font-medium text-[var(--text)] of-hover-link"
+                    >
+                      {work.replyCount}
+                    </Link>
                   </li>
                 ))}
               </ul>

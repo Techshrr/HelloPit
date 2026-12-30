@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
 import { buttonClasses, useToast } from "@/ui/primitives";
+import { ExperienceCitationBar, type ExperienceSnapshot } from "@/ui/works";
 
 export interface CiteCodeEventDetail {
   topicId: string;
@@ -47,6 +48,7 @@ export function ReplyComposerClient({
   topicId,
   isAuthenticated,
   locked,
+  registrationAvailable = false,
   parentId,
   parentFloor,
   onClearParent,
@@ -54,6 +56,7 @@ export function ReplyComposerClient({
   topicId: string;
   isAuthenticated: boolean;
   locked: boolean;
+  registrationAvailable?: boolean;
   parentId?: string;
   parentFloor?: number;
   onClearParent?: () => void;
@@ -69,6 +72,7 @@ export function ReplyComposerClient({
   const [insertRequest, setInsertRequest] = React.useState<{ seq: number; text: string } | null>(
     null,
   );
+  const [citedExperience, setCitedExperience] = React.useState<ExperienceSnapshot | null>(null);
   const insertSeqRef = React.useRef(0);
 
   // 监听楼层卡片触发的「回复 #N」自定义事件，避免将整页改为 Client Component
@@ -124,11 +128,30 @@ export function ReplyComposerClient({
       }
     };
 
+    // 监听作品体验记录派发的「引用到回复」自定义事件（冻结快照，不随新一局变化）
+    const onCiteExperience = (event: Event) => {
+      const custom = event as CustomEvent<{ topicId: string; snapshot: ExperienceSnapshot }>;
+      if (!custom.detail || custom.detail.topicId !== topicId) return;
+      if (!isAuthenticated || locked) {
+        push({
+          tone: "info",
+          title: locked
+            ? "当前主题已锁定，无法附加体验引用"
+            : "请先登录后再附加体验引用（登录后请重新选择本地记录）",
+        });
+        return;
+      }
+      setCitedExperience(custom.detail.snapshot);
+      push({ tone: "success", title: "已附加体验参数快照，回复正文不会被覆盖" });
+    };
+
     window.addEventListener("openforum:reply-to", onSelectParent);
     window.addEventListener("openforum:cite-code", onCiteCode);
+    window.addEventListener("openforum:cite-experience", onCiteExperience);
     return () => {
       window.removeEventListener("openforum:reply-to", onSelectParent);
       window.removeEventListener("openforum:cite-code", onCiteCode);
+      window.removeEventListener("openforum:cite-experience", onCiteExperience);
     };
   }, [topicId, isAuthenticated, locked, push]);
 
@@ -151,12 +174,14 @@ export function ReplyComposerClient({
           >
             登录回复
           </Link>
-          <Link
-            href="/register"
-            className={buttonClasses({ variant: "secondary", size: "sm" })}
-          >
-            注册账号
-          </Link>
+          {registrationAvailable ? (
+            <Link
+              href="/register"
+              className={buttonClasses({ variant: "secondary", size: "sm" })}
+            >
+              注册账号
+            </Link>
+          ) : null}
         </div>
       </div>
     );
@@ -187,6 +212,12 @@ export function ReplyComposerClient({
           </button>
         ) : null}
       </div>
+
+      <ExperienceCitationBar
+        citation={citedExperience}
+        onRemove={() => setCitedExperience(null)}
+        disabled={submitting}
+      />
 
       <MarkdownEditor
         key={draftContext}
@@ -221,6 +252,7 @@ export function ReplyComposerClient({
               aiAssisted,
               assetIds,
               ...(effectiveParentId ? { parentId: effectiveParentId } : {}),
+              ...(citedExperience ? { experience: citedExperience.input } : {}),
               ...(draftId ? { draftId } : {}),
               ...(draftVersion > 0 ? { draftVersion } : {}),
             },
@@ -234,6 +266,7 @@ export function ReplyComposerClient({
           }
 
           setActiveParent(null);
+          setCitedExperience(null);
           if (res.data.status === "pending_review") {
             push({
               tone: "info",

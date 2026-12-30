@@ -109,8 +109,7 @@ export function TopicAuthorToolbar({
   const handleAppendSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
-    const trimmed = appendBody.trim();
-    if (!trimmed) {
+    if (!appendBody.trim()) {
       setNotice({ tone: "error", text: "追加说明不能为空" });
       return;
     }
@@ -121,7 +120,8 @@ export function TopicAuthorToolbar({
         remainingToday: number;
       }>(`/api/topics/${topicId}/updates`, {
         method: "POST",
-        body: { body: trimmed },
+        // 正文原样提交，保留首行缩进、Tab 与硬换行
+        body: { body: appendBody },
       });
       if (!res.ok) {
         // 失败保留用户输入（R006）

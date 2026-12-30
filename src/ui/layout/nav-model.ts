@@ -344,7 +344,7 @@ export function getCommandPaletteLinks(
       group: "create",
       label: "发布作品",
       hint: "进入作品提交页",
-      href: "/works/new",
+      href: "/new?type=work",
       iconKey: "publish-work",
       keywords: ["发布作品", "提交作品", "上传作品", "works", "submit"],
     });
@@ -395,7 +395,7 @@ export function getCommandPaletteLinks(
         group: "browse",
         label: "官方示例",
         hint: "浏览示范作品",
-        href: "/discover?tab=samples",
+        href: "/samples",
         iconKey: "samples",
         keywords: ["示例", "官方", "样板", "模板", "samples", "demo"],
       });
@@ -438,7 +438,7 @@ export function getCommandPaletteLinks(
       group: "personal",
       label: "最近体验",
       hint: "查看最近浏览或运行的作品",
-      href: "/works?tab=recent",
+      href: "/works",
       iconKey: "recent",
       keywords: ["最近", "体验", "历史", "运行", "recent"],
     });

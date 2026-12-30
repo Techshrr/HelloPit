@@ -37,21 +37,10 @@ export default async function EditTopicPage({
     notFound();
   }
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   const blocked = topic.locked || Boolean(topic.acceptedId);
 
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/">
       <main id="main-content" className="of-container max-w-[980px] py-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>

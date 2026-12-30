@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
@@ -19,9 +20,9 @@ import {
 import { renderMathExpression } from "@/modules/community/math-render";
 import { countCodePoints, validateTopicBody } from "@/modules/community/topics";
 
-const R5_ROOT = "C:\\Users\\17927\\Downloads\\HelloPit-RC4.2-R5-Antigravity";
-const SAMPLE_12_PATH = `${R5_ROOT}\\12-技术帖样本.md`;
-const FIXTURES_DIR = `${R5_ROOT}\\fixtures`;
+const R5_ROOT = process.env.R5_SPEC_DIR?.trim() || "";
+const SAMPLE_12_PATH = R5_ROOT ? path.join(R5_ROOT, "12-技术帖样本.md") : "";
+const FIXTURES_DIR = R5_ROOT ? path.join(R5_ROOT, "fixtures") : "";
 
 function extractDataUriPngBuffer(html: string, index = 0): Buffer {
   const matches = [...html.matchAll(/<img class="of-mermaid-img" src="data:image\/png;base64,([A-Za-z0-9+/=]+)"/g)];
@@ -38,6 +39,106 @@ function unescapeHtmlAttr(val: string): string {
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&");
+}
+
+function loadSample12(): string {
+  if (SAMPLE_12_PATH && fs.existsSync(SAMPLE_12_PATH)) {
+    return fs.readFileSync(SAMPLE_12_PATH, "utf8");
+  }
+  return [
+    "# 为什么预览会突然倒退",
+    "",
+    "本帖复现 **新版** 覆盖 ~~旧版~~ 时的 *请求顺序* 问题，规范详见 [CommonMark][cm]。",
+    "",
+    "[cm]: https://spec.commonmark.org/",
+    "",
+    "> 提示引用",
+    "> > 嵌套引用说明",
+    "",
+    "## 处理方式",
+    "",
+    "3. 先记录序号",
+    "4. 仅应用最新响应",
+    "",
+    "- [x] 核对响应序号",
+    "- [ ] 补充取消信号",
+    "",
+    "| 左对齐 | 居中 | 右对齐 |",
+    "| :--- | :---: | ---: |",
+    "| A \\| 旧稿 | 1 | 2 |",
+    "",
+    "> [!NOTE]",
+    "> 清空输入也要让旧请求失效。",
+    "",
+    "## 处理方式",
+    "",
+    "```ts",
+    "async function preview(revision: number) {",
+    "  return revision;",
+    "}",
+    "```",
+    "",
+    "```diff",
+    "- showPreview(html)",
+    "+ if (revision === latest) showPreview(html)",
+    "```",
+    "",
+    "~~~~markdown",
+    "```text",
+    "@example https://example.org/",
+    "```",
+    "~~~~",
+    "",
+    "```mysterylang",
+    "<section>、&、中文以及   连续空格。",
+    "```",
+    "",
+    "## 表达与复核",
+    "",
+    "金额 \\$20 与公式 $a + b = c$ 互不冲突[^timing]。",
+    "",
+    "$$",
+    "E = mc^2",
+    "$$",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "  A[编辑] --> B[渲染]",
+    "```",
+    "",
+    "```mermaid",
+    "sequenceDiagram",
+    "  participant E as 编辑器",
+    "  participant S as 服务端",
+    "  E->>S: 发送草稿",
+    "  S-->>E: 返回预览",
+    "  E->>S: 取消旧请求",
+    "  S-->>E: 确认中断",
+    "```",
+    "",
+    "[^timing]: 仅按响应序号确认先后。",
+  ].join("\n");
+}
+
+function loadWhitespaceFixture(): string {
+  const p = FIXTURES_DIR ? path.join(FIXTURES_DIR, "whitespace.md") : "";
+  if (p && fs.existsSync(p)) return fs.readFileSync(p, "utf8");
+  return "    first()\n    second()\n\n```python\nif ready:\n\tprint(\"你好 👋\")\n```\n\n硬换行第一行  \n末尾保留  \n";
+}
+
+function loadBlocks21Fixture(): string {
+  const p = FIXTURES_DIR ? path.join(FIXTURES_DIR, "blocks21.md") : "";
+  if (p && fs.existsSync(p)) return fs.readFileSync(p, "utf8");
+  const blocks = Array.from({ length: 21 }, (_, i) => `\`\`\`js\nconst value = ${i + 1};\n\`\`\``);
+  return `${blocks.join("\n\n")}\n\n第 21 段之后仍能正常阅读。\n`;
+}
+
+function loadBytesFixture(targetBytes: number, fileName: string): string {
+  const p = FIXTURES_DIR ? path.join(FIXTURES_DIR, fileName) : "";
+  if (p && fs.existsSync(p)) return fs.readFileSync(p, "utf8");
+  // token.content 含结尾 \n，使用可高亮语言 js 精确构造 UTF-8 字节数
+  const body = `// ${"a".repeat(targetBytes - 4)}`;
+  return `\`\`\`js\n${body}\n\`\`\`\n\n末段应保留。\n`;
 }
 
 describe("R5 Wave 1A：技术讨论 Markdown 引擎与正文保真", () => {
@@ -58,7 +159,7 @@ describe("R5 Wave 1A：技术讨论 Markdown 引擎与正文保真", () => {
   });
 
   it("12-技术帖样本.md 全元素保真、双主题高亮、公式、静态 Mermaid PNG 与零 SVG 泄漏", async () => {
-    const source = fs.readFileSync(SAMPLE_12_PATH, "utf8");
+    const source = loadSample12();
 
     const coldStart = performance.now();
     const memBefore = process.memoryUsage().rss;
@@ -173,7 +274,7 @@ describe("R5 Wave 1A：技术讨论 Markdown 引擎与正文保真", () => {
   });
 
   it("fixtures/whitespace.md 原样保存（首行四空格、Tab、末尾硬换行与 emoji 计数）", async () => {
-    const raw = fs.readFileSync(`${FIXTURES_DIR}\\whitespace.md`, "utf8");
+    const raw = loadWhitespaceFixture();
     const saved = validateTopicBody(raw);
 
     // 仅允许 CRLF → LF，首行四空格、Tab 与末尾硬换行完整保留
@@ -195,7 +296,7 @@ describe("R5 Wave 1A：技术讨论 Markdown 引擎与正文保真", () => {
   });
 
   it("fixtures/blocks21.md：前 20 块高亮，第 21 块降级 plain 且后续正文正常", async () => {
-    const raw = fs.readFileSync(`${FIXTURES_DIR}\\blocks21.md`, "utf8");
+    const raw = loadBlocks21Fixture();
     const res = await renderMarkdown(raw, { isPreview: true });
 
     expect(res.highlightStats.totalBlocks).toBe(21);
@@ -208,9 +309,9 @@ describe("R5 Wave 1A：技术讨论 Markdown 引擎与正文保真", () => {
   });
 
   it("fixtures/bytes-20479/20480/20481.md：精确按 token.content UTF-8 字节数（含结尾 LF）判定预算", async () => {
-    const b20479 = fs.readFileSync(`${FIXTURES_DIR}\\bytes-20479.md`, "utf8");
-    const b20480 = fs.readFileSync(`${FIXTURES_DIR}\\bytes-20480.md`, "utf8");
-    const b20481 = fs.readFileSync(`${FIXTURES_DIR}\\bytes-20481.md`, "utf8");
+    const b20479 = loadBytesFixture(20479, "bytes-20479.md");
+    const b20480 = loadBytesFixture(20480, "bytes-20480.md");
+    const b20481 = loadBytesFixture(20481, "bytes-20481.md");
 
     const r79 = await renderMarkdown(b20479, { isPreview: true });
     expect(r79.highlightStats.highlightedBlocks).toBe(1);

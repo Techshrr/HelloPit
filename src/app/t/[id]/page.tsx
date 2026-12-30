@@ -43,6 +43,17 @@ import { getActiveTopicGiveaway } from "@/modules/giveaways/service";
 import { getMyGiveawayParticipation } from "@/modules/giveaways/participation";
 import { getTopicActions, listTopicUpdates } from "@/modules/topic-roles/service";
 import { GiveawayEntryCard, TopicAuthorToolbar } from "@/ui/giveaways";
+import {
+  FeedbackTimeline,
+  WorkDetailPanel,
+  type CommentFeedbackData,
+  type WorkDetailData,
+} from "@/ui/works";
+import {
+  getWorkDetail,
+  listExperiencesForComments,
+  listWorkFeedbackTimelines,
+} from "@/modules/works";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 import {
   buildCanonicalUrl,
@@ -118,20 +129,9 @@ export default async function TopicDetailPage({
   const onlyOpRaw = Array.isArray(sp.only_op) ? sp.only_op[0] : sp.only_op;
   const onlyOp = onlyOpRaw === "1";
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   if (!pageParsed.ok) {
     return (
-      <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+      <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/">
         <div className="of-container py-8">
           <div className="of-panel">
             <ErrorState
@@ -169,7 +169,7 @@ export default async function TopicDetailPage({
         : `/t/${encodeURIComponent(id)}${onlyOp ? "?only_op=1" : ""}`;
 
     return (
-      <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+      <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/">
         <div className="of-container py-8">
           <div className="of-panel">
             <ErrorState
@@ -223,13 +223,105 @@ export default async function TopicDetailPage({
       }
     : null;
 
-  const [topicUpdates, activeGiveaway, viewerActions] = await Promise.all([
-    listTopicUpdates(topic.id).catch(() => []),
-    getActiveTopicGiveaway(topic.id).catch(() => null),
-    actorForRoles
-      ? getTopicActions({ topicId: topic.id, actor: actorForRoles }).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  const worksEnabled = Boolean(brand.config.features.works);
+  const workRuntimeEnabled = worksEnabled && Boolean(brand.config.features.workRuntime);
+  const requestedVersionLabel = Array.isArray(sp.version) ? sp.version[0] : sp.version;
+  const visibleCommentIds = topic.floors
+    .filter((entry) => entry.available)
+    .map((entry) => entry.id);
+
+  const [topicUpdates, activeGiveaway, viewerActions, workDetailRaw, experienceMap] =
+    await Promise.all([
+      listTopicUpdates(topic.id).catch(() => []),
+      getActiveTopicGiveaway(topic.id).catch(() => null),
+      actorForRoles
+        ? getTopicActions({ topicId: topic.id, actor: actorForRoles }).catch(() => null)
+        : Promise.resolve(null),
+      getWorkDetail({
+        topicId: topic.id,
+        actor: actorForRoles ?? { id: null, role: "guest" as const },
+      }).catch(() => null),
+      listExperiencesForComments(visibleCommentIds).catch(() => new Map()),
+    ]);
+
+  const feedbackByCommentId = new Map<string, CommentFeedbackData>();
+  if (workDetailRaw) {
+    const versionLabelMap = new Map(workDetailRaw.versions.map((v) => [v.id, v.label]));
+    const timelines = await listWorkFeedbackTimelines(workDetailRaw.id).catch(() => []);
+    for (const fb of timelines) {
+      feedbackByCommentId.set(fb.commentId, {
+        id: fb.id,
+        commentId: fb.commentId,
+        workId: workDetailRaw.id,
+        originVersionId: fb.originVersionId,
+        originVersionLabel: fb.originVersionId
+          ? (versionLabelMap.get(fb.originVersionId) ?? null)
+          : null,
+        authorState: fb.authorState,
+        authorNote: fb.authorNote,
+        releases: fb.releases.map((rel) => ({
+          id: `${fb.id}-${rel.workVersionId}`,
+          workVersionId: rel.workVersionId,
+          versionLabel: rel.versionLabel,
+          releaseNote: rel.releaseNote,
+          reviewerResult: rel.reviewerResult,
+          reviewerNote: rel.reviewerNote,
+          reviewedAt: rel.reviewedAt,
+          versionHref: `${basePath}?version=${encodeURIComponent(rel.versionLabel)}`,
+        })),
+      });
+    }
+  }
+
+  const workPanelData: WorkDetailData | null = workDetailRaw
+    ? {
+        id: workDetailRaw.id,
+        topicId: workDetailRaw.topicId,
+        kind: workDetailRaw.kind,
+        displayStatus: workDetailRaw.displayStatus,
+        currentVersionId: workDetailRaw.currentVersionId,
+        disabledReason: workDetailRaw.disabledReason,
+        allowedActions: {
+          canRun: workDetailRaw.allowedActions.canRun,
+          canOpenExternal: workDetailRaw.allowedActions.canOpenExternal,
+        },
+        moduleControl: workDetailRaw.moduleControl,
+        badges: workDetailRaw.badges,
+        versions: workDetailRaw.versions.map((v) => ({
+          id: v.id,
+          label: v.label,
+          tagline: v.tagline,
+          changeNote: v.changeNote,
+          ask: v.ask,
+          privacyNote: v.privacyNote,
+          runtimeNote: v.runtimeNote,
+          delivery: v.delivery,
+          moduleKey: v.moduleKey,
+          externalUrl: v.externalUrl,
+          externalHostAscii: v.externalHostAscii,
+          externalRequiresLogin: v.externalRequiresLogin,
+          externalVerifiedAt: v.externalVerifiedAt,
+          externalReputationStatus: v.externalReputationStatus,
+          externalGuard: v.externalGuard
+            ? {
+                allowed: v.externalGuard.allowed,
+                reasonCode: v.externalGuard.reasonCode,
+                reason: v.externalGuard.reason,
+                reputationLabel: v.externalGuard.reputationLabel,
+              }
+            : null,
+          manifest: v.manifest,
+          coverAssetId: v.coverAssetId,
+          coverUrl: v.coverUrl,
+          coverAlt: v.coverAlt,
+          mediaAssetIds: v.mediaAssetIds,
+          reviewState: v.reviewState,
+          revokedAt: v.revokedAt,
+          revokedReason: v.revokedReason,
+          publishedAt: v.publishedAt,
+        })),
+      }
+    : null;
 
   const myParticipation =
     activeGiveaway && actorForRoles
@@ -304,7 +396,7 @@ export default async function TopicDetailPage({
   );
 
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/">
       <DetailShell toc={topic.toc} asideExtra={asideExtra}>
         {/* 待审提示（仅作者可见） */}
         {topic.status === "pending_review" ? (
@@ -485,6 +577,22 @@ export default async function TopicDetailPage({
             </div>
           </div>
         </article>
+
+        {workPanelData ? (
+          worksEnabled ? (
+            <WorkDetailPanel
+              work={workPanelData}
+              initialVersionLabel={
+                typeof requestedVersionLabel === "string" ? requestedVersionLabel : null
+              }
+              workRuntimeEnabled={workRuntimeEnabled}
+            />
+          ) : (
+            <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--soft)] px-4 py-3 text-[13px] text-[var(--muted)]">
+              互动作品扩展当前已暂停，下方讨论与历史记录仍保持可读。
+            </div>
+          )
+        ) : null}
 
         {activeGiveaway ? (
           <GiveawayEntryCard
@@ -696,11 +804,36 @@ export default async function TopicDetailPage({
                       </div>
                     </div>
 
+                    {(() => {
+                      const exp = experienceMap.get(entry.id);
+                      if (!exp) return null;
+                      return (
+                        <div className="mb-2.5 flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--muted)]">
+                          <Badge tone="neutral">用户自报</Badge>
+                          <span className="of-num font-medium text-[var(--text)]">
+                            {exp.versionLabel}
+                          </span>
+                          <span className="of-num [overflow-wrap:anywhere]">{exp.summaryText}</span>
+                        </div>
+                      );
+                    })()}
+
                     <ProseWithCopy
                       html={entry.bodyHtml}
                       topicId={topic.id}
                       revision={topic.version}
                     />
+
+                    {workPanelData && worksEnabled ? (
+                      <FeedbackTimeline
+                        className="mt-2.5"
+                        commentId={entry.id}
+                        topicId={topic.id}
+                        feedback={feedbackByCommentId.get(entry.id) ?? null}
+                        canDecide={topic.viewerIsOp && !topic.locked}
+                        canRetest={isSelfReply && Boolean(feedbackByCommentId.get(entry.id))}
+                      />
+                    ) : null}
 
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
                       <ReactionActionBar
@@ -758,6 +891,7 @@ export default async function TopicDetailPage({
           topicId={topic.id}
           isAuthenticated={Boolean(auth)}
           locked={topic.locked}
+          registrationAvailable={brand.registrationAvailable}
         />
 
         {/* 返回原阅读位置 + 跨设备阅读进度追踪 */}

@@ -67,6 +67,19 @@ export interface PublicCommentItem {
   publishedAt: string | null;
 }
 
+export interface PublicWorkItem {
+  id: string;
+  topicId: string;
+  title: string;
+  kind: string;
+  delivery: string;
+  versionLabel: string;
+  tagline: string;
+  publishedAt: string | null;
+  likes: number;
+  replyCount: number;
+}
+
 /**
  * 公开空间 DTO（严格白名单投影）：
  * 严禁包含 email、email_key、IP、邀请人、设备、会话、mail_prefs、password_hash 等私有字段。
@@ -88,20 +101,22 @@ export interface PublicUserProfileResult {
   };
   moderatedCategories: PublicScopeChip[];
   joinedAt: string;
-  tab: "topics" | "comments" | "badges" | "giveaways";
+  tab: "topics" | "comments" | "badges" | "giveaways" | "works";
   page: number;
   pageSize: number;
   hasMore: boolean;
   total: number;
   topics: PublicTopicItem[];
   comments: PublicCommentItem[];
+  works?: PublicWorkItem[];
 }
 
 export async function getPublicUserProfile(params: {
   username: string;
-  tab?: "topics" | "comments" | "badges" | "giveaways";
+  tab?: "topics" | "comments" | "badges" | "giveaways" | "works";
   page?: number;
   pageSize?: number;
+  worksEnabled?: boolean;
 }): Promise<PublicUserProfileResult> {
   const pool = getAppPool();
   const normalizedUsername = params.username.trim().toLowerCase();
@@ -214,6 +229,7 @@ export async function getPublicUserProfile(params: {
 
   let topics: PublicTopicItem[] = [];
   let comments: PublicCommentItem[] = [];
+  let works: PublicWorkItem[] = [];
   let hasMore = false;
   let total = badgeRes.rows.length;
 
@@ -309,6 +325,76 @@ export async function getPublicUserProfile(params: {
     }));
   } else if (tab === "giveaways") {
     total = 0;
+  } else if (tab === "works") {
+    if (params.worksEnabled !== true) {
+      total = 0;
+      hasMore = false;
+      works = [];
+    } else {
+      const [countRes, workRes] = await Promise.all([
+        pool.query<{ count: string }>(
+          `SELECT COUNT(*)::text AS count
+           FROM "works" w
+           INNER JOIN "topics" t ON t."id" = w."topic_id"
+           INNER JOIN "work_versions" wv ON wv."id" = w."current_version_id"
+           WHERE t."author_id" = $1
+             AND t."status" = 'published'
+             AND w."display_status" = 'published'
+             AND w."current_version_id" IS NOT NULL
+             AND wv."review_state" = 'approved'`,
+          [user.id],
+        ),
+        pool.query<{
+          id: string;
+          topic_id: string;
+          title: string;
+          kind: string;
+          delivery: string;
+          version_label: string;
+          tagline: string;
+          published_at: Date | null;
+          likes: string;
+          reply_count: string;
+        }>(
+          `SELECT
+             w."id"::text,
+             w."topic_id"::text,
+             t."title",
+             w."kind",
+             wv."delivery",
+             wv."label" AS version_label,
+             wv."tagline",
+             COALESCE(wv."published_at", t."published_at") AS published_at,
+             t."likes"::text,
+             t."reply_count"::text
+           FROM "works" w
+           INNER JOIN "topics" t ON t."id" = w."topic_id"
+           INNER JOIN "work_versions" wv ON wv."id" = w."current_version_id"
+           WHERE t."author_id" = $1
+             AND t."status" = 'published'
+             AND w."display_status" = 'published'
+             AND w."current_version_id" IS NOT NULL
+             AND wv."review_state" = 'approved'
+           ORDER BY COALESCE(wv."published_at", t."published_at") DESC NULLS LAST, w."id" DESC
+           LIMIT $2 OFFSET $3`,
+          [user.id, pageSize, offset],
+        ),
+      ]);
+      total = Number(countRes.rows[0]?.count ?? "0");
+      hasMore = offset + workRes.rows.length < total;
+      works = workRes.rows.map((r) => ({
+        id: r.id,
+        topicId: r.topic_id,
+        title: r.title,
+        kind: r.kind,
+        delivery: r.delivery,
+        versionLabel: r.version_label,
+        tagline: r.tagline,
+        publishedAt: r.published_at ? r.published_at.toISOString() : null,
+        likes: Number(r.likes),
+        replyCount: Number(r.reply_count),
+      }));
+    }
   }
 
   return {
@@ -333,6 +419,7 @@ export async function getPublicUserProfile(params: {
     total,
     topics,
     comments,
+    ...(tab === "works" ? { works } : {}),
   };
 }
 

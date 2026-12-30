@@ -1,5 +1,15 @@
 import { z } from "zod";
 import {
+  AdminWorkControlRequestSchema,
+  AdminWorkReviewRequestSchema,
+  CreateWorkVersionRequestSchema,
+  SubmitWorkVersionRequestSchema,
+  TopicReadStateRequestSchema,
+  WorkFeedbackRequestSchema,
+  WorkRetestRequestSchema,
+  WorksListQuerySchema,
+} from "./works";
+import {
   type AccessLevel,
   BatchSchema,
   DoneSchema,
@@ -236,7 +246,8 @@ export type ContractTag =
   | "outbound"
   | "moderators"
   | "topic_author"
-  | "comment_draw";
+  | "comment_draw"
+  | "works";
 
 export type ResponseFormat =
   | "json"
@@ -524,6 +535,24 @@ const RAW_ENTRIES: ContractEntry[] = [
   { operationId: "get_giveaways_id_participation", method: "GET", path: "/giveaways/{id}/participation", tag: "comment_draw", permission: "U", summary: "本人参与状态及原楼", requiresCsrf: false, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Participation", paramsSchema: IdParamSchema, responseSchema: ParticipationSchema },
   { operationId: "get_admin_giveaways_id_snapshots", method: "GET", path: "/admin/giveaways/{id}/snapshots", tag: "comment_draw", permission: "A", summary: "查看审计快照", requiresCsrf: false, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Page", paramsSchema: IdParamSchema, querySchema: PageQuerySchema, responseSchema: GenericPageSchema },
   { operationId: "post_admin_giveaways_id_review_entry", method: "POST", path: "/admin/giveaways/{id}/review-entry", tag: "comment_draw", permission: "A", summary: "按复核案件处理争议资格", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: true, responseFormat: "json", responseSchemaName: "Write", paramsSchema: IdParamSchema, requestSchema: ReviewGiveawayEntryRequestSchema, responseSchema: WriteSchema },
+
+  // ================= works & reading (RC.4.2 R5, 16) =================
+  { operationId: "post_topics_id_read_state", method: "POST", path: "/topics/{id}/read-state", tag: "forum", permission: "U", summary: "上报跨设备阅读进度", requiresCsrf: true, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Record", paramsSchema: IdParamSchema, requestSchema: TopicReadStateRequestSchema, responseSchema: GenericRecordSchema },
+  { operationId: "get_works", method: "GET", path: "/works", tag: "works", permission: "G", summary: "公开作品列表", requiresCsrf: false, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Page", querySchema: WorksListQuerySchema, responseSchema: GenericPageSchema },
+  { operationId: "get_works_id", method: "GET", path: "/works/{id}", tag: "works", permission: "G", summary: "作品详情与可用动作", requiresCsrf: false, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Record", paramsSchema: IdParamSchema, responseSchema: GenericRecordSchema },
+  { operationId: "patch_works_id", method: "PATCH", path: "/works/{id}", tag: "works", permission: "A", summary: "管理精选或停用状态", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Write", paramsSchema: IdParamSchema, responseSchema: WriteSchema },
+  { operationId: "post_works_id_versions", method: "POST", path: "/works/{id}/versions", tag: "works", permission: "U", summary: "创建作品新版本草稿", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Write", paramsSchema: IdParamSchema, requestSchema: CreateWorkVersionRequestSchema, responseSchema: WriteSchema },
+  { operationId: "post_work_versions_id_submit", method: "POST", path: "/work-versions/{id}/submit", tag: "works", permission: "U", summary: "提交版本审核", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Write", paramsSchema: IdParamSchema, requestSchema: SubmitWorkVersionRequestSchema, responseSchema: WriteSchema },
+  { operationId: "post_work_versions_id_review", method: "POST", path: "/work-versions/{id}/review", tag: "works", permission: "M", summary: "独立审核或暂停撤销", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Write", paramsSchema: IdParamSchema, requestSchema: AdminWorkReviewRequestSchema, responseSchema: WriteSchema },
+  { operationId: "post_work_versions_id_retests", method: "POST", path: "/work-versions/{id}/retests", tag: "works", permission: "U", summary: "原反馈者提交复测", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Record", paramsSchema: IdParamSchema, requestSchema: WorkRetestRequestSchema, responseSchema: GenericRecordSchema },
+  { operationId: "get_work_versions_id_runtime_status", method: "GET", path: "/work-versions/{id}/runtime-status", tag: "works", permission: "G", summary: "查询版本实时运行许可", requiresCsrf: false, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Record", paramsSchema: IdParamSchema, responseSchema: GenericRecordSchema },
+  { operationId: "post_work_media", method: "POST", path: "/work-media", tag: "works", permission: "U", summary: "私有隔离上传作品图片", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Record", responseSchema: GenericRecordSchema },
+  { operationId: "get_work_media_id", method: "GET", path: "/work-media/{id}", tag: "works", permission: "G", summary: "读取已审派生图片", requiresCsrf: false, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "image", responseSchemaName: "Bin", paramsSchema: IdParamSchema },
+  { operationId: "delete_work_media_id", method: "DELETE", path: "/work-media/{id}", tag: "works", permission: "U", summary: "删除未占用作品图片", requiresCsrf: true, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Done", paramsSchema: IdParamSchema, responseSchema: DoneSchema },
+  { operationId: "post_comments_id_feedback", method: "POST", path: "/comments/{id}/feedback", tag: "works", permission: "U", summary: "作品作者标记建议状态", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Record", paramsSchema: IdParamSchema, requestSchema: WorkFeedbackRequestSchema, responseSchema: GenericRecordSchema },
+  { operationId: "get_admin_works", method: "GET", path: "/admin/works", tag: "works", permission: "M", summary: "五栏安全审核队列", requiresCsrf: false, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Page", responseSchema: GenericPageSchema },
+  { operationId: "get_admin_works_controls", method: "GET", path: "/admin/works/controls", tag: "works", permission: "M", summary: "查看应急停用控制列表", requiresCsrf: false, requiresIdempotency: false, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Page", responseSchema: GenericPageSchema },
+  { operationId: "post_admin_works_controls", method: "POST", path: "/admin/works/controls", tag: "works", permission: "A", summary: "应急停用或恢复", requiresCsrf: true, requiresIdempotency: true, requiresIfMatch: false, responseFormat: "json", responseSchemaName: "Write", requestSchema: AdminWorkControlRequestSchema, responseSchema: WriteSchema },
 ];
 
 export const CONTRACT_REGISTRY: readonly ContractEntry[] = Object.freeze(RAW_ENTRIES);

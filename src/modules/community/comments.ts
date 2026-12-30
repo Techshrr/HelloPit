@@ -9,7 +9,9 @@ import {
 import type { DbQueryable } from "@/modules/identity/session";
 import { bindAssetLinks } from "@/modules/media/service";
 import { persistRiskSignal } from "@/modules/moderation/scoring";
+import { validateAndInsertCommentExperience } from "@/modules/works/experience";
 import type { CommentDto, ReplyWriteDto } from "@/contracts/forum";
+import type { CommentExperienceInput } from "@/contracts/works";
 import type { JoinByReply, ParticipationDto } from "@/contracts/roles";
 import {
   finalizeCommentGiveawayEntry,
@@ -69,6 +71,7 @@ export interface CreateCommentInput {
   draftId?: string;
   draftVersion?: number;
   participation?: JoinByReply;
+  experience?: CommentExperienceInput;
   signals?: unknown;
   turnstile?: string | null;
 }
@@ -238,6 +241,15 @@ export async function createComment(params: {
         });
       }
 
+      if (params.input.experience) {
+        await validateAndInsertCommentExperience(client, {
+          commentId,
+          topicId: topic.id,
+          experience: params.input.experience,
+          now,
+        });
+      }
+
       if (assetIds.length > 0) {
         await bindAssetLinks(client, {
           assetIds,
@@ -327,6 +339,15 @@ export async function createComment(params: {
         commentVersion: version,
         commentStatus: "published",
         assignedFloor,
+      });
+    }
+
+    if (params.input.experience) {
+      await validateAndInsertCommentExperience(client, {
+        commentId,
+        topicId: topic.id,
+        experience: params.input.experience,
+        now,
       });
     }
 

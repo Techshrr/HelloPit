@@ -1,0 +1,83 @@
+export {
+  default as PaperWingGame,
+  type PaperWingExperienceInput,
+  type PaperWingGameProps,
+  type PaperWingManifestProps,
+} from "./PaperWingGame";
+
+export {
+  default as TideLabSim,
+  computeTidePeak,
+  type TideLabExperienceInput,
+  type TideLabManifestProps,
+  type TideLabRestoreRequest,
+  type TideLabSimProps,
+} from "./TideLabSim";
+
+export {
+  default as NotePickAgent,
+  type NotePickAgentProps,
+  type NotePickExperienceInput,
+} from "./NotePickAgent";
+
+export {
+  default as ColorKeepTool,
+  type ColorKeepExperienceInput,
+  type ColorKeepManifestProps,
+  type ColorKeepRestoreRequest,
+  type ColorKeepToolProps,
+} from "./ColorKeepTool";
+
+export {
+  default as InteractiveDemoRunner,
+  type InteractiveDemoExperienceInput,
+  type InteractiveDemoRunnerProps,
+} from "./InteractiveDemoRunner";
+
+export {
+  StepDemoEditor,
+  createDefaultDemoManifest,
+  validateInteractiveDemoManifest,
+  type StepDemoEditorProps,
+  type StepMediaOption,
+} from "./StepDemoEditor";
+
+export {
+  WorkMediaDropzone,
+  type WorkMediaDropzoneProps,
+  type WorkMediaItemState,
+  type WorkMediaUiStatus,
+} from "./WorkMediaDropzone";
+
+export {
+  WorkPublishSection,
+  createDefaultWorkDraft,
+  type WorkPublishDraftValue,
+  type WorkPublishSectionProps,
+} from "./WorkPublishSection";
+
+export {
+  WorkDetailPanel,
+  type WorkDetailData,
+  type WorkDetailPanelProps,
+  type WorkVersionDetailItem,
+} from "./WorkDetailPanel";
+
+export {
+  ExperienceCitationBar,
+  MODULE_KEY_LABELS,
+  WORK_DELIVERY_LABELS,
+  WORK_KIND_LABELS,
+  formatExperienceSummary,
+  type ExperienceCitationBarProps,
+  type ExperienceSnapshot,
+} from "./ExperienceCitationBar";
+
+export {
+  FeedbackTimeline,
+  type CommentFeedbackData,
+  type FeedbackAuthorState,
+  type FeedbackReleaseRound,
+  type FeedbackRetestResult,
+  type FeedbackTimelineProps,
+} from "./FeedbackTimeline";

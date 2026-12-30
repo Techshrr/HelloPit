@@ -244,10 +244,10 @@ function main(): void {
   }
 
   const stats = getRegistryStats();
-  // RC.4.1 新增站长正式交接 3 个 MFA 重绑/恢复码接口（180/210 -> 183/213）
-  if (stats.uniquePaths !== 183 || stats.operations !== 213 || stats.uniqueOperationIds !== 213) {
+  // RC.4.1 (183/213) + RC.4.2 R5 阅读进度与作品/安全/审核（196/229）
+  if (stats.uniquePaths !== 196 || stats.operations !== 229 || stats.uniqueOperationIds !== 229) {
     errors.push(
-      `[stats] 数量不符合基线 183/213: paths=${stats.uniquePaths}, ops=${stats.operations}, opIds=${stats.uniqueOperationIds}`,
+      `[stats] 数量不符合基线 196/229: paths=${stats.uniquePaths}, ops=${stats.operations}, opIds=${stats.uniqueOperationIds}`,
     );
   }
 

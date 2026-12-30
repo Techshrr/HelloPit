@@ -102,12 +102,12 @@ export const FeaturesSectionSchema = z.strictObject({
   giveaways: z.boolean(),
   memberGiveaways: z.boolean(),
   physicalPrizes: z.boolean(),
-  works: z.boolean(),
-  workSubmissions: z.boolean(),
-  workRuntime: z.boolean(),
-  workFeatured: z.boolean(),
-  workSampleGallery: z.boolean(),
-  workImageUpload: z.boolean(),
+  works: z.boolean().default(false),
+  workSubmissions: z.boolean().default(false),
+  workRuntime: z.boolean().default(false),
+  workFeatured: z.boolean().default(false),
+  workSampleGallery: z.boolean().default(false),
+  workImageUpload: z.boolean().default(false),
 });
 export type FeaturesSection = z.infer<typeof FeaturesSectionSchema>;
 

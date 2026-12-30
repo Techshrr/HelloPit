@@ -215,21 +215,10 @@ export default async function CategoryBoardPage({
     </div>
   );
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   if (!pageParsed.ok) {
     return (
       <ForumHomeFrame
-        brand={brandProps}
+        brand={brand}
         user={toHeaderUser(auth)}
         quickNav={quickNav}
         categories={categories}
@@ -252,7 +241,7 @@ export default async function CategoryBoardPage({
   if (board.kind === "out_of_range") {
     return (
       <ForumHomeFrame
-        brand={brandProps}
+        brand={brand}
         user={toHeaderUser(auth)}
         quickNav={quickNav}
         categories={categories}
@@ -281,7 +270,7 @@ export default async function CategoryBoardPage({
 
   return (
     <ForumHomeFrame
-      brand={brandProps}
+      brand={brand}
       user={toHeaderUser(auth)}
       quickNav={quickNav}
       categories={categories}

@@ -56,7 +56,7 @@ export const ADMIN_NAV_GROUPS: ReadonlyArray<{
 
 /**
  * 后台全量导航清单（单一事实源，所有 /admin 页面均在此可达，严禁挂接不存在的死链）。
- * - 版主仅见：概览、审核、举报
+ * - 版主仅见：概览、审核、举报、作品与模块
  * - 管理员另见：申诉、用户、分类、标签、徽章、公告、邀请、成长、任务、榜单、活动、设置、外观、邮件、审计、任务队列（只读）
  * - 所有者另见：版主任命、认证、SMTP、存储（以及任务队列重放）
  */
@@ -187,6 +187,14 @@ export const ADMIN_NAV_ITEMS: ReadonlyArray<AdminNavEntry> = [
     group: "community",
     minRole: "admin",
     matchPrefixes: ["/admin/giveaways/"],
+  },
+  {
+    id: "works",
+    label: "作品与模块",
+    href: "/admin/works",
+    icon: "cpu",
+    group: "community",
+    minRole: "moderator",
   },
 
   // 站点与邮件（管理员及以上）

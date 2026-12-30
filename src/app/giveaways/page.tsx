@@ -168,7 +168,7 @@ export default async function GiveawaysListPage({
                 ? features.memberGiveaways
                   ? "符合条件的 Lv.3 会员或管理员可发起免费社区抽奖。"
                   : "当前仅开放官方抽奖活动，敬请期待后续活动发布。"
-                : "当前暂停发起新的抽奖活动，历史开奖记录仍可随时查看。"
+                : "你仍可切换筛选查看历史开奖公示。"
             }
           />
         ) : (

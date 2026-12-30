@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AppFrame } from "@/ui/layout/AppFrame";
 import { buttonClasses } from "@/ui/primitives/button-styles";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui/primitives/Table";
+import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 
 export const dynamic = "force-dynamic";
@@ -44,23 +45,11 @@ function readLucideLicense(): string {
 }
 
 export default async function CreditsPage() {
-  const brand = await getPublicSiteBrand();
+  const [brand, auth] = await Promise.all([getPublicSiteBrand(), getServerSession()]);
   const lucideLicense = readLucideLicense();
 
   return (
-    <AppFrame
-      brand={{
-        name: brand.name,
-        shortName: brand.shortName,
-        logoUrl: brand.logoUrl,
-        darkLogoUrl: brand.darkLogoUrl,
-        iconUrl: brand.iconUrl,
-        brandVersion: brand.brandVersion,
-        icp: brand.icp,
-        policeRecord: brand.policeRecord,
-      }}
-      activePath="/credits"
-    >
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/credits">
       <main id="main-content" className="of-container py-6">
         <div className="mx-auto max-w-[820px] space-y-5">
           <div className="of-panel p-6">

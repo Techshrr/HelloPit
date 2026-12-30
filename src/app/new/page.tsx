@@ -25,11 +25,17 @@ export default async function NewTopicPage({
   const rawCategory = Array.isArray(sp.category) ? sp.category[0] : sp.category;
   const requestedCategorySlug =
     typeof rawCategory === "string" && rawCategory.trim() ? rawCategory.trim().slice(0, 64) : undefined;
+  const rawType = Array.isArray(sp.type) ? sp.type[0] : sp.type;
+  const worksEnabled = Boolean(brand.config.features.works);
+  const workSubmissionsEnabled = worksEnabled && Boolean(brand.config.features.workSubmissions);
+  const workImageUploadEnabled = workSubmissionsEnabled && Boolean(brand.config.features.workImageUpload);
+  const initialWorkMode = workSubmissionsEnabled && rawType === "work";
 
   if (!auth) {
-    const rawTarget = requestedCategorySlug
-      ? `/new?category=${encodeURIComponent(requestedCategorySlug)}`
-      : "/new";
+    const query = new URLSearchParams();
+    if (requestedCategorySlug) query.set("category", requestedCategorySlug);
+    if (rawType === "work") query.set("type", "work");
+    const rawTarget = query.size > 0 ? `/new?${query.toString()}` : "/new";
     const safeReturnTo = sanitizeReturnTo(rawTarget, "/new");
     redirect(`/login?returnTo=${encodeURIComponent(safeReturnTo)}`);
   }
@@ -71,6 +77,9 @@ export default async function NewTopicPage({
               unavailableCategorySlug={unavailableCategorySlug}
               popularTags={popularTags}
               initialDraft={initialDraft}
+              workSubmissionsEnabled={workSubmissionsEnabled}
+              workImageUploadEnabled={workImageUploadEnabled}
+              initialWorkMode={initialWorkMode}
             />
           )}
         </div>

@@ -140,12 +140,14 @@ export function LegalDocumentView({
               >
                 返回首页
               </Link>
-              <Link
-                href="/about"
-                className="text-[var(--muted)] no-underline hover:text-[var(--text)] hover:underline"
-              >
-                关于本站
-              </Link>
+              {doc.slug !== "about" ? (
+                <Link
+                  href="/legal/terms"
+                  className="text-[var(--muted)] no-underline hover:text-[var(--text)] hover:underline"
+                >
+                  查看服务条款
+                </Link>
+              ) : null}
             </div>
           </section>
         ) : (

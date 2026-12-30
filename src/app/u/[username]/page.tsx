@@ -29,18 +29,26 @@ export default async function PublicProfilePage({
   params: Promise<{ username: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [rawParams, rawSearch] = await Promise.all([params, searchParams]);
+  const [rawParams, rawSearch, auth, brand] = await Promise.all([
+    params,
+    searchParams,
+    getServerSession(),
+    getPublicSiteBrand(),
+  ]);
 
   const parsedParams = UserProfileParamsSchema.safeParse(rawParams);
   if (!parsedParams.success) {
     notFound();
   }
+  const worksEnabled = brand.config.features.works === true;
   const tabRaw = firstSearchParam(rawSearch.tab);
-  const tab: "topics" | "comments" | "badges" =
-    tabRaw === "comments" || tabRaw === "badges" ? tabRaw : "topics";
+  const tab: "topics" | "comments" | "badges" | "works" =
+    tabRaw === "comments" || tabRaw === "badges"
+      ? tabRaw
+      : tabRaw === "works" && worksEnabled
+        ? "works"
+        : "topics";
   const page = parsePageParam(rawSearch.page, 1);
-
-  const [auth, brand] = await Promise.all([getServerSession(), getPublicSiteBrand()]);
 
   let profile;
   try {
@@ -49,6 +57,7 @@ export default async function PublicProfilePage({
       tab,
       page,
       pageSize: 20,
+      worksEnabled,
     });
   } catch (err) {
     if (isAppError(err) && err.code === "NOT_FOUND") {
@@ -67,6 +76,7 @@ export default async function PublicProfilePage({
         <PublicProfileClient
           profile={profile}
           isSelf={Boolean(auth && auth.user.id === profile.id)}
+          worksEnabled={worksEnabled}
         />
       </main>
     </AppFrame>

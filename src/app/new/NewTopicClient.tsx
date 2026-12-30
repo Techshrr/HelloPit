@@ -7,6 +7,11 @@ import type { CategoryItem, TagItem } from "@/modules/community-read";
 import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
 import { Button, Field, Input, Select, useToast } from "@/ui/primitives";
+import {
+  WorkPublishSection,
+  createDefaultWorkDraft,
+  type WorkPublishDraftValue,
+} from "@/ui/works";
 
 export function NewTopicClient({
   categories,
@@ -14,6 +19,9 @@ export function NewTopicClient({
   unavailableCategorySlug,
   popularTags,
   initialDraft,
+  workSubmissionsEnabled = false,
+  workImageUploadEnabled = false,
+  initialWorkMode = false,
 }: {
   categories: ReadonlyArray<CategoryItem>;
   initialCategorySlug?: string;
@@ -29,6 +37,9 @@ export function NewTopicClient({
     assetIds: string[];
     aiAssisted: boolean;
   } | null;
+  workSubmissionsEnabled?: boolean;
+  workImageUploadEnabled?: boolean;
+  initialWorkMode?: boolean;
 }) {
   const router = useRouter();
   const { push } = useToast();
@@ -71,6 +82,12 @@ export function NewTopicClient({
   });
   const [tagQuery, setTagQuery] = React.useState("");
   const [tagSuggestions, setTagSuggestions] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [publishMode, setPublishMode] = React.useState<"discussion" | "work">(
+    workSubmissionsEnabled && initialWorkMode ? "work" : "discussion",
+  );
+  const [workDraft, setWorkDraft] = React.useState<WorkPublishDraftValue>(() =>
+    createDefaultWorkDraft(),
+  );
   const [submitting, setSubmitting] = React.useState(false);
   const [errorText, setErrorText] = React.useState<string | null>(null);
 
@@ -177,6 +194,44 @@ export function NewTopicClient({
               切换为当前分类（{requestedCat.name}）
             </Button>
           </div>
+        </div>
+      ) : null}
+
+      {workSubmissionsEnabled ? (
+        <div
+          role="radiogroup"
+          aria-label="发布类型"
+          className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={publishMode === "discussion"}
+            onClick={() => setPublishMode("discussion")}
+            className={`of-press inline-flex min-h-[38px] items-center rounded-[var(--radius-control)] border px-3.5 text-[13.5px] font-medium cursor-pointer ${
+              publishMode === "discussion"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] of-hover-surface"
+            }`}
+          >
+            普通讨论
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={publishMode === "work"}
+            onClick={() => setPublishMode("work")}
+            className={`of-press inline-flex min-h-[38px] items-center rounded-[var(--radius-control)] border px-3.5 text-[13.5px] font-medium cursor-pointer ${
+              publishMode === "work"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] of-hover-surface"
+            }`}
+          >
+            发布作品（附互动演示或受控模块）
+          </button>
+          <span className="text-[12px] text-[var(--muted)]">
+            切换模式会完整保留已输入标题、正文、分类与标签。
+          </span>
         </div>
       ) : null}
 
@@ -294,6 +349,16 @@ export function NewTopicClient({
         ) : null}
       </div>
 
+      {workSubmissionsEnabled && publishMode === "work" ? (
+        <WorkPublishSection
+          enabled
+          value={workDraft}
+          onChange={setWorkDraft}
+          imageUploadEnabled={workImageUploadEnabled}
+          disabled={submitting}
+        />
+      ) : null}
+
       <MarkdownEditor
         draftContext="new-topic"
         scopePrefix="t"
@@ -325,6 +390,37 @@ export function NewTopicClient({
             return;
           }
 
+          const workPayload =
+            workSubmissionsEnabled && publishMode === "work"
+              ? {
+                  kind: workDraft.kind,
+                  label: workDraft.label,
+                  tagline: workDraft.tagline,
+                  ...(workDraft.ask ? { ask: workDraft.ask } : {}),
+                  ...(workDraft.changeNote ? { changeNote: workDraft.changeNote } : {}),
+                  ...(workDraft.privacyNote ? { privacyNote: workDraft.privacyNote } : {}),
+                  ...(workDraft.runtimeNote ? { runtimeNote: workDraft.runtimeNote } : {}),
+                  delivery: workDraft.delivery,
+                  ...(workDraft.moduleKey ? { moduleKey: workDraft.moduleKey } : {}),
+                  ...(workDraft.externalUrl ? { externalUrl: workDraft.externalUrl } : {}),
+                  ...(workDraft.externalRequiresLogin !== undefined
+                    ? { externalRequiresLogin: workDraft.externalRequiresLogin }
+                    : {}),
+                  ...(workDraft.manifest ? { manifest: workDraft.manifest } : {}),
+                  ...(workDraft.coverAssetId ? { coverAssetId: workDraft.coverAssetId } : {}),
+                  ...(workDraft.coverAlt ? { coverAlt: workDraft.coverAlt } : {}),
+                  ...(workDraft.mediaAssetIds?.length
+                    ? { mediaAssetIds: workDraft.mediaAssetIds }
+                    : {}),
+                  rightsConfirmed: Boolean(workDraft.rightsConfirmed),
+                }
+              : undefined;
+
+          if (workPayload && workPayload.tagline.trim().length < 2) {
+            setErrorText("请填写作品简介（至少 2 个字符）");
+            return;
+          }
+
           setSubmitting(true);
           const res = await apiRequest<{
             id: string;
@@ -344,6 +440,7 @@ export function NewTopicClient({
               aiAssisted,
               ...(draftId ? { draftId } : {}),
               ...(draftVersion > 0 ? { draftVersion } : {}),
+              ...(workPayload ? { work: workPayload } : {}),
             },
           });
           setSubmitting(false);
