@@ -14,10 +14,12 @@
 | **Google One Tap 一键登录** | `PENDING`（未启用） | 依赖 Google Client ID，凭据留空 |
 | **GitHub OAuth 登录/注册** | `PENDING`（未启用） | 凭据环境变量留空，代码与路由就绪 |
 | **Cloudflare Turnstile** | `PENDING`（未启用） | 凭据环境变量留空，未配置时转人工审核队列不崩溃 |
-| **正式 SMTP 邮件服务** | `PENDING`（测试态走本机 Mailpit） | 当前使用仅绑 `127.0.0.1` 的隔离 Mailpit 完成验证与重置密码实测；正式外部发信待提供凭据 |
+| **正式 SMTP 邮件服务** | `PENDING`（测试态走本机 Mailpit） | RC.4.1 已显式区分 `real_smtp` / `local_mailpit` / `unconfigured`；`staging`/`production` 默认关闭对普通访客的 Mailpit 自助注册/找回承诺（受控自测须显式 `ALLOW_MAILPIT_SELF_SERVICE=1`），正式外部发信待提供凭据 |
+| **异机加密备份目标** | `PENDING`（仅本地加密留存） | `remoteOffsite.status="pending_unconfigured"`，禁止把本机不同目录冒充异机备份；待提供授权 `s3://` 或 `rclone:` 远程目标 |
 | **Cloudflare R2（私有桶 S3）** | `PENDING`（当前用本地持久化卷） | 当前 `STORAGE_DRIVER=local` + Docker 持久化卷 `/data/uploads`；迁移至 R2 待提供凭据 |
 | **Meilisearch 全文检索** | **已部署本地隔离实例（HEALTHY）** | 已部署 `getmeili/meilisearch:v1.60.2`（`MEILI_ENV=production` + 强主密钥），Worker 自动同步与重建索引已实测通过；正式公开运营前建议拆分最小权限 `SEARCH_KEY`/`INDEX_KEY` |
 | **受控在线升级器（Updater）** | `DISABLED`（安全拒升） | 容器已部署运行且内网 `updater_net` 隔离，无 `docker.sock`；因未配置授权镜像仓库与签名公钥，保持 `UPDATER_EXECUTION_MODE=disabled` |
+| **持续 WAL 归档（15 分钟 RPO）** | `PENDING`（当前无 WAL） | 当前仅执行每 6 小时逻辑加密备份（`guaranteedRpoSeconds=21600s`），不宣称达成 15 分钟持续 RPO |
 
 ---
 

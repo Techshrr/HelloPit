@@ -319,6 +319,14 @@ docker run --rm \
 # 释放内存中的明文凭据变量
 unset BACKUP_DATABASE_URL POSTGRES_PASSWORD BACKUP_ENCRYPTION_KEY
 
+# 收紧备份快照子目录与密文文件最小权限（仅 root 可读写；status.json 保持 644 供只读挂载的 web 容器读取）
+for snap_dir in "${BACKUP_DIR}"/openforum-backup-*; do
+  if [[ -d "${snap_dir}" ]]; then
+    chmod 700 "${snap_dir}"
+    find "${snap_dir}" -maxdepth 1 -type f -exec chmod 600 {} +
+  fi
+done
+
 # 如果 BACKUP_STATUS_FILE 不在 BACKUP_DIR 根目录，同步一份原子副本至指定位置
 if [[ "$(dirname "${BACKUP_STATUS_FILE}")" != "${BACKUP_DIR}" && -f "${BACKUP_DIR}/${STATUS_BASENAME}" ]]; then
   mkdir -p "$(dirname "${BACKUP_STATUS_FILE}")"

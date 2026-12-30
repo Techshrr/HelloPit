@@ -31,8 +31,8 @@
 - **隔离恢复演练**（目标库 `openforum_restore_drill` `public` + `/tmp/openforum-restore-drill-uploads`，未触碰 `openforum` 主库）：
   - `checksumVerified: true`、`allTableCountsMatched: true`（**86/86 表一致**，82 行数据，0 失配）
   - 附件校验：`0/0` 一致
-  - 实测耗时：`1,756 ms`（**RPO 实际 `7 s` vs 目标 `900 s`；RTO 实际 `1.756 s` vs 目标 `7,200 s`**）
-  - 演练库与临时附件目录已清理，最新加密备份保留于 `/var/backups/openforum`。
+  - 实测耗时：`1,756 ms`（**更正口径说明**：原记“RPO 实际 `7 s`”仅为新建备份后立即校验的**样本年龄** `backupAgeSeconds`，**不代表持续 RPO**；在无持续 WAL 归档下，实际可保证 RPO 等于计划备份间隔。RC.4.1 已将计划间隔设为 `21600s`/6 小时并完成 6 类真实附件 + 7/7 配置快照恢复核验，详见下文第六节与 `docs/RC4.1-HARDENING-REPORT.md`。）
+  - 演练库与临时附件目录已清理，历史加密备份保留于 `/var/backups/openforum`。
 
 ---
 
@@ -71,4 +71,13 @@
 
 - **初始必选法律文档均为 `draft`**：新部署后若需开放真实用户注册，站长须先填写服务器 `legal/operator.json` 并在 `/admin/legal` 发布必选法律文档（`terms`、`privacy`、`guidelines` 等），否则 `/complete-signup` 会合规拦截。
 - **私密态行为（`site.public=false`）**：搜索接口返回 `site_private`、动态 OG 接口返回 `404`；待主体签署并开启公开访问后自动开放。
-- **未验证外部项**：Google OAuth/One Tap、GitHub OAuth、Turnstile、正式 SMTP、Cloudflare R2、授权外部镜像仓库均因未提供凭据保持关闭/`PENDING`，详见 `docs/RC4-PROVIDER-STATUS.md`。
+- **未验证外部项**：Google OAuth/One Tap、GitHub OAuth、Turnstile、正式 SMTP、Cloudflare R2、授权外部镜像仓库、异机备份目标均因未提供凭据保持关闭/`PENDING`，详见 `docs/RC4-PROVIDER-STATUS.md`。
+
+---
+
+## 六、RC.4.1 增量真机验收摘要（`1134218ce9641b1da1f1ce3817511c21bfa15ebe`）
+
+- **公网三引擎回归**：`E2E_EXTERNAL_SERVER=1 E2E_BASE_URL=https://www.hellopit.com` 实跑 `tests/e2e/rc41-hardening.spec.ts` → Chromium / Firefox / WebKit **15/15 PASS**（`1.0m`，exit 0）。
+- **6 类真实附件 + 7/7 配置快照隔离恢复演练**：`openforum-backup-2026-12-30T12-49-33-282Z-902f35`（`avatar-sample.png` 99B、`logo-sample.png` 135B、`post-sample.png` 158B、`post-sample.jpg` 161B、`small-meta.json` 222B、`large-blob.bin` 1,258,291B）；`snapshot-manifest.json` 7/7 `complete=true`；隔离库 `openforum_rc41_restore_drill` `86/86` 表一致、`6/6` 附件一致且宿主机 `sha256sum` `diff -u` 100% 匹配；`backupAgeSeconds=6s`（仅样本新鲜度）、`scheduledBackupIntervalSeconds=21600s`、`guaranteedRpoSeconds=21600s`（`exceeds_target_without_wal`）、`restoreScriptDurationSeconds=2.051s`、`remoteOffsite="pending_unconfigured"`。
+- **权限隔离与健康检查告警**：`web` 容器仅可读 `/data/backups/status.json`，访问目录与快照均 `Permission denied`；真实巡检 `exit 0`，模拟过期/失败 `status.json` `exit 2` (`critical`)。
+- **双态截图与精准清理**：新增 `artifacts/rc41-staging/` 25 张脱敏截图（10 空态 + 12 有内容前台 + 3 后台）；验证 6 视口（320/390/768/1024/1440/1920）零溢出、Tab `2px solid` 焦点环、暗色切换、200% 缩放等效 `720px` 零溢出、首页/`/giveaways`/`/ruling`/`/rankings` 超单页分页无重复；清理后 `users=1`、`topics=0`、`giveaways=0`、`rulings=0`、`owner_sessions=0`、`site.public=false`、`giveaways=false`。详报见 `docs/RC4.1-HARDENING-REPORT.md`。

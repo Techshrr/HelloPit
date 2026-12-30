@@ -2,9 +2,10 @@
 Google OAuth,授权取消及成功与绑定后再登,回调域和脱敏状态,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
 GitHub OAuth,隐藏邮箱及主邮箱验证,授权范围与无邮箱补验,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
 Google One Tap,真实浏览器首次注册与老用户登录及禁用提示,版本及界面记录,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
-SMTP,Gmail Outlook Apple Mail 实收,脱敏认证结果及回链,PENDING_REAL_CREDENTIALS（本地隔离 Mailpit 已实收 17–21 封业务邮件、退避/偏好抑制及显示名解析均已通过，待外部邮箱实收）
+SMTP,Gmail Outlook Apple Mail 实收,脱敏认证结果及回链,PENDING_REAL_CREDENTIALS（本地隔离 Mailpit 已实收 17–21 封业务邮件；RC.4.1 已显式区分 real_smtp/local_mailpit/unconfigured 且 staging/production 默认不对普通访客承诺 Mailpit 投递，待外部邮箱实收）
 Turnstile,成功与过期及服务异常,服务端核验结果,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
 S3或R2,私有桶写读撤下恢复,摘要及权限结果,PENDING_REAL_CREDENTIALS（本地适配器与契约/负例已通过，待真实凭据联调）
 Meilisearch,真实索引重建与停服降级,命中和回退证据,PASS（本地 Meilisearch 容器原子重建与 250ms 超时降级 PG 已实测）
 升级器,授权预发布签名镜像和失败回退,版本及持久事件,PENDING_REAL_CREDENTIALS（离线 Ed25519/HMAC/回退/SSE 隔离实测已通过，待授权镜像仓库实测）
-域名与合规,实际主体隐私披露和服务地区,运营方确认版本,PENDING_OPERATOR_SIGN_OFF（7 份中英文法律模板与缺主体阻断已实测，待运营方实名主体签署）
+异机加密备份与WAL,授权 s3:// 或 rclone: 异机同步与持续 WAL 归档,异机校验和及持续恢复点证明,PENDING_REAL_CREDENTIALS（RC.4.1 已实测本地 6 类真实附件 + 7/7 配置加密备份与隔离恢复及 exit 2 告警；未配异机目标保持 pending_unconfigured，无 WAL 下 guaranteedRpoSeconds=21600s）
+域名与合规,实际主体隐私披露和服务地区,运营方确认版本,PENDING_OPERATOR_SIGN_OFF（7 份中英文法律模板与缺主体阻断已实测，RC.4.1 已阻断未发布模板公开回退并新增发布前占位符校验，待运营方实名主体签署）
