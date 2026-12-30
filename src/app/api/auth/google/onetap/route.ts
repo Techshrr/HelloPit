@@ -1,6 +1,7 @@
 import { GoogleOneTapRequestSchema } from "@/contracts/auth";
 import { AppError } from "@/lib/http/errors";
 import { apiOk, withApiHandler } from "@/lib/http/response";
+import { sanitizeReturnTo } from "@/lib/http/security";
 import {
   buildSessionSetCookieHeader,
   resolveSessionCookiePolicy,
@@ -20,6 +21,12 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function withReturnTo(path: string, returnTo: string): string {
+  if (returnTo === "/") return path;
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}returnTo=${encodeURIComponent(returnTo)}`;
+}
 
 export const POST = withApiHandler(
   async (request, { requestId }) => {
@@ -54,12 +61,18 @@ export const POST = withApiHandler(
     }
     const parsed = GoogleOneTapRequestSchema.parse(body);
 
+    // 不修改 strictObject 契约：从查询参数 ?returnTo= 或安全头 x-return-to 读取并严格校验
+    const reqUrl = new URL(request.url);
+    const rawReturnTo =
+      reqUrl.searchParams.get("returnTo") ?? request.headers.get("x-return-to");
+    const safeReturnTo = sanitizeReturnTo(rawReturnTo, "/");
+
     const res = await verifyAndConsumeOneTap({
       challengeId: parsed.challengeId,
       credential: parsed.credential,
       browserHash,
       agentLabel: request.headers.get("user-agent"),
-      returnTo: "/",
+      returnTo: safeReturnTo,
     });
 
     if (res.next === "login" && res.conflict === "email_exists") {
@@ -92,7 +105,7 @@ export const POST = withApiHandler(
         }),
       );
       return apiOk(
-        { next: "done" as const, redirect: res.redirect },
+        { next: "done" as const, redirect: sanitizeReturnTo(res.redirect, safeReturnTo) },
         requestId,
         { status: 200, noStore: true, headers },
       );
@@ -109,7 +122,11 @@ export const POST = withApiHandler(
         }),
       );
       return apiOk(
-        { next: "mfa" as const, challengeId: res.challengeId, redirect: "/auth/challenge" },
+        {
+          next: "mfa" as const,
+          challengeId: res.challengeId,
+          redirect: withReturnTo("/auth/challenge", safeReturnTo),
+        },
         requestId,
         { status: 200, noStore: true, headers },
       );
@@ -126,7 +143,10 @@ export const POST = withApiHandler(
         }),
       );
       return apiOk(
-        { next: "complete_signup" as const, redirect: "/complete-signup" },
+        {
+          next: "complete_signup" as const,
+          redirect: withReturnTo("/complete-signup", safeReturnTo),
+        },
         requestId,
         { status: 200, noStore: true, headers },
       );
@@ -143,16 +163,20 @@ export const POST = withApiHandler(
         }),
       );
       return apiOk(
-        { next: "verify_email" as const, redirect: "/verify-email" },
+        {
+          next: "verify_email" as const,
+          redirect: withReturnTo("/verify-email", safeReturnTo),
+        },
         requestId,
         { status: 200, noStore: true, headers },
       );
     }
 
-    return apiOk({ next: "login" as const, redirect: "/login" }, requestId, {
-      status: 200,
-      noStore: true,
-    });
+    return apiOk(
+      { next: "login" as const, redirect: withReturnTo("/login", safeReturnTo) },
+      requestId,
+      { status: 200, noStore: true },
+    );
   },
   { routeName: "auth.google.onetap", noStore: true },
 );

@@ -10,3 +10,4 @@ export * from "./giveaways";
 export * from "./outbound";
 export * from "./topic-roles";
 export * from "./reply-entries";
+export * from "./works";

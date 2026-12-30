@@ -16,6 +16,13 @@ export interface ReadinessSnapshot {
   };
 }
 
+/** 默认应用版本（与 RC.4.2 R5 对齐，环境变量 APP_VERSION 可覆盖） */
+export const DEFAULT_APP_VERSION = "1.2.0-rc4.2";
+
+export function getAppVersion(): string {
+  return process.env.APP_VERSION?.trim() || DEFAULT_APP_VERSION;
+}
+
 const CHECK_TIMEOUT_MS = 1500;
 
 let pgPool: Pool | null = null;

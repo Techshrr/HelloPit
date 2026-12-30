@@ -7,6 +7,16 @@ import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
 import { buttonClasses, useToast } from "@/ui/primitives";
 
+export interface CiteCodeEventDetail {
+  topicId: string;
+  revision: number;
+  blockIndex: number;
+  startLine: number;
+  endLine: number;
+  lang?: string;
+  snippet?: string;
+}
+
 export function ReplyFloorButton({
   topicId,
   commentId,
@@ -56,6 +66,10 @@ export function ReplyComposerClient({
     id: string;
     floor: number;
   } | null>(() => (parentId && parentFloor ? { id: parentId, floor: parentFloor } : null));
+  const [insertRequest, setInsertRequest] = React.useState<{ seq: number; text: string } | null>(
+    null,
+  );
+  const insertSeqRef = React.useRef(0);
 
   // 监听楼层卡片触发的「回复 #N」自定义事件，避免将整页改为 Client Component
   React.useEffect(() => {
@@ -70,9 +84,53 @@ export function ReplyComposerClient({
         if (textarea) textarea.focus();
       }
     };
+
+    // 监听代码阅读器派发的「引用选中行到回复」自定义事件
+    const onCiteCode = (event: Event) => {
+      const custom = event as CustomEvent<CiteCodeEventDetail>;
+      const detail = custom.detail;
+      if (!detail || detail.topicId !== topicId) return;
+      if (!isAuthenticated || locked) {
+        push({
+          tone: "info",
+          title: locked ? "当前主题已锁定，无法引用回复" : "请先登录后再引用代码回复",
+        });
+        return;
+      }
+
+      const lineRangeLabel =
+        detail.startLine === detail.endLine
+          ? `L${detail.startLine}`
+          : `L${detail.startLine}-L${detail.endLine}`;
+      const anchor = `#code-r${detail.revision}-b${detail.blockIndex}-L${detail.startLine}-L${detail.endLine}`;
+      const snippetPreview = detail.snippet
+        ? detail.snippet
+            .split("\n")
+            .slice(0, 4)
+            .map((line) => `> \`${line.replaceAll("`", "\\`").slice(0, 120)}\``)
+            .join("\n")
+        : "";
+      const citationText = [
+        `> [引用代码 r${detail.revision} · 块 ${detail.blockIndex} · ${lineRangeLabel}](${anchor})`,
+        ...(snippetPreview ? [snippetPreview] : []),
+      ].join("\n");
+
+      insertSeqRef.current += 1;
+      setInsertRequest({ seq: insertSeqRef.current, text: citationText });
+
+      const el = document.getElementById("reply-editor");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    };
+
     window.addEventListener("openforum:reply-to", onSelectParent);
-    return () => window.removeEventListener("openforum:reply-to", onSelectParent);
-  }, [topicId]);
+    window.addEventListener("openforum:cite-code", onCiteCode);
+    return () => {
+      window.removeEventListener("openforum:reply-to", onSelectParent);
+      window.removeEventListener("openforum:cite-code", onCiteCode);
+    };
+  }, [topicId, isAuthenticated, locked, push]);
 
   if (locked) {
     return (
@@ -133,6 +191,8 @@ export function ReplyComposerClient({
       <MarkdownEditor
         key={draftContext}
         draftContext={draftContext}
+        scopePrefix={`c-${effectiveParentFloor ?? "new"}`}
+        compact
         uploadPurpose="comment"
         maxImages={4}
         minLength={1}
@@ -140,7 +200,9 @@ export function ReplyComposerClient({
         submitLabel="发表回复"
         submitting={submitting}
         errorText={errorText}
-        placeholder="写下你的观点或解答（支持 Markdown 与 Ctrl/Cmd+Enter 快捷提交，中文输入法组合态下禁用快捷提交）…"
+        insertRequest={insertRequest}
+        onClearInsertRequest={() => setInsertRequest(null)}
+        placeholder="写下你的观点或解答（支持 Markdown、Ctrl/⌘+K 插链接、Ctrl/⌘+Enter 发布，中文输入法组合态禁用快捷键）…"
         onSubmit={async ({ body, aiAssisted, assetIds, draftId, draftVersion }) => {
           setErrorText(null);
           setSubmitting(true);
@@ -154,7 +216,8 @@ export function ReplyComposerClient({
             method: "POST",
             idempotencyKey: makeIdempotencyKey("reply"),
             body: {
-              body: body.trim(),
+              // 正文原样提交，不做 trim()
+              body,
               aiAssisted,
               assetIds,
               ...(effectiveParentId ? { parentId: effectiveParentId } : {}),

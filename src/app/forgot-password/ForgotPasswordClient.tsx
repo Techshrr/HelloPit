@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { TurnstileWidget } from "@/ui/auth";
-import { Button, Field, Input } from "@/ui/primitives";
+import { Button, buttonClasses, Field, Input } from "@/ui/primitives";
 
 export function ForgotPasswordClient({
   initialMailAvailable = false,
@@ -118,18 +118,46 @@ export function ForgotPasswordClient({
     );
   }
 
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {!mailAvailable ? (
+  // 邮件投递不可用时仅渲染一段清晰中文说明 + 可执行下一步，不渲染整套灰化禁用表单
+  if (!mailAvailable) {
+    return (
+      <div className="flex flex-col gap-4">
         <div
           role="status"
-          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-5 text-[var(--warn-text)]"
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-6 text-[var(--warn-text)]"
         >
           {unavailableMessage ??
             "当前环境暂未启用外部邮件投递服务，请联系站点管理员协助重置密码。"}
         </div>
-      ) : null}
 
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/login"
+            className={buttonClasses({
+              variant: "primary",
+              size: "md",
+              className: "flex-1 justify-center",
+            })}
+          >
+            返回登录
+          </Link>
+          <Link
+            href="/"
+            className={buttonClasses({
+              variant: "secondary",
+              size: "md",
+              className: "flex-1 justify-center",
+            })}
+          >
+            返回首页
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
       <Field
         id="forgot-email"
         label="注册邮箱"
@@ -142,7 +170,6 @@ export function ForgotPasswordClient({
             name="email"
             type="email"
             autoComplete="email"
-            disabled={!mailAvailable}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
@@ -151,7 +178,7 @@ export function ForgotPasswordClient({
       </Field>
 
       <TurnstileWidget
-        enabled={turnstileEnabled && mailAvailable}
+        enabled={turnstileEnabled}
         siteKey={turnstileSiteKey}
         action="password_forgot"
         onTokenChange={setTurnstileToken}
@@ -173,9 +200,8 @@ export function ForgotPasswordClient({
         size="lg"
         fullWidth
         loading={loading}
-        disabled={!mailAvailable}
       >
-        {mailAvailable ? "发送重置邮件" : "暂无法发送重置邮件"}
+        发送重置邮件
       </Button>
 
       <div className="border-t border-[var(--border)] pt-4 text-center text-[13px] text-[var(--muted)]">

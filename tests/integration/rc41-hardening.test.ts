@@ -79,6 +79,11 @@ describe("RC.4.1 PG 集成回归：法律防泄漏、注册可用性、MFA 无�
       await migrationPool.query(`DELETE FROM "legal_documents" WHERE "id" = ANY($1::bigint[])`, [createdLegalDocIds]).catch(() => {});
     }
     if (createdUserIds.length > 0) {
+      await migrationPool.query(`DELETE FROM "task_instances" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});
+      await migrationPool.query(`DELETE FROM "xp_entries" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});
+      await migrationPool.query(`DELETE FROM "checkins" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});
+      await migrationPool.query(`DELETE FROM "growth_accounts" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});
+      await migrationPool.query(`DELETE FROM "wallets" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});
       await migrationPool.query(`DELETE FROM "audit" WHERE "actor_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});
       await migrationPool.query(`DELETE FROM "auth_challenges" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});
       await migrationPool.query(`DELETE FROM "recovery_codes" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds]).catch(() => {});

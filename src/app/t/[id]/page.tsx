@@ -21,8 +21,14 @@ import {
   AcceptAnswerButton,
   FloorPreviewLink,
   FollowToggleButton,
+  JumpToLatestReplyButton,
+  MobileTocButton,
+  NewRepliesBanner,
   ProseWithCopy,
   ReactionActionBar,
+  ReadingReturnBar,
+  TopicReadTracker,
+  TopicSourceToggle,
 } from "@/ui/forum";
 import {
   Badge,
@@ -195,6 +201,18 @@ export default async function TopicDetailPage({
         })()
       : null;
 
+  const latestVisibleFloor = topic.lastVisibleFloor;
+  const latestReplyPage =
+    latestVisibleFloor && latestVisibleFloor > 0
+      ? Math.max(1, Math.ceil(latestVisibleFloor / topic.pageSize))
+      : 1;
+  const latestReplyHref = latestVisibleFloor
+    ? `${basePath}${latestReplyPage > 1 ? `?page=${latestReplyPage}` : ""}#floor-${latestVisibleFloor}`
+    : `${basePath}#replies`;
+  const visibleFloorNumbers = topic.floors
+    .filter((entry) => entry.available)
+    .map((entry) => entry.floor);
+
   const actorForRoles = auth
     ? {
         id: auth.user.id,
@@ -257,9 +275,7 @@ export default async function TopicDetailPage({
         {actualFloorRange ? (
           <div className="flex items-center justify-between gap-2">
             <dt>当前楼层区间</dt>
-            <dd className="of-num m-0 text-[var(--text)]">
-              {actualFloorRange}
-            </dd>
+            <dd className="of-num m-0 text-[var(--text)]">{actualFloorRange}</dd>
           </div>
         ) : null}
       </dl>
@@ -273,6 +289,7 @@ export default async function TopicDetailPage({
           labelFollowing="已订阅"
           isAuthenticated={Boolean(auth)}
         />
+        {latestVisibleFloor ? <JumpToLatestReplyButton href={latestReplyHref} /> : null}
         {topic.viewerCanEdit ? (
           <Link
             href={`${basePath}/edit`}
@@ -298,20 +315,23 @@ export default async function TopicDetailPage({
 
         {/* 主楼卡片 */}
         <article className="of-panel p-5 sm:p-6">
-          <nav aria-label="面包屑" className="mb-3 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--muted)]">
-            <Link href="/" className="of-hover-link">首页</Link>
-            <span aria-hidden="true">/</span>
-            <Link
-              href={`/c/${encodeURIComponent(topic.category.slug)}`}
-              className="inline-flex items-center gap-1 of-hover-link"
-            >
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: topic.category.color }}
-              />
-              <span>{topic.category.name}</span>
-            </Link>
+          <nav aria-label="面包屑" className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--muted)]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link href="/" className="of-hover-link">首页</Link>
+              <span aria-hidden="true">/</span>
+              <Link
+                href={`/c/${encodeURIComponent(topic.category.slug)}`}
+                className="inline-flex items-center gap-1 of-hover-link"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: topic.category.color }}
+                />
+                <span>{topic.category.name}</span>
+              </Link>
+            </div>
+            <MobileTocButton toc={topic.toc} />
           </nav>
 
           <h1 className="m-0 text-[22px] font-[650] leading-[32px] text-[var(--text)] sm:text-[26px] sm:leading-[36px] [overflow-wrap:anywhere]">
@@ -374,7 +394,7 @@ export default async function TopicDetailPage({
             </time>
             {topic.edited ? (
               <span title={`最后编辑于 ${topic.updatedAtAbs}`} className="text-[12px]">
-                （已编辑）
+                （已编辑 · r{topic.version}）
               </span>
             ) : null}
           </div>
@@ -393,8 +413,13 @@ export default async function TopicDetailPage({
             </div>
           ) : null}
 
-          <div className="mt-5 border-t border-[var(--border)] pt-5">
-            <ProseWithCopy html={topic.bodyHtml} collapsible />
+          <div className="mt-5 border-t border-[var(--border)] pt-4">
+            <TopicSourceToggle
+              topicId={topic.id}
+              revision={topic.version}
+              html={topic.bodyHtml}
+              markdown={topic.bodyMd}
+            />
           </div>
 
           {topicUpdates.length > 0 ? (
@@ -413,7 +438,11 @@ export default async function TopicDetailPage({
                   <div className="mb-1 text-[12px] text-[var(--muted)]">
                     追加于 <time dateTime={upd.createdAt}>{upd.createdAt.slice(0, 16).replace("T", " ")}</time>
                   </div>
-                  <ProseWithCopy html={upd.bodyHtml} />
+                  <ProseWithCopy
+                    html={upd.bodyHtml}
+                    topicId={topic.id}
+                    revision={topic.version}
+                  />
                 </div>
               ))}
             </section>
@@ -442,15 +471,18 @@ export default async function TopicDetailPage({
               isSelf={topic.viewerIsOp}
               isAuthenticated={Boolean(auth)}
             />
-            <Link
-              href={toggleOnlyOpHref}
-              className={buttonClasses({
-                variant: onlyOp ? "primary" : "secondary",
-                size: "sm",
-              })}
-            >
-              {onlyOp ? "查看全部回复" : "只看楼主"}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              {latestVisibleFloor ? <JumpToLatestReplyButton href={latestReplyHref} /> : null}
+              <Link
+                href={toggleOnlyOpHref}
+                className={buttonClasses({
+                  variant: onlyOp ? "primary" : "secondary",
+                  size: "sm",
+                })}
+              >
+                {onlyOp ? "查看全部回复" : "只看楼主"}
+              </Link>
+            </div>
           </div>
         </article>
 
@@ -520,6 +552,14 @@ export default async function TopicDetailPage({
 
         {/* 回复列表 */}
         <section id="replies" aria-label="全部回复" className="of-panel overflow-hidden">
+          {!onlyOp ? (
+            <NewRepliesBanner
+              topicId={topic.id}
+              initialTotalFloor={topic.lastFloor}
+              pageSize={topic.pageSize}
+            />
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
             <h2 className="of-num m-0 text-[15px] font-semibold text-[var(--text)]">
               {onlyOp ? "只看楼主回复" : `全部回复（${topic.replyCount}）`}
@@ -656,7 +696,11 @@ export default async function TopicDetailPage({
                       </div>
                     </div>
 
-                    <ProseWithCopy html={entry.bodyHtml} />
+                    <ProseWithCopy
+                      html={entry.bodyHtml}
+                      topicId={topic.id}
+                      revision={topic.version}
+                    />
 
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
                       <ReactionActionBar
@@ -714,6 +758,15 @@ export default async function TopicDetailPage({
           topicId={topic.id}
           isAuthenticated={Boolean(auth)}
           locked={topic.locked}
+        />
+
+        {/* 返回原阅读位置 + 跨设备阅读进度追踪 */}
+        <ReadingReturnBar currentRevision={topic.version} />
+        <TopicReadTracker
+          topicId={topic.id}
+          isAuthenticated={Boolean(auth)}
+          initialLastReadFloor={topic.viewerLastReadFloor ?? 0}
+          visibleFloors={visibleFloorNumbers}
         />
       </DetailShell>
     </AppFrame>

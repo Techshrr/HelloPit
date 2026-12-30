@@ -50,19 +50,8 @@ export default async function TasksPage({
 
   const query = features.tasks && typeFilter ? { type: typeFilter } : undefined;
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/tasks">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/tasks">
       <main id="main-content" className="of-container max-w-[920px] py-6 space-y-4">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">

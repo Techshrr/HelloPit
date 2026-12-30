@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { GoogleOneTap, OAuthButtons, TurnstileWidget } from "@/ui/auth";
-import { Button, Field, Input } from "@/ui/primitives";
+import { Button, buttonClasses, Field, Input } from "@/ui/primitives";
 
 export function RegisterClient({
   initialMode = "closed",
@@ -179,14 +179,53 @@ export function RegisterClient({
   }
 
   const registrationBlocked = !available || mode === "closed";
+
+  // 不可用时仅渲染一段清晰中文说明 + 可执行下一步，避免重复解释与整套灰化禁用表单
+  if (registrationBlocked) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div
+          role="status"
+          data-unavailable-reason={unavailableReason ?? "registration_closed"}
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-6 text-[var(--warn-text)]"
+        >
+          {unavailableMessage ?? "当前站点暂未开放新用户注册，已有账号仍可正常登录。"}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/login"
+            className={buttonClasses({
+              variant: "primary",
+              size: "md",
+              className: "flex-1 justify-center",
+            })}
+          >
+            返回登录
+          </Link>
+          <Link
+            href="/"
+            className={buttonClasses({
+              variant: "secondary",
+              size: "md",
+              className: "flex-1 justify-center",
+            })}
+          >
+            返回首页
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const googleEnabled = methods.includes("google");
   const githubEnabled = methods.includes("github");
-  const hasOAuth = !registrationBlocked && (googleEnabled || githubEnabled);
+  const hasOAuth = googleEnabled || githubEnabled;
 
   return (
     <div className="space-y-5">
       <GoogleOneTap
-        enabled={oneTapEnabled && Boolean(googleClientId) && !registrationBlocked}
+        enabled={oneTapEnabled && Boolean(googleClientId)}
         clientId={googleClientId}
         csrfToken={csrf}
         isAuthenticated={false}
@@ -197,17 +236,7 @@ export function RegisterClient({
         onError={(msg) => setError(msg)}
       />
 
-      {registrationBlocked && (
-        <div
-          role="status"
-          data-unavailable-reason={unavailableReason ?? "registration_closed"}
-          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-5 text-[var(--warn-text)]"
-        >
-          {unavailableMessage ?? "当前站点已暂停新用户注册，已有账号仍可正常登录。"}
-        </div>
-      )}
-
-      {!registrationBlocked && mode === "hybrid" && (
+      {mode === "hybrid" && (
         <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2.5 text-[13px] leading-5 text-[var(--muted)]">
           当前为混合准入模式：可使用邀请码注册，符合条件时也可使用 GitHub 老号豁免或申请候补。
         </div>
@@ -242,7 +271,6 @@ export function RegisterClient({
               name="email"
               type="email"
               autoComplete="email"
-              disabled={registrationBlocked}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
@@ -250,34 +278,33 @@ export function RegisterClient({
           )}
         </Field>
 
-        {!registrationBlocked &&
-          (showInvite ? (
-            <Field
-              id="register-invite"
-              label={mode === "invite_only" ? "邀请码" : "邀请码（可选）"}
-              required={mode === "invite_only"}
-            >
-              {(p) => (
-                <Input
-                  {...p}
-                  name="invite"
-                  type="text"
-                  autoComplete="off"
-                  value={invite}
-                  onChange={(e) => setInvite(e.target.value)}
-                  placeholder="输入邀请码"
-                />
-              )}
-            </Field>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowInvite(true)}
-              className="cursor-pointer text-[13px] font-medium text-[var(--link)] hover:underline"
-            >
-              我有邀请码
-            </button>
-          ))}
+        {showInvite ? (
+          <Field
+            id="register-invite"
+            label={mode === "invite_only" ? "邀请码" : "邀请码（可选）"}
+            required={mode === "invite_only"}
+          >
+            {(p) => (
+              <Input
+                {...p}
+                name="invite"
+                type="text"
+                autoComplete="off"
+                value={invite}
+                onChange={(e) => setInvite(e.target.value)}
+                placeholder="输入邀请码"
+              />
+            )}
+          </Field>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowInvite(true)}
+            className="cursor-pointer text-[13px] font-medium text-[var(--link)] hover:underline"
+          >
+            我有邀请码
+          </button>
+        )}
 
         <p className="m-0 text-[12px] leading-5 text-[var(--muted)]">
           提交即表示你已了解我们会为创建账号与保障安全处理你的邮箱地址。请阅读{" "}
@@ -292,7 +319,7 @@ export function RegisterClient({
         </p>
 
         <TurnstileWidget
-          enabled={turnstileEnabled && !registrationBlocked}
+          enabled={turnstileEnabled}
           siteKey={turnstileSiteKey}
           action="register"
           onTokenChange={setTurnstileToken}
@@ -314,9 +341,8 @@ export function RegisterClient({
           size="lg"
           fullWidth
           loading={loading}
-          disabled={registrationBlocked}
         >
-          {registrationBlocked ? "当前暂未开放注册" : "发送验证邮件"}
+          发送验证邮件
         </Button>
       </form>
 
@@ -324,7 +350,7 @@ export function RegisterClient({
         <Link href="/login" className="no-underline hover:text-[var(--text)] hover:underline">
           已有账号，去登录
         </Link>
-        {!registrationBlocked && mode !== "open" && (
+        {mode !== "open" && (
           <Link href="/waitlist" className="font-medium text-[var(--link)] no-underline hover:underline">
             申请候补
           </Link>

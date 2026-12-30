@@ -2,6 +2,7 @@ import type { JSONWebKeySet, JWTVerifyGetKey } from "jose";
 import { getAppPool } from "@/db/client";
 import { generateToken, hashToken } from "@/lib/crypto";
 import { AppError } from "@/lib/http/errors";
+import { sanitizeReturnTo } from "@/lib/http/security";
 import {
   loadGoogleConfigFromEnv,
   verifyGoogleIdToken,
@@ -147,6 +148,7 @@ export async function verifyAndConsumeOneTap(
   }
 
   const regPolicy = await loadEffectiveRegistrationPolicy(db);
+  const safeReturnTo = sanitizeReturnTo(params.returnTo, "/");
   return resolveOAuthIdentity({
     provider: "google",
     intent: "login",
@@ -156,7 +158,7 @@ export async function verifyAndConsumeOneTap(
     displayNameHint: claims.name,
     browserHash: params.browserHash,
     agentLabel: params.agentLabel,
-    returnTo: params.returnTo || "/",
+    returnTo: safeReturnTo,
     pendingMinutes: regPolicy.pendingMinutes,
     now,
     db,

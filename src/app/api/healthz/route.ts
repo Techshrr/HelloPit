@@ -1,3 +1,4 @@
+import { getAppVersion } from "@/lib/health/checks";
 import { apiOk, withApiHandler } from "@/lib/http/response";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const GET = withApiHandler(
     return apiOk(
       {
         status: "ok",
-        version: process.env.APP_VERSION ?? "0.1.0-m0",
+        version: getAppVersion(),
         requestId,
       },
       requestId,

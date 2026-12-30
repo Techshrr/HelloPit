@@ -25,6 +25,7 @@ import {
 } from "./guard";
 import { getEffectiveRuntimeSection } from "./runtime-settings";
 import {
+  RENDER_VERSION,
   applyOutboundJumpMap,
   createOutboundLinks,
   renderMarkdown,
@@ -47,15 +48,17 @@ export function buildFloorLocation(topicId: string, floor: number): string {
 }
 
 function validateCommentBody(raw: string): string {
-  const trimmed = raw.trim();
-  const len = countCodePoints(trimmed);
-  if (len < 1 || len > 10_000) {
+  // 仅允许将 CRLF 归一化为 LF，保留首行四空格缩进、Tab 与末尾硬换行
+  const normalized = raw.replace(/\r\n/g, "\n");
+  const trimmedLen = countCodePoints(normalized.trim());
+  const totalLen = countCodePoints(normalized);
+  if (trimmedLen < 1 || totalLen > 10_000) {
     throw new AppError("VALIDATION_ERROR", {
       message: "回复正文长度须为 1–10000 个字符且不能为纯空白",
       details: { field: "body", min: 1, max: 10_000 },
     });
   }
-  return trimmed;
+  return normalized;
 }
 
 export interface CreateCommentInput {
@@ -190,10 +193,10 @@ export async function createComment(params: {
     if (targetStatus === "pending_review") {
       const inserted = await client.query<{ id: string; version: string }>(
         `INSERT INTO "comments"
-           ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html",
+           ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html", "render_version",
             "status", "collapsed", "demoted", "ai_assisted", "activity_phrase",
             "published_at", "created_at", "updated_at")
-         VALUES ($1, $2, NULL, $3, $4, $5, 'pending_review', false, false, $6, $7, NULL, $8, $8)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, 'pending_review', false, false, $7, $8, NULL, $9, $9)
          RETURNING "id"::text, "version"::text`,
         [
           topic.id,
@@ -201,6 +204,7 @@ export async function createComment(params: {
           params.input.parentId ?? null,
           bodyMd,
           rendered.html,
+          RENDER_VERSION,
           params.input.aiAssisted,
           isActivityPhrase,
           now,
@@ -284,10 +288,10 @@ export async function createComment(params: {
 
     const inserted = await client.query<{ id: string; version: string }>(
       `INSERT INTO "comments"
-         ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html",
+         ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html", "render_version",
           "status", "collapsed", "demoted", "ai_assisted", "activity_phrase",
           "published_at", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, $5, $6, 'published', false, $7, $8, $9, $10, $10, $10)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'published', false, $8, $9, $10, $11, $11, $11)
        RETURNING "id"::text, "version"::text`,
       [
         topic.id,
@@ -296,6 +300,7 @@ export async function createComment(params: {
         params.input.parentId ?? null,
         bodyMd,
         rendered.html,
+        RENDER_VERSION,
         riskResult.demoted,
         params.input.aiAssisted,
         isActivityPhrase,
@@ -514,11 +519,12 @@ export async function publishPendingComment(params: {
        SET "status" = 'published',
            "floor" = $2,
            "body_html" = $3,
+           "render_version" = $6,
            "published_at" = $4,
            "version" = $5,
            "updated_at" = $4
        WHERE "id" = $1`,
-      [cm.id, String(assignedFloor), finalBodyHtml, now, String(nextVersion)],
+      [cm.id, String(assignedFloor), finalBodyHtml, now, String(nextVersion), RENDER_VERSION],
     );
 
     if (cm.demoted || cm.activity_phrase) {
@@ -1121,11 +1127,12 @@ export async function updateComment(params: {
       `UPDATE "comments"
        SET "body_md" = $2,
            "body_html" = $3,
+           "render_version" = $7,
            "ai_assisted" = $4,
            "version" = $5,
            "updated_at" = $6
        WHERE "id" = $1`,
-      [cm.id, bodyMd, nextBodyHtml, params.aiAssisted ?? cm.ai_assisted, String(nextVersion), now],
+      [cm.id, bodyMd, nextBodyHtml, params.aiAssisted ?? cm.ai_assisted, String(nextVersion), now, RENDER_VERSION],
     );
 
     if (params.assetIds !== undefined) {

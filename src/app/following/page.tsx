@@ -72,19 +72,8 @@ export default async function FollowingPage({
     createdAt: r.created_at.toISOString(),
   }));
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/following">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/following">
       <main id="main-content" className="of-container max-w-[920px] py-6 space-y-4">
         <div>
           <h1 className="m-0 text-[22px] font-semibold leading-8 text-[var(--text)]">

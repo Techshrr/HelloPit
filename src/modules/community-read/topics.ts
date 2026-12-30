@@ -251,24 +251,38 @@ async function hydrateTopicRows(
   rows: RawTopicRow[],
   now: Date,
   timezone?: string,
+  viewerId?: string | null,
 ): Promise<TopicRowItem[]> {
   if (rows.length === 0) return [];
   const pool = getAppPool();
   const topicIds = rows.map((r) => r.id);
 
-  const tagsRes = await pool.query<{
-    topic_id: string;
-    slug: string;
-    name: string;
-  }>(
-    `SELECT tt."topic_id"::text, tg."slug", tg."name"
-     FROM "topic_tags" tt
-     INNER JOIN "tags" tg ON tg."id" = tt."tag_id"
-     WHERE tt."topic_id" = ANY($1::bigint[])
-       AND tg."status" = 'active'
-     ORDER BY tt."id" ASC`,
-    [topicIds],
-  );
+  const [tagsRes, readStatesRes] = await Promise.all([
+    pool.query<{
+      topic_id: string;
+      slug: string;
+      name: string;
+    }>(
+      `SELECT tt."topic_id"::text, tg."slug", tg."name"
+       FROM "topic_tags" tt
+       INNER JOIN "tags" tg ON tg."id" = tt."tag_id"
+       WHERE tt."topic_id" = ANY($1::bigint[])
+         AND tg."status" = 'active'
+       ORDER BY tt."id" ASC`,
+      [topicIds],
+    ),
+    viewerId
+      ? pool
+          .query<{ topic_id: string; last_read_floor: string }>(
+            `SELECT "topic_id"::text, "last_read_floor"::text
+             FROM "topic_read_states"
+             WHERE "user_id" = $1 AND "topic_id" = ANY($2::bigint[])`,
+            [viewerId, topicIds],
+          )
+          .catch(() => ({ rows: [] as Array<{ topic_id: string; last_read_floor: string }> }))
+      : Promise.resolve({ rows: [] as Array<{ topic_id: string; last_read_floor: string }> }),
+  ]);
+
   const tagMap = new Map<string, Array<{ slug: string; name: string }>>();
   for (const t of tagsRes.rows) {
     const arr = tagMap.get(t.topic_id) ?? [];
@@ -276,11 +290,22 @@ async function hydrateTopicRows(
     tagMap.set(t.topic_id, arr);
   }
 
+  const readFloorMap = new Map<string, number>();
+  for (const rs of readStatesRes.rows) {
+    readFloorMap.set(rs.topic_id, Number(rs.last_read_floor));
+  }
+
   return rows.map((r) => {
     const activeDate = r.last_bump_at ?? r.published_at ?? r.created_at;
     const isPinned =
       (r.pin_scope === "global" || r.pin_scope === "category") &&
       (r.pin_until === null || r.pin_until.getTime() > now.getTime());
+    const lastVisibleFloor = r.last_visible_floor ? Number(r.last_visible_floor) : null;
+    const lastReadFloor = viewerId ? readFloorMap.get(r.id) : undefined;
+    const hasUnread =
+      viewerId && lastVisibleFloor !== null
+        ? lastVisibleFloor > (lastReadFloor ?? 0)
+        : undefined;
 
     return {
       id: r.id,
@@ -294,7 +319,9 @@ async function hydrateTopicRows(
       authorUsername: r.author_username,
       authorLevel: r.author_show_level ? r.author_level : null,
       replyCount: Number(r.reply_count),
-      lastVisibleFloor: r.last_visible_floor ? Number(r.last_visible_floor) : null,
+      lastVisibleFloor,
+      ...(lastReadFloor !== undefined ? { lastReadFloor } : {}),
+      ...(hasUnread !== undefined ? { hasUnread } : {}),
       lastActivityIso: activeDate.toISOString(),
       lastActivityLabel: formatRelativeTime(activeDate, now, timezone),
       lastActivityAbs: formatAbsoluteTime(activeDate, timezone),
@@ -322,6 +349,8 @@ export async function listTopicsForBoard(params: {
   page: number;
   categorySlug?: string;
   tagSlug?: string;
+  unanswered?: boolean;
+  participated?: boolean;
   viewerId?: string | null;
   timezone?: string;
 }): Promise<TopicBoardResult> {
@@ -463,6 +492,25 @@ export async function listTopicsForBoard(params: {
   if (params.sort === "featured") {
     baseWhere.push(`t."featured" = true`);
   }
+  if (params.unanswered) {
+    baseWhere.push(`t."reply_count" = 0`);
+  }
+  if (params.participated) {
+    if (params.viewerId) {
+      baseValues.push(params.viewerId);
+      const viewerParam = `$${baseValues.length}`;
+      baseWhere.push(
+        `(t."author_id" = ${viewerParam} OR EXISTS (
+          SELECT 1 FROM "comments" c_part
+          WHERE c_part."topic_id" = t."id"
+            AND c_part."author_id" = ${viewerParam}
+            AND c_part."status" = 'published'
+        ))`,
+      );
+    } else {
+      baseWhere.push(`1 = 0`);
+    }
+  }
   if (params.sort === "hot") {
     baseWhere.push(
       `(COALESCE(t."published_at", t."created_at") >= now() - interval '7 days'
@@ -475,9 +523,9 @@ export async function listTopicsForBoard(params: {
     );
   }
 
-  // 在 active 排序下提取置顶（全站<=3 + 分区<=3 合并去重并计入 35）
+  // 在 active 排序且未叠加筛选时提取置顶（全站<=3 + 分区<=3 合并去重并计入 35）
   let pinnedIds: string[] = [];
-  if (params.sort === "active" && !activeTag) {
+  if (params.sort === "active" && !activeTag && !params.unanswered && !params.participated) {
     const globalPinRes = await pool.query<{ id: string }>(
       `SELECT t."id"::text
        FROM "topics" t
@@ -662,7 +710,7 @@ export async function listTopicsForBoard(params: {
     }
   }
 
-  const items = await hydrateTopicRows(rawRows, now, params.timezone);
+  const items = await hydrateTopicRows(rawRows, now, params.timezone, params.viewerId);
 
   return {
     kind: "ok",
@@ -679,6 +727,8 @@ export async function listTopicsForBoard(params: {
     categoryModerators,
     activeTag,
     viewerFollowing,
+    unanswered: Boolean(params.unanswered),
+    participated: Boolean(params.participated),
   };
 }
 
@@ -1066,9 +1116,10 @@ export async function getTopicDetailView(params: {
   const bookmarkSet = new Set<string>();
   const tippedSet = new Set<string>();
   let viewerFollowing = false;
+  let viewerLastReadFloor = 0;
 
   if (params.viewerId) {
-    const [vRes, bRes, fRes, tipRes] = await Promise.all([
+    const [vRes, bRes, fRes, tipRes, readRes] = await Promise.all([
       pool.query<{ kind: string; resource_id: string; value: "like" | "dislike" }>(
         `SELECT "kind", "resource_id"::text, "value"
          FROM "votes"
@@ -1108,6 +1159,15 @@ export async function getTopicDetailView(params: {
            AND tr."resource_id" = ANY($2::bigint[])`,
         [params.viewerId, [t.id, ...commentIds]],
       ),
+      pool
+        .query<{ last_read_floor: string }>(
+          `SELECT "last_read_floor"::text
+           FROM "topic_read_states"
+           WHERE "user_id" = $1 AND "topic_id" = $2
+           LIMIT 1`,
+          [params.viewerId, t.id],
+        )
+        .catch(() => ({ rows: [] as Array<{ last_read_floor: string }> })),
     ]);
 
     for (const v of vRes.rows) {
@@ -1119,6 +1179,9 @@ export async function getTopicDetailView(params: {
     viewerFollowing = fRes.rows.length > 0;
     for (const tr of tipRes.rows) {
       tippedSet.add(tr.resource_id);
+    }
+    if (readRes.rows[0]) {
+      viewerLastReadFloor = Number(readRes.rows[0].last_read_floor);
     }
   }
 
@@ -1248,6 +1311,7 @@ export async function getTopicDetailView(params: {
       viewerCanResolveQa,
       viewerCanEdit: viewerIsOp && !t.locked && !t.accepted_id,
       viewerCanWithdraw: viewerIsOp && replyCount === 0,
+      viewerLastReadFloor,
       page: params.page,
       pageSize: COMMENT_PAGE_SIZE,
       totalPages,

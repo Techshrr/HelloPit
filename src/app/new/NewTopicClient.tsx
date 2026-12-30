@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Tag, X } from "lucide-react";
+import { AlertTriangle, Info, Tag, X } from "lucide-react";
 import type { CategoryItem, TagItem } from "@/modules/community-read";
 import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
@@ -11,11 +11,13 @@ import { Button, Field, Input, Select, useToast } from "@/ui/primitives";
 export function NewTopicClient({
   categories,
   initialCategorySlug,
+  unavailableCategorySlug,
   popularTags,
   initialDraft,
 }: {
   categories: ReadonlyArray<CategoryItem>;
   initialCategorySlug?: string;
+  unavailableCategorySlug?: string;
   popularTags: ReadonlyArray<TagItem>;
   initialDraft?: {
     id: string;
@@ -30,16 +32,35 @@ export function NewTopicClient({
 }) {
   const router = useRouter();
   const { push } = useToast();
+
+  const requestedCat = initialCategorySlug
+    ? categories.find((c) => c.slug === initialCategorySlug)
+    : undefined;
+  const draftCat =
+    initialDraft?.categoryId
+      ? categories.find((c) => c.id === initialDraft.categoryId)
+      : undefined;
+  const hasMeaningfulDraft = Boolean(
+    initialDraft &&
+      (initialDraft.title.trim().length > 0 ||
+        initialDraft.body.trim().length > 0 ||
+        initialDraft.tagIds.length > 0 ||
+        initialDraft.assetIds.length > 0),
+  );
+  const hasCategoryConflict = Boolean(
+    requestedCat && draftCat && hasMeaningfulDraft && requestedCat.id !== draftCat.id,
+  );
+
+  // 存在分类冲突时默认保留草稿原分类，等待用户显式选择，绝不静默覆盖
   const defaultCat =
-    (initialDraft?.categoryId && categories.some((c) => c.id === initialDraft.categoryId)
-      ? initialDraft.categoryId
-      : undefined) ??
-    categories.find((c) => c.slug === initialCategorySlug)?.id ??
+    draftCat?.id ??
+    requestedCat?.id ??
     categories[0]?.id ??
     "";
 
   const [title, setTitle] = React.useState(initialDraft?.title ?? "");
   const [categoryId, setCategoryId] = React.useState(defaultCat);
+  const [conflictDismissed, setConflictDismissed] = React.useState(false);
   const [selectedTags, setSelectedTags] = React.useState<Array<{ id: string; name: string }>>(() => {
     if (!initialDraft?.tagIds?.length) return [];
     const byId = new Map(popularTags.map((t) => [t.id, t]));
@@ -101,8 +122,64 @@ export function NewTopicClient({
       ? "标题长度须为 5–120 个字符"
       : undefined;
 
+  const fallbackCategoryName =
+    categories.find((c) => c.id === defaultCat)?.name ?? categories[0]?.name ?? "";
+
   return (
     <div className="space-y-5">
+      {/* 指定分类不存在或已停用提示 */}
+      {unavailableCategorySlug ? (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--op-border)] bg-[var(--op-bg)] px-4 py-3 text-[13px] text-[var(--op-text)]"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          <p className="m-0 leading-5">
+            指定的分类「{unavailableCategorySlug}」不存在或已停用，已为你安全回退至「{fallbackCategoryName}」。
+          </p>
+        </div>
+      ) : null}
+
+      {/* 草稿分类与 URL 指定分类冲突横幅 */}
+      {hasCategoryConflict && !conflictDismissed && draftCat && requestedCat ? (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-text)] space-y-2.5"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+            <p className="m-0 leading-5">
+              检测到你有一份「<strong>{draftCat.name}</strong>」分类的未发布草稿，当前入口指定发帖分类为「
+              <strong>{requestedCat.name}</strong>」。请选择本次要使用的分类（系统不会自动覆盖）：
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pl-6">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setCategoryId(draftCat.id);
+                setConflictDismissed(true);
+              }}
+            >
+              保留草稿原分类（{draftCat.name}）
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setCategoryId(requestedCat.id);
+                setConflictDismissed(true);
+              }}
+            >
+              切换为当前分类（{requestedCat.name}）
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_220px]">
         <Field
           label="主题标题"
@@ -127,7 +204,10 @@ export function NewTopicClient({
             <Select
               {...controlProps}
               value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
+              onChange={(e) => {
+                setCategoryId(e.target.value);
+                setConflictDismissed(true);
+              }}
             >
               {categories.map((cat) => (
                 <option key={cat.id} value={cat.id}>
@@ -216,6 +296,7 @@ export function NewTopicClient({
 
       <MarkdownEditor
         draftContext="new-topic"
+        scopePrefix="t"
         initialBody={initialDraft?.body ?? ""}
         initialAiAssisted={initialDraft?.aiAssisted ?? false}
         initialAssetIds={initialDraft?.assetIds ?? []}
@@ -255,7 +336,8 @@ export function NewTopicClient({
             idempotencyKey: makeIdempotencyKey("topic"),
             body: {
               title: trimmedTitle,
-              body: body.trim(),
+              // 正文原样提交，不做 trim()，保留缩进、Tab 与硬换行
+              body,
               categoryId,
               tagIds: selectedTags.map((t) => t.id),
               assetIds,

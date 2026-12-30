@@ -720,6 +720,246 @@ pre,
   display: inline;
 }
 
+.of-prose .code-line-add {
+  background-color: rgba(17, 103, 70, 0.12);
+}
+
+.of-prose .code-line-del {
+  background-color: rgba(172, 48, 56, 0.12);
+}
+
+[data-theme="dark"] .of-prose .code-line-add {
+  background-color: rgba(118, 210, 170, 0.14);
+}
+
+[data-theme="dark"] .of-prose .code-line-del {
+  background-color: rgba(255, 161, 165, 0.14);
+}
+
+.of-prose .code-line-selected {
+  background-color: rgba(36, 88, 166, 0.16);
+}
+
+[data-theme="dark"] .of-prose .code-line-selected {
+  background-color: rgba(154, 198, 255, 0.18);
+}
+
+.of-prose .of-code-block pre.wrap-lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.of-prose .of-code-block .of-code-ln {
+  display: inline-block;
+  min-width: 2.4em;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+  cursor: pointer;
+}
+
+.of-prose .of-code-block .of-code-ln:hover {
+  color: var(--link);
+}
+
+/* 表格对齐受控类（禁止内联 style） */
+.of-prose th.of-align-left,
+.of-prose td.of-align-left {
+  text-align: left;
+}
+.of-prose th.of-align-center,
+.of-prose td.of-align-center {
+  text-align: center;
+}
+.of-prose th.of-align-right,
+.of-prose td.of-align-right {
+  text-align: right;
+}
+
+/* GFM 只读任务清单 */
+.of-prose li.task-list-item {
+  list-style: none;
+  margin-left: -18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.of-prose .of-task-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 5px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  border: 1.5px solid var(--control);
+  font-size: 11px;
+  line-height: 1;
+  color: transparent;
+}
+
+.of-prose li.task-list-item[data-task="checked"] > .of-task-box {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--on);
+}
+
+/* GFM 提示块 Callout */
+.of-prose .of-callout {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background-color: var(--bg);
+}
+
+.of-prose .of-callout-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+
+.of-prose .of-callout-note { border-color: var(--op-border); background-color: var(--op-bg); }
+.of-prose .of-callout-tip { border-color: var(--mod-border); background-color: var(--mod-bg); }
+.of-prose .of-callout-important { border-color: var(--admin-border); background-color: var(--admin-bg); }
+.of-prose .of-callout-warning { border-color: var(--warn-border); background-color: var(--warn-bg); }
+.of-prose .of-callout-caution { border-color: var(--danger-border); background-color: var(--danger-soft); }
+
+/* 脚注与往返链接 */
+.of-prose sup.fn-ref a {
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--link);
+  text-decoration: none;
+}
+
+.of-prose section.footnotes {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.of-prose .fn-backref {
+  margin-left: 6px;
+  color: var(--link);
+  text-decoration: none;
+}
+
+/* KaTeX 数学公式容器与错误回退 */
+.of-prose .of-math-block {
+  margin: 14px 0;
+  padding: 10px 14px;
+  overflow-x: auto;
+  border-radius: var(--radius-control);
+  background-color: var(--code-bg);
+  border: 1px solid var(--code-border);
+  text-align: center;
+}
+
+.of-prose .of-math-error {
+  border: 1px dashed var(--danger);
+  background-color: var(--danger-soft);
+  color: var(--danger);
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* 零内联 style 安全策略下优先用浏览器原生 MathML 渲染公式 */
+.of-prose .katex-html {
+  display: none;
+}
+
+.of-prose .katex-mathml {
+  position: static !important;
+  clip: auto !important;
+  clip-path: none !important;
+  width: auto !important;
+  height: auto !important;
+  overflow: visible !important;
+  white-space: normal !important;
+  border: 0 !important;
+  padding: 0 !important;
+  font-size: 1.04em;
+  color: var(--text);
+}
+
+/* Mermaid 静态 PNG 图表容器 */
+.of-prose .of-mermaid-figure {
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--code-border);
+  border-radius: 8px;
+  background-color: var(--surface);
+  overflow-x: auto;
+}
+
+.of-prose .of-mermaid-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border: 0 !important;
+  border-radius: 4px;
+  background-color: #ffffff;
+}
+
+.of-prose .of-mermaid-figure figcaption {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.of-prose .of-mermaid-source {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+/* 作品反馈采纳一次性强调（尊重减少动效） */
+@keyframes of-adopt-flash {
+  0% { background-color: var(--mod-bg); }
+  100% { background-color: transparent; }
+}
+
+.of-adopt-once {
+  animation: of-adopt-flash 900ms var(--ease-out) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .of-adopt-once {
+    animation: none;
+  }
+}
+
+/* cmdk 快捷命令面板遮罩与容器（单一模态层） */
+.of-cmdk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background-color: rgba(11, 24, 46, 0.42);
+  padding: 11vh 14px 14px;
+  overflow: auto;
+}
+
+.of-cmdk-dialog {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
 /* Shiki 双主题受控语法高亮颜色（与 src/modules/community/render.ts 白名单类对齐） */
 .tok-plain { color: #24292f; }
 .tok-kw { color: #cf222e; }

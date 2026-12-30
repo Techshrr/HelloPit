@@ -13,6 +13,7 @@ import { PluginSlot, type PluginSlotRegistry } from "./PluginSlot";
 import { MandatoryConsentModal } from "@/ui/legal";
 import { CookieConsentBanner } from "@/ui/privacy";
 import type { SiteBrandProps } from "@/ui/brand/SiteBrand";
+import { resolveNavFeatures } from "./nav-model";
 
 export interface AppFrameProps {
   brand: Pick<
@@ -21,12 +22,16 @@ export interface AppFrameProps {
   > & {
     icp?: string | null;
     policeRecord?: string | null;
+    config?: { features?: Partial<PublicFeatureFlags> };
+    registrationAvailable?: boolean;
+    aboutPublished?: boolean;
   };
   user?: HeaderUser | null;
   searchSuggestions?: ReadonlyArray<SearchSuggestion>;
   activePath?: string;
   slotRegistry?: PluginSlotRegistry;
   features?: PublicFeatureFlags;
+  registrationAvailable?: boolean;
   children: React.ReactNode;
 }
 
@@ -40,8 +45,15 @@ export function AppFrame({
   activePath,
   slotRegistry,
   features,
+  registrationAvailable,
   children,
 }: AppFrameProps) {
+  const resolvedFeatures = React.useMemo(
+    () => resolveNavFeatures(features, brand.config?.features),
+    [features, brand.config?.features],
+  );
+  const canRegister = registrationAvailable ?? brand.registrationAvailable ?? false;
+
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -55,7 +67,8 @@ export function AppFrame({
         user={user}
         searchSuggestions={searchSuggestions}
         activePath={activePath}
-        features={features}
+        features={resolvedFeatures}
+        registrationAvailable={canRegister}
       />
       <PluginSlot name="header.after" registry={slotRegistry} />
       <MandatoryConsentModal isAuthenticated={Boolean(user)} />
@@ -81,6 +94,7 @@ export interface ForumHomeFrameProps {
   sidebar?: React.ReactNode;
   slotRegistry?: PluginSlotRegistry;
   features?: PublicFeatureFlags;
+  registrationAvailable?: boolean;
   children: React.ReactNode;
 }
 
@@ -97,9 +111,15 @@ export function ForumHomeFrame({
   sidebar,
   slotRegistry,
   features,
+  registrationAvailable,
   children,
 }: ForumHomeFrameProps) {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const resolvedFeatures = React.useMemo(
+    () => resolveNavFeatures(features, brand.config?.features),
+    [features, brand.config?.features],
+  );
+  const canRegister = registrationAvailable ?? brand.registrationAvailable ?? false;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -114,7 +134,8 @@ export function ForumHomeFrame({
         user={user}
         searchSuggestions={searchSuggestions}
         activePath="/"
-        features={features}
+        features={resolvedFeatures}
+        registrationAvailable={canRegister}
         onOpenMobileNav={() => setDrawerOpen(true)}
       />
       <PluginSlot name="header.after" registry={slotRegistry} />
@@ -128,7 +149,7 @@ export function ForumHomeFrame({
           mobileDrawerOpen={drawerOpen}
           onMobileDrawerOpenChange={setDrawerOpen}
           slotRegistry={slotRegistry}
-          features={features}
+          features={resolvedFeatures}
         >
           {children}
         </ForumShell>

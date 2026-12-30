@@ -37,19 +37,8 @@ export default async function BookmarksPage({
     total: data.total,
   });
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/bookmarks">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/bookmarks">
       <main id="main-content" className="of-container max-w-[920px] py-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

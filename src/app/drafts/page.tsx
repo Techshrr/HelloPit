@@ -20,19 +20,8 @@ export default async function DraftsPage() {
 
   const drafts = await listMyDrafts(auth.user.id);
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/drafts">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/drafts">
       <main id="main-content" className="of-container max-w-[920px] py-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

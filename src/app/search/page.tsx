@@ -61,17 +61,6 @@ export default async function SearchPage({
   const author = firstSearchParam(sp.author) ?? "";
   const page = parsePageParam(sp.page, 1);
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   const hasFilters = Boolean(category || tag || author);
   const qLen = [...rawQ].length;
   const queryTooLong = qLen > SEARCH_QUERY_MAX_LEN;
@@ -96,7 +85,8 @@ export default async function SearchPage({
     }
   }
 
-  const isSitePrivate = searchResult?.engine === "site_private" || (!brand.isPublic && !auth && rawQ.length === 0);
+  const isSitePrivate =
+    searchResult?.engine === "site_private" || (!brand.isPublic && !auth);
   const searchQuery = {
     q: rawQ || undefined,
     category: category || undefined,
@@ -124,141 +114,23 @@ export default async function SearchPage({
   );
 
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/search">
+    <AppFrame
+      brand={brand}
+      features={brand.config.features}
+      user={toHeaderUser(auth)}
+      activePath="/search"
+    >
       <main id="main-content" className="of-container py-6 space-y-5">
-        <section className="of-panel p-5 sm:p-6">
-          <h1 className="m-0 flex items-center gap-2 text-[22px] font-semibold text-[var(--text)]">
-            <Search className="h-5 w-5 text-[var(--muted)]" strokeWidth={1.8} aria-hidden="true" />
-            <span>站内搜索</span>
-          </h1>
-          <p className="mt-1 mb-4 text-[13px] text-[var(--muted)]">
-            输入 1–{SEARCH_QUERY_MAX_LEN} 字关键词，支持按分类、标签与作者筛选公开主题。
-          </p>
-
-          <form
-            action="/search"
-            method="GET"
-            role="search"
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12"
-          >
-            <div className="lg:col-span-5">
-              <label htmlFor="search-q" className="mb-1 block text-[12px] font-medium text-[var(--muted)]">
-                关键词
-              </label>
-              <input
-                id="search-q"
-                name="q"
-                type="search"
-                defaultValue={rawQ}
-                maxLength={SEARCH_QUERY_MAX_LEN}
-                placeholder="搜索标题、正文、标签或作者…"
-                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
-              />
-            </div>
-
-            <div className="lg:col-span-2">
-              <label htmlFor="search-category" className="mb-1 block text-[12px] font-medium text-[var(--muted)]">
-                分类
-              </label>
-              <select
-                id="search-category"
-                name="category"
-                defaultValue={category}
-                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-2.5 text-[16px] text-[var(--text)] focus:border-[var(--accent)]"
-              >
-                <option value="">全部分类</option>
-                {taxonomy.categories.map((cat) => (
-                  <option key={cat.id} value={cat.slug}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="lg:col-span-2">
-              <label htmlFor="search-tag" className="mb-1 block text-[12px] font-medium text-[var(--muted)]">
-                按标签筛选
-              </label>
-              <input
-                id="search-tag"
-                name="tag"
-                type="text"
-                list="search-popular-tags"
-                defaultValue={tag}
-                placeholder="输入标签名或标识"
-                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
-              />
-              {taxonomy.popularTags.length > 0 ? (
-                <datalist id="search-popular-tags">
-                  {taxonomy.popularTags.map((tg) => (
-                    <option key={tg.id} value={tg.slug}>
-                      {tg.name}
-                    </option>
-                  ))}
-                </datalist>
-              ) : null}
-            </div>
-
-            <div className="lg:col-span-2">
-              <label htmlFor="search-author" className="mb-1 block text-[12px] font-medium text-[var(--muted)]">
-                作者用户名
-              </label>
-              <input
-                id="search-author"
-                name="author"
-                type="text"
-                defaultValue={author}
-                placeholder="例如 alice"
-                className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
-              />
-            </div>
-
-            <div className="flex items-end gap-2 lg:col-span-1">
-              <button
-                type="submit"
-                className={buttonClasses({ variant: "primary", size: "md", fullWidth: true })}
-              >
-                搜索
-              </button>
-            </div>
-          </form>
-
-          {(rawQ || hasFilters) ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
-              <span className="text-[var(--muted)]">当前条件：</span>
-              {rawQ ? <Badge tone="neutral">词：{rawQ}</Badge> : null}
-              {category ? <Badge tone="neutral">分类：{category}</Badge> : null}
-              {tag ? <Badge tone="neutral">标签：{tag}</Badge> : null}
-              {author ? <Badge tone="neutral">作者：@{author}</Badge> : null}
-              <Link
-                href="/search"
-                className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[var(--link)] hover:underline"
-              >
-                <X className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
-                <span>清除筛选</span>
-              </Link>
-            </div>
-          ) : null}
-        </section>
-
-        {/* 状态 3：基础检索降级提示（不暴露底层引擎名称） */}
-        {searchResult?.degraded && searchResult.engine !== "site_private" ? (
-          <div
-            role="status"
-            className="flex items-start gap-2.5 rounded-[var(--radius-panel)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-text)]"
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-            <span>当前使用基础检索模式，结果可能略有延迟。</span>
-          </div>
-        ) : null}
-
-        {/* 状态 1：站点私有，站内搜索暂未对访客开放 */}
         {isSitePrivate ? (
-          <section className="of-panel">
+          <section className="of-panel p-5 sm:p-6">
+            <h1 className="m-0 mb-2 flex items-center gap-2 text-[22px] font-semibold text-[var(--text)]">
+              <Search className="h-5 w-5 text-[var(--muted)]" strokeWidth={1.8} aria-hidden="true" />
+              <span>站内搜索</span>
+            </h1>
             <EmptyState
               icon={<Lock className="h-5 w-5" strokeWidth={1.8} />}
               title="站内搜索暂未对访客开放"
-              description="当前站点仅对已登录成员开放站内内容检索，请先登录后再试或返回首页查看公开说明。"
+              description="当前站点仅对已登录成员开放站内内容检索，请先登录后继续搜索。"
               action={
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {!auth ? (
@@ -276,7 +148,135 @@ export default async function SearchPage({
               }
             />
           </section>
-        ) : serviceUnavailable ? (
+        ) : (
+          <>
+            <section className="of-panel p-5 sm:p-6">
+              <h1 className="m-0 flex items-center gap-2 text-[22px] font-semibold text-[var(--text)]">
+                <Search className="h-5 w-5 text-[var(--muted)]" strokeWidth={1.8} aria-hidden="true" />
+                <span>站内搜索</span>
+              </h1>
+              <p className="mt-1 mb-4 text-[13px] text-[var(--muted)]">
+                输入 1–{SEARCH_QUERY_MAX_LEN} 字关键词，支持按分类、标签与作者筛选公开主题。
+              </p>
+
+              <form
+                action="/search"
+                method="GET"
+                role="search"
+                className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12"
+              >
+                <div className="lg:col-span-5">
+                  <label htmlFor="search-q" className="mb-1 block text-[12px] font-medium text-[var(--muted)]">
+                    关键词
+                  </label>
+                  <input
+                    id="search-q"
+                    name="q"
+                    type="search"
+                    defaultValue={rawQ}
+                    maxLength={SEARCH_QUERY_MAX_LEN}
+                    placeholder="搜索标题、正文、标签或作者…"
+                    className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
+                  />
+                </div>
+
+                <div className="lg:col-span-2">
+                  <label htmlFor="search-category" className="mb-1 block text-[12px] font-medium text-[var(--muted)]">
+                    分类
+                  </label>
+                  <select
+                    id="search-category"
+                    name="category"
+                    defaultValue={category}
+                    className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-2.5 text-[16px] text-[var(--text)] focus:border-[var(--accent)]"
+                  >
+                    <option value="">全部分类</option>
+                    {taxonomy.categories.map((cat) => (
+                      <option key={cat.id} value={cat.slug}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="lg:col-span-2">
+                  <label htmlFor="search-tag" className="mb-1 block text-[12px] font-medium text-[var(--muted)]">
+                    按标签筛选
+                  </label>
+                  <input
+                    id="search-tag"
+                    name="tag"
+                    type="text"
+                    list="search-popular-tags"
+                    defaultValue={tag}
+                    placeholder="输入标签名或标识"
+                    className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
+                  />
+                  {taxonomy.popularTags.length > 0 ? (
+                    <datalist id="search-popular-tags">
+                      {taxonomy.popularTags.map((tg) => (
+                        <option key={tg.id} value={tg.slug}>
+                          {tg.name}
+                        </option>
+                      ))}
+                    </datalist>
+                  ) : null}
+                </div>
+
+                <div className="lg:col-span-2">
+                  <label htmlFor="search-author" className="mb-1 block text-[12px] font-medium text-[var(--muted)]">
+                    作者用户名
+                  </label>
+                  <input
+                    id="search-author"
+                    name="author"
+                    type="text"
+                    defaultValue={author}
+                    placeholder="例如 alice"
+                    className="h-10 w-full rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] text-[var(--text)] placeholder:text-[13px] placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
+                  />
+                </div>
+
+                <div className="flex items-end gap-2 lg:col-span-1">
+                  <button
+                    type="submit"
+                    className={buttonClasses({ variant: "primary", size: "md", fullWidth: true })}
+                  >
+                    搜索
+                  </button>
+                </div>
+              </form>
+
+              {(rawQ || hasFilters) ? (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
+                  <span className="text-[var(--muted)]">当前条件：</span>
+                  {rawQ ? <Badge tone="neutral">词：{rawQ}</Badge> : null}
+                  {category ? <Badge tone="neutral">分类：{category}</Badge> : null}
+                  {tag ? <Badge tone="neutral">标签：{tag}</Badge> : null}
+                  {author ? <Badge tone="neutral">作者：@{author}</Badge> : null}
+                  <Link
+                    href="/search"
+                    className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-[var(--link)] hover:underline"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                    <span>清除筛选</span>
+                  </Link>
+                </div>
+              ) : null}
+            </section>
+
+            {/* 基础检索降级提示（不暴露底层引擎名称） */}
+            {searchResult?.degraded ? (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-[var(--radius-panel)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-text)]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                <span>当前使用基础检索模式，结果可能略有延迟。</span>
+              </div>
+            ) : null}
+
+            {serviceUnavailable ? (
           /* 状态 2：服务异常/抛错 */
           <div className="of-panel">
             <ErrorState
@@ -530,6 +530,8 @@ export default async function SearchPage({
             ) : null}
           </section>
         ) : null}
+          </>
+        )}
       </main>
     </AppFrame>
   );

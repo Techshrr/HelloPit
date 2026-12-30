@@ -397,6 +397,13 @@ describe("M2 基础组件与静态资源、Manifest 契约", () => {
       return ForumShell({
         categories: DEFAULT_FORUM_CATEGORIES,
         mobileDrawerOpen: true,
+        features: {
+          growth: true,
+          checkin: true,
+          tasks: true,
+          rankings: true,
+          giveaways: true,
+        },
         children: React.createElement("div", null, "main"),
       });
     }

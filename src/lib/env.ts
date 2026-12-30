@@ -34,7 +34,7 @@ const requiredHexSecret = (label: string) =>
 const baseEnvShape = {
   APP_ENV: AppEnvSchema.default("development"),
   APP_URL: nonEmptyUrl("APP_URL").default("http://127.0.0.1:3000"),
-  APP_VERSION: z.string().trim().default("0.1.0-m0"),
+  APP_VERSION: z.string().trim().default("1.2.0-rc4.2"),
   TRUSTED_PROXIES: z.string().trim().default(""),
   MAINTENANCE_MODE: MaintenanceFlagSchema,
   STORAGE_DRIVER: StorageDriverSchema.default("local"),
@@ -120,7 +120,7 @@ export const CliEnvSchema = z.object({
 
 export const MigrationEnvSchema = z.object({
   APP_ENV: AppEnvSchema.default("development"),
-  APP_VERSION: z.string().trim().default("0.1.0-m0"),
+  APP_VERSION: z.string().trim().default("1.2.0-rc4.2"),
   MIGRATION_DATABASE_URL: nonEmptyUrl("MIGRATION_DATABASE_URL"),
 });
 

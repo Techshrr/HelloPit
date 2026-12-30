@@ -6,7 +6,9 @@ import {
   Award,
   CalendarCheck,
   ChartNoAxesColumn,
+  Compass,
   Gift,
+  Layers,
   ListChecks,
   Search,
   SlidersHorizontal,
@@ -16,16 +18,35 @@ import {
 import { cn } from "@/ui/utils/cn";
 import { useAppearance } from "./AppearanceProvider";
 import { PluginSlot, type PluginSlotRegistry } from "./PluginSlot";
-import type { PublicFeatureFlags } from "./SiteHeader";
+import {
+  getMobileCommunityLinks,
+  type NavIconKey,
+  type PublicFeatureFlags,
+} from "./nav-model";
 
-const MOBILE_COMMUNITY_LINKS = [
-  { href: "/growth", label: "成长中心", Icon: Award, feature: "growth" as const },
-  { href: "/check-in", label: "每日签到", Icon: CalendarCheck, feature: "checkin" as const },
-  { href: "/tasks", label: "任务中心", Icon: ListChecks, feature: "tasks" as const },
-  { href: "/rankings", label: "社区榜单", Icon: ChartNoAxesColumn, feature: "rankings" as const },
-  { href: "/giveaways", label: "活动抽奖", Icon: Ticket, feature: "giveaways" as const },
-  { href: "/me/giveaways", label: "我的奖品", Icon: Gift, feature: "giveaways" as const },
-] as const;
+function renderCommunityIcon(iconKey: NavIconKey) {
+  const cls = "h-4 w-4 shrink-0 text-[var(--muted)]";
+  switch (iconKey) {
+    case "works":
+      return <Layers className={cls} strokeWidth={1.8} aria-hidden="true" />;
+    case "discover":
+      return <Compass className={cls} strokeWidth={1.8} aria-hidden="true" />;
+    case "growth":
+      return <Award className={cls} strokeWidth={1.8} aria-hidden="true" />;
+    case "checkin":
+      return <CalendarCheck className={cls} strokeWidth={1.8} aria-hidden="true" />;
+    case "tasks":
+      return <ListChecks className={cls} strokeWidth={1.8} aria-hidden="true" />;
+    case "rankings":
+      return <ChartNoAxesColumn className={cls} strokeWidth={1.8} aria-hidden="true" />;
+    case "giveaways":
+      return <Ticket className={cls} strokeWidth={1.8} aria-hidden="true" />;
+    case "my-prizes":
+      return <Gift className={cls} strokeWidth={1.8} aria-hidden="true" />;
+    default:
+      return null;
+  }
+}
 
 export interface ForumCategoryItem {
   slug: string;
@@ -50,7 +71,7 @@ export interface ForumShellProps {
   mobileDrawerOpen?: boolean;
   onMobileDrawerOpenChange?: (open: boolean) => void;
   slotRegistry?: PluginSlotRegistry;
-  /** 公开站点功能开关：未传入或字段为 undefined 时默认展示全部移动抽屉入口 */
+  /** 公开站点功能开关：严格通过 nav-model 派生，未传字段默认关闭 */
   features?: PublicFeatureFlags;
   className?: string;
 }
@@ -77,8 +98,7 @@ export function ForumShell({
   const closeDrawer = () => onMobileDrawerOpenChange?.(false);
 
   const visibleMobileCommunityLinks = React.useMemo(
-    () =>
-      MOBILE_COMMUNITY_LINKS.filter((item) => features?.[item.feature] !== false),
+    () => getMobileCommunityLinks(features),
     [features],
   );
 
@@ -267,18 +287,14 @@ export function ForumShell({
                     成长与活动
                   </p>
                   <div className="space-y-0.5">
-                    {visibleMobileCommunityLinks.map(({ href, label, Icon }) => (
+                    {visibleMobileCommunityLinks.map(({ id, href, label, iconKey }) => (
                       <Link
-                        key={href}
+                        key={id}
                         href={href}
                         onClick={closeDrawer}
                         className="of-press of-hover-surface flex min-h-[42px] items-center gap-2.5 rounded-[var(--radius-control)] border border-transparent px-3 py-2 text-[14px] leading-5 text-[var(--text)]"
                       >
-                        <Icon
-                          className="h-4 w-4 shrink-0 text-[var(--muted)]"
-                          strokeWidth={1.8}
-                          aria-hidden="true"
-                        />
+                        {renderCommunityIcon(iconKey)}
                         <span className="truncate">{label}</span>
                       </Link>
                     ))}

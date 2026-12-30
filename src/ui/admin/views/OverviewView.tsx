@@ -74,8 +74,47 @@ const GROUP_META: ReadonlyArray<{ key: MetricGroupKey; title: string; desc: stri
 ];
 
 function formatMinutesShort(minutes: number): string {
-  if (minutes >= 60) return `${(minutes / 60).toFixed(1)}h`;
-  return `${minutes}m`;
+  if (minutes >= 60) return `${(minutes / 60).toFixed(1)} 小时`;
+  return `${minutes} 分钟`;
+}
+
+function translateBackupStatus(status: BackupHealthPayload["lastStatus"] | undefined): {
+  label: string;
+  tone: BadgeTone;
+} {
+  if (status === "ok") return { label: "正常", tone: "good" };
+  if (status === "failed") return { label: "失败", tone: "danger" };
+  return { label: "待配置", tone: "neutral" };
+}
+
+function translateRpoStatus(
+  status: BackupHealthPayload["rpoGuaranteeStatus"] | undefined,
+): { label: string; tone: BadgeTone } {
+  switch (status) {
+    case "meets_target":
+      return { label: "满足目标", tone: "good" };
+    case "exceeds_target_without_wal":
+      return { label: "未达 15 分钟目标（无 WAL）", tone: "warn" };
+    case "unscheduled":
+      return { label: "待配置", tone: "neutral" };
+    default:
+      return { label: "未知", tone: "neutral" };
+  }
+}
+
+function translateRemoteStatus(
+  status: BackupHealthPayload["remoteOffsiteStatus"] | undefined,
+): { label: string; tone: BadgeTone } {
+  switch (status) {
+    case "synced":
+      return { label: "已同步", tone: "good" };
+    case "failed":
+      return { label: "失败", tone: "danger" };
+    case "pending_unconfigured":
+      return { label: "待配置", tone: "neutral" };
+    default:
+      return { label: "待配置", tone: "neutral" };
+  }
 }
 
 export function OverviewView({ role }: { role: AdminRole }) {
@@ -162,73 +201,6 @@ export function OverviewView({ role }: { role: AdminRole }) {
       typeof d.adminOps?.bouncedMailCount === "number" ? d.adminOps.bouncedMailCount : null;
     const deadVal =
       typeof d.adminOps?.deadJobCount === "number" ? d.adminOps.deadJobCount : null;
-
-    const bh = d.backupHealth ?? null;
-    const backupMinutes = bh?.backupAgeMinutes ?? d.adminOps?.backupAgeMinutes;
-    const backupAvailable = backupMinutes !== undefined && backupMinutes !== null;
-    const backupDisplay = backupAvailable ? formatMinutesShort(backupMinutes) : null;
-    const backupStaleMinutes = (bh?.scheduledIntervalMinutes ?? 24 * 60) * 1.5;
-    const backupFailedOrStale =
-      bh?.lastStatus === "failed" ||
-      (backupAvailable && backupMinutes > backupStaleMinutes);
-
-    const guaranteedRpoMinutes = bh?.guaranteedRpoMinutes ?? null;
-    const scheduledMinutes = bh?.scheduledIntervalMinutes ?? null;
-    const rpoDisplay =
-      guaranteedRpoMinutes !== null
-        ? formatMinutesShort(guaranteedRpoMinutes)
-        : bh?.rpoGuaranteeStatus === "unscheduled"
-          ? "未排期"
-          : null;
-    const rpoBadge =
-      bh?.rpoGuaranteeStatus === "exceeds_target_without_wal"
-        ? { label: "无 WAL", tone: "neutral" as BadgeTone }
-        : bh?.rpoGuaranteeStatus === "meets_target"
-          ? { label: "达标", tone: "good" as BadgeTone }
-          : undefined;
-    const rpoHint =
-      scheduledMinutes !== null
-        ? `计划间隔 ${formatMinutesShort(scheduledMinutes)} · 样本年龄≠持续 RPO`
-        : bh?.source === "releases_fallback"
-          ? "未接入定时状态文件，不可作持续 RPO 证明"
-          : "未配置计划备份间隔";
-
-    const diskPct = bh?.diskUsedPercent ?? null;
-    const remoteStatus = bh?.remoteOffsiteStatus ?? "unknown";
-    const remoteDisplay =
-      remoteStatus === "pending_unconfigured"
-        ? "PENDING"
-        : remoteStatus === "synced"
-          ? "SYNCED"
-          : remoteStatus === "failed"
-            ? "FAILED"
-            : null;
-    const remoteIsDanger = diskPct !== null && diskPct >= 90;
-    const remoteIsWarn =
-      !remoteIsDanger &&
-      ((diskPct !== null && diskPct >= 80) || remoteStatus === "failed");
-    const remoteBadge = remoteIsDanger
-      ? { label: "磁盘高危", tone: "danger" as BadgeTone }
-      : remoteIsWarn
-        ? { label: remoteStatus === "failed" ? "同步失败" : "磁盘偏高", tone: "warn" as BadgeTone }
-        : remoteStatus === "pending_unconfigured"
-          ? { label: "PENDING", tone: "neutral" as BadgeTone }
-          : remoteStatus === "synced"
-            ? { label: "已同步", tone: "good" as BadgeTone }
-            : undefined;
-    const remoteHintParts: string[] = [];
-    if (remoteStatus === "pending_unconfigured") {
-      remoteHintParts.push("待授权配置异机目标");
-    } else if (remoteStatus === "failed") {
-      remoteHintParts.push("异机同步失败或路径被拒");
-    } else if (remoteStatus === "synced") {
-      remoteHintParts.push("已同步至远程目标");
-    } else {
-      remoteHintParts.push("未接入异机状态");
-    }
-    if (diskPct !== null) {
-      remoteHintParts.push(`磁盘 ${diskPct}%`);
-    }
 
     const all: MetricCardDef[] = [
       // 待处理
@@ -323,7 +295,7 @@ export function OverviewView({ role }: { role: AdminRole }) {
         minRole: "admin",
       },
 
-      // 系统运行
+      // 系统运行（备份健康以跨全宽状态条独立展示，避免 4 列网格出现孤立换行）
       {
         id: "bounced-mails",
         group: "system",
@@ -348,60 +320,44 @@ export function OverviewView({ role }: { role: AdminRole }) {
         hint: "管理员只读，所有者可重放",
         minRole: "admin",
       },
-      {
-        id: "backup-age",
-        group: "system",
-        label: "备份样本年龄",
-        href: "/admin/storage",
-        value: backupDisplay,
-        available: backupAvailable || bh?.lastStatus === "failed",
-        alertCount: backupFailedOrStale ? 1 : 0,
-        alertTone: "danger",
-        badgeLabel:
-          bh?.lastStatus === "failed"
-            ? "备份失败"
-            : backupAvailable && backupMinutes > backupStaleMinutes
-              ? "备份过期"
-              : undefined,
-        hint:
-          bh?.source === "releases_fallback"
-            ? `未接入状态文件 · ${d.adminOps?.lastBackupRef ?? "暂无快照"}`
-            : bh?.lastBackupId
-              ? `仅代表新鲜度 · ${bh.lastBackupId}`
-              : d.adminOps?.lastBackupRef
-                ? `仅代表新鲜度 · ${d.adminOps.lastBackupRef}`
-                : "暂无已记录的备份快照",
-        minRole: "owner",
-      },
-      {
-        id: "backup-rpo",
-        group: "system",
-        label: "可保证 RPO（非样本年龄）",
-        href: "/admin/storage",
-        value: rpoDisplay,
-        available: rpoDisplay !== null,
-        badgeLabel: rpoBadge?.label,
-        badgeTone: rpoBadge?.tone,
-        hint: rpoHint,
-        minRole: "owner",
-      },
-      {
-        id: "backup-offsite",
-        group: "system",
-        label: "异机备份与磁盘",
-        href: "/admin/storage",
-        value: remoteDisplay,
-        available: remoteDisplay !== null,
-        alertCount: remoteIsDanger || remoteIsWarn ? 1 : 0,
-        alertTone: remoteIsDanger ? "danger" : "warn",
-        badgeLabel: remoteBadge?.label,
-        badgeTone: remoteBadge?.tone,
-        hint: remoteHintParts.join(" · "),
-        minRole: "owner",
-      },
     ];
     return all.filter((c) => hasAdminRole(role, c.minRole));
   }, [appealCount, data, giveawayCount, queueCount, role]);
+
+  const backupSummary = React.useMemo(() => {
+    const bh = data?.backupHealth ?? null;
+    const backupMinutes = bh?.backupAgeMinutes ?? data?.adminOps?.backupAgeMinutes ?? null;
+    const scheduledMinutes = bh?.scheduledIntervalMinutes ?? null;
+    const guaranteedRpoMinutes = bh?.guaranteedRpoMinutes ?? null;
+    const diskPct = bh?.diskUsedPercent ?? null;
+    const staleLimit = (scheduledMinutes ?? 24 * 60) * 1.5;
+    const isStale = backupMinutes !== null && backupMinutes > staleLimit;
+    const statusBadge = translateBackupStatus(bh?.lastStatus);
+    const rpoBadge = translateRpoStatus(bh?.rpoGuaranteeStatus);
+    const remoteBadge = translateRemoteStatus(bh?.remoteOffsiteStatus);
+    const isCritical = bh?.lastStatus === "failed" || (diskPct !== null && diskPct >= 90);
+    const isWarn =
+      !isCritical &&
+      (isStale ||
+        bh?.remoteOffsiteStatus === "failed" ||
+        bh?.rpoGuaranteeStatus === "exceeds_target_without_wal" ||
+        (diskPct !== null && diskPct >= 80));
+
+    return {
+      bh,
+      backupMinutes,
+      scheduledMinutes,
+      guaranteedRpoMinutes,
+      diskPct,
+      isStale,
+      statusBadge,
+      rpoBadge,
+      remoteBadge,
+      isCritical,
+      isWarn,
+      lastRef: bh?.lastBackupId ?? data?.adminOps?.lastBackupRef ?? null,
+    };
+  }, [data]);
 
   const grouped = React.useMemo(
     () =>
@@ -538,30 +494,104 @@ export function OverviewView({ role }: { role: AdminRole }) {
                 })}
               </div>
 
-              {group.key === "system" &&
-              hasAdminRole(role, "owner") &&
-              data?.backupHealth?.rpoExplanation ? (
+              {group.key === "system" && hasAdminRole(role, "owner") ? (
                 <div
-                  role="note"
-                  className={`rounded-[var(--radius-panel)] border px-3.5 py-2.5 text-[12px] leading-5 ${
-                    data.backupHealth.alertLevel === "critical"
-                      ? "border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]"
-                      : data.backupHealth.alertLevel === "warning"
-                        ? "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]"
-                        : "border-[var(--border)] bg-[var(--soft)] text-[var(--muted)]"
+                  role="region"
+                  aria-label="备份健康状态条"
+                  className={`of-panel w-full overflow-hidden p-4 ${
+                    backupSummary.isCritical
+                      ? "border-[var(--danger-border)]"
+                      : backupSummary.isWarn
+                        ? "border-[var(--warn-border)]"
+                        : ""
                   }`}
                 >
-                  <strong className="font-medium text-[var(--text)]">备份与 RPO 口径说明：</strong>
-                  {data.backupHealth.rpoExplanation}
-                  {data.backupHealth.source === "status_file" ? (
-                    <span className="ml-2">
-                      （状态源：定时备份状态文件
-                      {data.backupHealth.lastSuccessAt
-                        ? `，最近成功：${formatAdminDateTime(data.backupHealth.lastSuccessAt, data.timezone)}`
-                        : ""}
-                      ）
-                    </span>
-                  ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[14px] font-semibold text-[var(--text)]">
+                        备份健康
+                      </span>
+                      <Badge tone={backupSummary.statusBadge.tone}>
+                        {backupSummary.statusBadge.label}
+                      </Badge>
+                      {backupSummary.isStale ? <Badge tone="warn">样本过期</Badge> : null}
+                      <Badge tone={backupSummary.rpoBadge.tone}>
+                        {backupSummary.rpoBadge.label}
+                      </Badge>
+                    </div>
+                    <Link
+                      href="/admin/storage"
+                      className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--link)] no-underline hover:underline"
+                    >
+                      <span>查看存储与备份</span>
+                      <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                    </Link>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--border)] pt-3 text-[13px] sm:grid-cols-3 lg:grid-cols-5">
+                    <div className="min-w-0">
+                      <div className="text-[12px] text-[var(--muted)]">最近成功时间</div>
+                      <div className="of-num mt-0.5 truncate font-medium text-[var(--text)]">
+                        {backupSummary.bh?.lastSuccessAt
+                          ? formatAdminDateTime(backupSummary.bh.lastSuccessAt, data?.timezone)
+                          : "待配置"}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[12px] text-[var(--muted)]">计划间隔</div>
+                      <div className="of-num mt-0.5 truncate font-medium text-[var(--text)]">
+                        {backupSummary.scheduledMinutes !== null
+                          ? formatMinutesShort(backupSummary.scheduledMinutes)
+                          : "待配置"}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[12px] text-[var(--muted)]">样本年龄</div>
+                      <div className="of-num mt-0.5 truncate font-medium text-[var(--text)]">
+                        {backupSummary.backupMinutes !== null
+                          ? formatMinutesShort(backupSummary.backupMinutes)
+                          : "暂无"}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[12px] text-[var(--muted)]">异机同步</div>
+                      <div className="mt-0.5 flex items-center gap-1.5">
+                        <Badge tone={backupSummary.remoteBadge.tone}>
+                          {backupSummary.remoteBadge.label}
+                        </Badge>
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[12px] text-[var(--muted)]">磁盘使用率</div>
+                      <div className="of-num mt-0.5 truncate font-medium text-[var(--text)]">
+                        {backupSummary.diskPct !== null ? `${backupSummary.diskPct}%` : "暂无"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <details className="mt-3 border-t border-[var(--border)] pt-2.5 text-[12px] text-[var(--muted)]">
+                    <summary className="cursor-pointer font-medium text-[var(--text)] select-none">
+                      查看诊断说明与 RPO 口径
+                    </summary>
+                    <div className="mt-2 flex flex-col gap-1 leading-5">
+                      <p className="m-0">
+                        {backupSummary.bh?.rpoExplanation ||
+                          "未接入定时备份状态文件，当前仅展示已记录的快照参考信息，不可作为持续 RPO 证明。"}
+                      </p>
+                      <p className="m-0 of-num">
+                        可保证 RPO：
+                        {backupSummary.guaranteedRpoMinutes !== null
+                          ? formatMinutesShort(backupSummary.guaranteedRpoMinutes)
+                          : "待配置"}
+                        {backupSummary.lastRef ? ` · 最近快照：${backupSummary.lastRef}` : ""}
+                        {backupSummary.bh?.source === "status_file"
+                          ? " · 状态源：定时备份状态文件"
+                          : backupSummary.bh?.source === "releases_fallback"
+                            ? " · 状态源：发布快照回退"
+                            : ""}
+                      </p>
+                    </div>
+                  </details>
                 </div>
               ) : null}
             </section>

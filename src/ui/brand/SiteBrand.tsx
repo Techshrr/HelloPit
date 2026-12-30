@@ -49,6 +49,7 @@ export function SiteBrand({
   const [failedIconUrl, setFailedIconUrl] = React.useState<string | null>(null);
 
   const safeName = name.trim() || "OpenForum";
+  const safeShortName = shortName?.trim() || "";
   const resolvedLogo = logoUrl ? appendVersion(logoUrl, brandVersion) : null;
   const resolvedDarkLogo = darkLogoUrl ? appendVersion(darkLogoUrl, brandVersion) : null;
   const resolvedIcon = iconUrl ? appendVersion(iconUrl, brandVersion) : null;
@@ -108,6 +109,8 @@ export function SiteBrand({
     return renderDefaultMark();
   };
 
+  // <420px 紧凑屏优先显示独立标识 + 短名（禁止将站名截成 Op…）；40 字超长站名安全换行不溢出
+  const hasDistinctShortName = Boolean(safeShortName && safeShortName !== safeName);
   const renderText = () => (
     <span
       data-brand-name="true"
@@ -115,23 +118,36 @@ export function SiteBrand({
       className={cn(
         "min-w-0 font-bold tracking-[-0.02em] text-[var(--text)] [overflow-wrap:anywhere]",
         compact
-          ? "text-[16px] leading-5 line-clamp-1"
-          : "text-[16px] leading-5 line-clamp-1 sm:text-[19px] sm:leading-6 sm:line-clamp-2",
+          ? "text-[16px] leading-5 whitespace-nowrap"
+          : "text-[15px] leading-5 max-[419px]:whitespace-nowrap sm:text-[19px] sm:leading-6 sm:line-clamp-2",
       )}
     >
-      {shortName && compact ? shortName : safeName}
+      {compact ? (
+        safeShortName || safeName
+      ) : hasDistinctShortName ? (
+        <>
+          <span className="max-[419px]:hidden">{safeName}</span>
+          <span className="hidden max-[419px]:inline">{safeShortName}</span>
+        </>
+      ) : (
+        safeName
+      )}
     </span>
   );
 
+  // 自定义横版 Logo（含字标）按原比例显示、不重复渲染站名、不加圆底、不裁切字标
+  const customLogoImgClass =
+    "h-7 w-auto max-h-[32px] max-w-[160px] object-contain sm:h-8";
+
   const content = showCustomLogo ? (
-    <span className="inline-flex min-w-0 items-center gap-2">
+    <span className="inline-flex min-w-0 items-center">
       {effectiveTheme === "dark" && canShowDarkLogo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={resolvedDarkLogo!}
           alt={safeName}
           onError={() => setFailedDarkLogoUrl(resolvedDarkLogo)}
-          className="h-7 max-h-[32px] max-w-[160px] object-contain sm:h-8"
+          className={customLogoImgClass}
         />
       ) : effectiveTheme === "light" && canShowLightLogo ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -139,7 +155,7 @@ export function SiteBrand({
           src={resolvedLogo!}
           alt={safeName}
           onError={() => setFailedLogoUrl(resolvedLogo)}
-          className="h-7 max-h-[32px] max-w-[160px] object-contain sm:h-8"
+          className={customLogoImgClass}
         />
       ) : (
         <>
@@ -149,7 +165,7 @@ export function SiteBrand({
               src={resolvedLogo!}
               alt={safeName}
               onError={() => setFailedLogoUrl(resolvedLogo)}
-              className="h-7 max-h-[32px] max-w-[160px] object-contain sm:h-8 [html[data-theme=dark]_&]:hidden"
+              className={cn(customLogoImgClass, "[html[data-theme=dark]_&]:hidden")}
             />
           ) : null}
           {canShowDarkLogo ? (
@@ -158,7 +174,7 @@ export function SiteBrand({
               src={resolvedDarkLogo!}
               alt={safeName}
               onError={() => setFailedDarkLogoUrl(resolvedDarkLogo)}
-              className="hidden h-7 max-h-[32px] max-w-[160px] object-contain sm:h-8 [html[data-theme=dark]_&]:block"
+              className={cn("hidden", customLogoImgClass, "[html[data-theme=dark]_&]:block")}
             />
           ) : (
             <span
@@ -175,7 +191,7 @@ export function SiteBrand({
   ) : (
     <span
       data-brand-text-mode="true"
-      className="inline-flex min-w-0 max-w-[min(320px,56vw)] items-center gap-2"
+      className="inline-flex min-w-0 max-w-[min(320px,62vw)] items-center gap-2"
     >
       {renderMark()}
       {renderText()}

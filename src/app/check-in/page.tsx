@@ -27,19 +27,8 @@ export default async function CheckInPage({
   const monthRaw = firstSearchParam(sp.month);
   const calendar = await getCheckInCalendar(auth.user.id, monthRaw);
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/check-in">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/check-in">
       <main id="main-content" className="of-container max-w-[920px] py-6 space-y-4">
         <div className="space-y-2">
           <h1 className="m-0 text-[22px] font-semibold leading-8 text-[var(--text)]">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { sanitizeReturnTo } from "@/lib/http/security";
 import { getCategoriesAndPopularTags, getDraftByContext } from "@/modules/community-read";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { AppFrame } from "@/ui/layout/AppFrame";
@@ -21,26 +22,27 @@ export default async function NewTopicPage({
     getCategoriesAndPopularTags(),
   ]);
 
+  const rawCategory = Array.isArray(sp.category) ? sp.category[0] : sp.category;
+  const requestedCategorySlug =
+    typeof rawCategory === "string" && rawCategory.trim() ? rawCategory.trim().slice(0, 64) : undefined;
+
   if (!auth) {
-    redirect("/login?returnTo=/new");
+    const rawTarget = requestedCategorySlug
+      ? `/new?category=${encodeURIComponent(requestedCategorySlug)}`
+      : "/new";
+    const safeReturnTo = sanitizeReturnTo(rawTarget, "/new");
+    redirect(`/login?returnTo=${encodeURIComponent(safeReturnTo)}`);
   }
 
   const initialDraft = await getDraftByContext(auth.user.id, "new-topic");
-  const initialCategorySlug = Array.isArray(sp.category) ? sp.category[0] : sp.category;
-
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
+  const matchedRequestedCategory = requestedCategorySlug
+    ? categories.find((c) => c.slug === requestedCategorySlug)
+    : undefined;
+  const unavailableCategorySlug =
+    requestedCategorySlug && !matchedRequestedCategory ? requestedCategorySlug : undefined;
 
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/new">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/new">
       <main id="main-content" className="of-container max-w-[980px] py-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -48,7 +50,7 @@ export default async function NewTopicPage({
               发布新主题
             </h1>
             <p className="mt-1 mb-0 text-[13px] text-[var(--muted)]">
-              正文与预览共用服务端安全渲染器；草稿仅保存在你的账号下（30 日过期）。
+              支持 Markdown 排版与代码块，草稿会自动保存在你的账号下（30 日过期）。
             </p>
           </div>
           <Link href="/drafts" className="text-[13px] font-medium text-[var(--link)] hover:underline">
@@ -65,7 +67,8 @@ export default async function NewTopicPage({
           ) : (
             <NewTopicClient
               categories={categories}
-              initialCategorySlug={initialCategorySlug}
+              initialCategorySlug={matchedRequestedCategory?.slug}
+              unavailableCategorySlug={unavailableCategorySlug}
               popularTags={popularTags}
               initialDraft={initialDraft}
             />

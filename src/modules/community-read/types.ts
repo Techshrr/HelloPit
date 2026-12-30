@@ -55,6 +55,8 @@ export interface TopicRowItem {
   authorLevel: number | null;
   replyCount: number;
   lastVisibleFloor: number | null;
+  lastReadFloor?: number;
+  hasUnread?: boolean;
   lastActivityIso: string;
   lastActivityLabel: string;
   lastActivityAbs: string;
@@ -96,6 +98,8 @@ export interface TopicBoardResult {
   categoryModerators?: ModeratorDirectoryEntry[];
   activeTag?: TagItem | null;
   viewerFollowing?: boolean;
+  unanswered?: boolean;
+  participated?: boolean;
 }
 
 export interface TocHeading {
@@ -194,6 +198,7 @@ export interface TopicDetailViewModel {
   viewerCanResolveQa: boolean;
   viewerCanEdit: boolean;
   viewerCanWithdraw: boolean;
+  viewerLastReadFloor?: number;
   page: number;
   pageSize: number;
   totalPages: number;

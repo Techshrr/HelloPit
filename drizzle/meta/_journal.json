@@ -22,6 +22,13 @@
       "when": 1766754900000,
       "tag": "0002_tighten_polymorphic_checks",
       "breakpoints": false
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1767124800000,
+      "tag": "0003_rc42_play_and_reading",
+      "breakpoints": false
     }
   ]
 }

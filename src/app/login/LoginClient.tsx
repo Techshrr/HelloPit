@@ -12,13 +12,55 @@ interface ContextResponse {
     csrf: string;
     methods: string[];
     registrationMode: "open" | "hybrid" | "invite_only" | "closed";
+    registrationAvailable?: boolean;
   };
+}
+
+const DISALLOWED_RETURN_PREFIXES = ["/jump", "/api/", "/auth/logout"];
+
+/**
+ * 客户端安全 returnTo 校验（与服务端 sanitizeReturnTo 保持一致，避免开放跳转）。
+ * 完整支持 /new?category=share、/check-in、/search?q=...、/t/123#floor-5 等本站相对路径。
+ */
+function normalizeClientReturnTo(candidate: string | undefined): string {
+  if (!candidate) return "/";
+  const raw = candidate.trim();
+  if (!raw || raw.length > 512) return "/";
+  if (/[\u0000-\u001f\u007f\\]/.test(raw)) return "/";
+  if (!raw.startsWith("/") || raw.startsWith("//")) return "/";
+  const lowered = raw.toLowerCase();
+  if (lowered.includes("%5c") || lowered.startsWith("/%2f")) return "/";
+  try {
+    const sentinel = "https://openforum.invalid";
+    const parsed = new URL(raw, sentinel);
+    if (parsed.origin !== sentinel) return "/";
+    if (!parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) return "/";
+    if (
+      DISALLOWED_RETURN_PREFIXES.some((prefix) =>
+        prefix.endsWith("/")
+          ? parsed.pathname.startsWith(prefix)
+          : parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`),
+      )
+    ) {
+      return "/";
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return "/";
+  }
+}
+
+function appendReturnTo(path: string, safeReturnTo: string): string {
+  if (safeReturnTo === "/") return path;
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}returnTo=${encodeURIComponent(safeReturnTo)}`;
 }
 
 export function LoginClient({
   returnTo = "/",
   initialGoogleEnabled = false,
   initialGithubEnabled = false,
+  initialRegistrationAvailable = false,
   oneTapEnabled = false,
   googleClientId = null,
   turnstileEnabled = false,
@@ -27,13 +69,19 @@ export function LoginClient({
   returnTo?: string;
   initialGoogleEnabled?: boolean;
   initialGithubEnabled?: boolean;
+  /** 注册入口初始可见性（缺省 fail-closed 为 false，待 /api/auth/context 确认后再展示） */
+  initialRegistrationAvailable?: boolean;
   oneTapEnabled?: boolean;
   googleClientId?: string | null;
   turnstileEnabled?: boolean;
   turnstileSiteKey?: string | null;
 }) {
   const router = useRouter();
+  const safeReturnTo = normalizeClientReturnTo(returnTo);
   const [csrf, setCsrf] = useState("");
+  const [registrationAvailable, setRegistrationAvailable] = useState(
+    initialRegistrationAvailable,
+  );
   const [methods, setMethods] = useState<string[]>(() => {
     const initial = ["password"];
     if (initialGoogleEnabled) initial.push("google");
@@ -59,6 +107,11 @@ export function LoginClient({
         if (!alive || !json.ok || !json.data) return;
         setCsrf(json.data.csrf);
         setMethods(json.data.methods);
+        const canRegister =
+          typeof json.data.registrationAvailable === "boolean"
+            ? json.data.registrationAvailable
+            : json.data.registrationMode !== "closed";
+        setRegistrationAvailable(canRegister);
       })
       .catch(() => {
         if (alive) setError("无法初始化安全上下文，请刷新页面重试");
@@ -84,7 +137,7 @@ export function LoginClient({
         body: JSON.stringify({
           email: email.trim(),
           password,
-          returnTo,
+          returnTo: safeReturnTo,
           ...(turnstileToken ? { turnstile: turnstileToken } : {}),
         }),
       });
@@ -98,12 +151,34 @@ export function LoginClient({
         emailRef.current?.focus();
         return;
       }
+      // 严禁绕过二步挑战、邮箱验证或完善注册等必经步骤
       if (json.data.next === "mfa" && json.data.challengeId) {
         sessionStorage.setItem("of_mfa_challenge", json.data.challengeId);
-        router.push("/auth/challenge");
+        router.push(appendReturnTo("/auth/challenge", safeReturnTo));
         return;
       }
-      router.push(json.data.redirect ?? returnTo);
+      if (json.data.next === "verify_email") {
+        const target = json.data.redirect
+          ? normalizeClientReturnTo(json.data.redirect)
+          : appendReturnTo("/verify-email", safeReturnTo);
+        router.push(target);
+        return;
+      }
+      if (json.data.next === "complete_signup") {
+        const target = json.data.redirect
+          ? normalizeClientReturnTo(json.data.redirect)
+          : appendReturnTo("/complete-signup", safeReturnTo);
+        router.push(target);
+        return;
+      }
+      if (json.data.next === "link") {
+        const target = json.data.redirect
+          ? normalizeClientReturnTo(json.data.redirect)
+          : "/auth/link";
+        router.push(target);
+        return;
+      }
+      router.push(normalizeClientReturnTo(json.data.redirect ?? safeReturnTo));
       router.refresh();
     } catch {
       setError("网络请求失败，请稍后重试");
@@ -124,8 +199,9 @@ export function LoginClient({
           clientId={googleClientId}
           csrfToken={csrf}
           isAuthenticated={false}
+          returnTo={safeReturnTo}
           onRedirect={(target) => {
-            router.push(target);
+            router.push(normalizeClientReturnTo(target));
             router.refresh();
           }}
           onError={(msg) => setError(msg)}
@@ -139,7 +215,7 @@ export function LoginClient({
             googleEnabled={googleEnabled}
             githubEnabled={githubEnabled}
             intent="login"
-            returnTo={returnTo}
+            returnTo={safeReturnTo}
             mode="login"
             csrfToken={csrf}
             onError={(msg) => setError(msg)}
@@ -159,7 +235,7 @@ export function LoginClient({
 
       <form onSubmit={handleSubmit} method="post" action="/api/auth/login" className="space-y-4">
         <input type="hidden" name="csrf" value={csrf} />
-        <input type="hidden" name="returnTo" value={returnTo} />
+        <input type="hidden" name="returnTo" value={safeReturnTo} />
 
         <Field id="login-email" label="邮箱" required>
           {(p) => (
@@ -230,13 +306,21 @@ export function LoginClient({
         </Button>
       </form>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]">
+      <div
+        className={
+          registrationAvailable
+            ? "flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]"
+            : "flex flex-wrap items-center justify-center border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]"
+        }
+      >
         <Link href="/forgot-password" className="no-underline hover:text-[var(--text)] hover:underline">
           忘记密码
         </Link>
-        <Link href="/register" className="font-medium text-[var(--link)] no-underline hover:underline">
-          注册新账号
-        </Link>
+        {registrationAvailable ? (
+          <Link href="/register" className="font-medium text-[var(--link)] no-underline hover:underline">
+            注册新账号
+          </Link>
+        ) : null}
       </div>
 
       <noscript>

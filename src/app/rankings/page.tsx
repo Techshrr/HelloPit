@@ -40,20 +40,10 @@ export default async function RankingsPage({
   ]);
 
   const features = brand.config.features;
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
 
   if (!features.rankings) {
     return (
-      <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/rankings">
+      <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/rankings">
         <main id="main-content" className="of-container max-w-[920px] py-6 space-y-4">
           <div className="space-y-2">
             <h1 className="m-0 text-[22px] font-semibold leading-8 text-[var(--text)]">
@@ -112,7 +102,7 @@ export default async function RankingsPage({
   const query = { board, period };
 
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/rankings">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/rankings">
       <main id="main-content" className="of-container max-w-[920px] py-6 space-y-4">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">

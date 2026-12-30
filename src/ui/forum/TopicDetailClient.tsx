@@ -1,99 +1,273 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
   Bookmark,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Code2,
   Coins,
+  Copy,
+  FileText,
   Flag,
+  ListTree,
+  RefreshCw,
   ThumbsDown,
   ThumbsUp,
+  X,
 } from "lucide-react";
+import { getCodeLangDisplayName } from "@/ui/editor/LanguagePicker";
 import { Button, Dialog, Field, Select, Textarea, useToast } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
 import { apiRequest, makeIdempotencyKey } from "./api-client";
 
-const CODE_LANG_DISPLAY: Record<string, string> = {
-  ts: "TypeScript",
-  typescript: "TypeScript",
-  tsx: "TSX",
-  js: "JavaScript",
-  javascript: "JavaScript",
-  jsx: "JSX",
-  json: "JSON",
-  jsonc: "JSON",
-  bash: "Bash",
-  sh: "Shell",
-  zsh: "Shell",
-  shell: "Shell",
-  shellscript: "Shell",
-  sql: "SQL",
-  py: "Python",
-  python: "Python",
-  go: "Go",
-  rust: "Rust",
-  rs: "Rust",
-  html: "HTML",
-  css: "CSS",
-  yaml: "YAML",
-  yml: "YAML",
-  md: "Markdown",
-  markdown: "Markdown",
-  diff: "Diff",
-  xml: "XML",
-  toml: "TOML",
-  ini: "INI",
-  c: "C",
-  cpp: "C++",
-  java: "Java",
-  dockerfile: "Dockerfile",
-  docker: "Dockerfile",
-  text: "代码",
-  plaintext: "代码",
-  plain: "代码",
-};
+const LINE_NUMBERS_STORAGE_KEY = "of_code_line_numbers";
+const CODE_FOLD_LINE_THRESHOLD = 24;
+const CODE_REF_HASH_RE = /^#code-r([1-9][0-9]*)-b([1-9][0-9]*)-L([1-9][0-9]*)(?:-L([1-9][0-9]*))?$/;
 
-function resolveCodeLangLabel(pre: HTMLPreElement, container: HTMLElement | null): string {
+const CODE_READER_CSS = `
+.of-code-block-header {
+  flex-wrap: wrap;
+}
+.of-code-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.of-code-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.of-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.of-code-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.of-code-tool-btn:hover {
+  color: var(--text);
+  border-color: var(--control);
+  background-color: var(--soft);
+}
+.of-code-tool-btn[aria-pressed="true"] {
+  color: var(--op-text);
+  border-color: var(--op-border);
+  background-color: var(--op-bg);
+}
+.of-code-cite-btn {
+  color: var(--link);
+  border-color: var(--op-border);
+  background-color: var(--op-bg);
+}
+.of-code-block[data-collapsed="true"] pre {
+  max-height: 420px;
+  overflow-y: hidden;
+}
+.of-code-fold-bar {
+  display: flex;
+  justify-content: center;
+  border-top: 1px solid var(--code-border);
+  background-color: var(--code-header-bg);
+  padding: 4px 10px;
+}
+.of-code-fold-btn {
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.of-code-fold-btn:hover {
+  text-decoration: underline;
+}
+.of-code-block pre.of-code-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: visible;
+}
+.of-code-lines-container {
+  display: block;
+}
+.of-code-line-row {
+  display: flex;
+  align-items: flex-start;
+  min-height: 22px;
+  border-radius: 3px;
+}
+.of-code-line-row[data-selected="true"] {
+  background-color: var(--op-bg);
+  box-shadow: inset 2px 0 0 var(--focus);
+}
+.of-code-line-row.code-line-add {
+  background-color: color-mix(in srgb, var(--good) 12%, transparent);
+}
+.of-code-line-row.code-line-del {
+  background-color: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.of-code-gutter {
+  flex: 0 0 auto;
+  min-width: 38px;
+  padding: 0 10px 0 2px;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 22px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.of-code-gutter:hover {
+  color: var(--link);
+}
+.of-code-block[data-line-numbers="false"] .of-code-gutter {
+  display: none;
+}
+.of-code-line-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre;
+}
+.of-code-block pre.of-code-wrap .of-code-line-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.of-code-manual-copy {
+  border-top: 1px solid var(--code-border);
+  background-color: var(--surface);
+  padding: 8px 10px;
+}
+.of-code-manual-copy textarea {
+  width: 100%;
+  min-height: 96px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--bg);
+  color: var(--text);
+  padding: 8px;
+}
+`;
+
+function loadLineNumbersPref(): boolean {
+  try {
+    const raw = window.localStorage.getItem(LINE_NUMBERS_STORAGE_KEY);
+    if (raw === "0") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function saveLineNumbersPref(show: boolean): void {
+  try {
+    window.localStorage.setItem(LINE_NUMBERS_STORAGE_KEY, show ? "1" : "0");
+    window.dispatchEvent(
+      new CustomEvent("openforum:code-line-numbers-changed", { detail: { show } }),
+    );
+  } catch {
+    // 忽略受限存储
+  }
+}
+
+function resolveCodeLang(pre: HTMLPreElement, container: HTMLElement | null): string {
   const codeEl = pre.querySelector("code");
   const fromAttr =
     pre.getAttribute("data-lang") ??
     container?.getAttribute("data-lang") ??
     codeEl?.getAttribute("data-lang");
-  if (fromAttr) {
-    const key = fromAttr.trim().toLowerCase();
-    if (key) return CODE_LANG_DISPLAY[key] ?? fromAttr.trim();
-  }
+  if (fromAttr?.trim()) return fromAttr.trim();
   const cls = `${codeEl?.className ?? ""} ${pre.className ?? ""}`;
-  const match = cls.match(/language-([a-z0-9_+-]+)/i);
-  if (match?.[1]) {
-    const key = match[1].toLowerCase();
-    return CODE_LANG_DISPLAY[key] ?? match[1];
-  }
-  return "代码";
+  const match = cls.match(/language-([a-z0-9_+#.-]+)/i);
+  return match?.[1] ?? "plaintext";
+}
+
+function parseCodeRefHash(hash: string): {
+  revision: number;
+  blockIndex: number;
+  startLine: number;
+  endLine: number;
+} | null {
+  const match = CODE_REF_HASH_RE.exec(hash);
+  if (!match || !match[1] || !match[2] || !match[3]) return null;
+  const revision = Number.parseInt(match[1], 10);
+  const blockIndex = Number.parseInt(match[2], 10);
+  const l1 = Number.parseInt(match[3], 10);
+  const l2 = match[4] ? Number.parseInt(match[4], 10) : l1;
+  return {
+    revision,
+    blockIndex,
+    startLine: Math.min(l1, l2),
+    endLine: Math.max(l1, l2),
+  };
+}
+
+function dispatchReadingJump(): void {
+  window.dispatchEvent(
+    new CustomEvent("openforum:reading-jump", {
+      detail: { fromY: window.scrollY },
+    }),
+  );
 }
 
 /**
  * 增强 .of-prose 内代码块：
- * - 封装为带独立顶部工具栏的 `.of-code-block`（同时保留 `.code-block` 类名兼容 E2E）
- * - 顶部栏左侧显示语言名称或「代码」，右侧显示「复制」按钮
- * - 下方 `<pre>` 独占纯净横向滚动区域，彻底避免移动端遮挡正文第一行
- * - 剪贴板不可用时自动选中代码文本供手动复制
+ * - 语言标签（覆盖全部 R5 扩充语言中文友好显示）
+ * - 复制（严格读 data-code，折叠态仍返回完整源文，剪贴板失败提供自动选中的手选文本框）
+ * - 换行/横滚切换、行号显隐开关（localStorage 记忆）、>24 行自动折叠并可展开/收起
+ * - 点击行号或 Shift+点击连选起止行，高亮并更新锚点 #code-r{rev}-b{blk}-L{s}-L{e}，支持「引用选中行到回复」
+ * - Mermaid 源文折叠保护
  */
 export function ProseWithCopy({
   html,
   collapsible = false,
   className,
+  topicId,
+  revision = 1,
+  enableLineCite = false,
 }: {
   html: string;
   collapsible?: boolean;
   className?: string;
+  topicId?: string;
+  revision?: number;
+  /** 仅主楼或指定作用域开启 hash 锚点自动高亮定位，避免同页回复块撞号 */
+  enableLineCite?: boolean;
 }) {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
+  const [staleRefNotice, setStaleRefNotice] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     const root = containerRef.current;
@@ -103,14 +277,72 @@ export function ProseWithCopy({
       setOverflowing(root.scrollHeight > 600);
     }
 
-    const pres = Array.from(root.querySelectorAll("pre"));
+    const syncLineNumbersAll = (show: boolean) => {
+      for (const blk of Array.from(root.querySelectorAll<HTMLElement>(".of-code-block"))) {
+        blk.dataset.lineNumbers = show ? "true" : "false";
+        const btn = blk.querySelector<HTMLButtonElement>("[data-line-toggle='true']");
+        if (btn) {
+          btn.setAttribute("aria-pressed", show ? "true" : "false");
+          btn.textContent = show ? "隐藏行号" : "显示行号";
+        }
+      }
+    };
+
+    const onGlobalLineToggle = (event: Event) => {
+      const custom = event as CustomEvent<{ show: boolean }>;
+      if (typeof custom.detail?.show === "boolean") {
+        syncLineNumbersAll(custom.detail.show);
+      }
+    };
+    window.addEventListener("openforum:code-line-numbers-changed", onGlobalLineToggle);
+
+    const initialShowLineNumbers = loadLineNumbersPref();
+    const blockRegistry = new Map<
+      number,
+      {
+        wrapper: HTMLElement;
+        setExpanded: (expanded: boolean) => void;
+        applySelection: (start: number, end: number, updateHash?: boolean) => void;
+        scrollToLine: (line: number) => void;
+      }
+    >();
+
+    // 增强 Mermaid 源文折叠
+    for (const fig of Array.from(root.querySelectorAll<HTMLElement>(".of-mermaid-figure"))) {
+      if (fig.dataset.mermaidEnhanced === "true") continue;
+      fig.dataset.mermaidEnhanced = "true";
+      const srcPre = fig.querySelector<HTMLPreElement>("pre.of-mermaid-source");
+      if (!srcPre) continue;
+      if (srcPre.closest("details")) continue;
+      const details = document.createElement("details");
+      details.className = "mt-2 rounded-[6px] border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5";
+      const summary = document.createElement("summary");
+      summary.className = "cursor-pointer text-[12px] text-[var(--muted)]";
+      summary.textContent = "查看 Mermaid 源文";
+      srcPre.parentNode?.insertBefore(details, srcPre);
+      details.appendChild(summary);
+      details.appendChild(srcPre);
+    }
+
+    const pres = Array.from(root.querySelectorAll<HTMLPreElement>("pre"));
+    let autoBlockCounter = 0;
+
     for (const pre of pres) {
       if (pre.dataset.copyEnhanced === "true") continue;
+      if (pre.classList.contains("of-mermaid-source")) continue;
       pre.dataset.copyEnhanced = "true";
+      autoBlockCounter += 1;
 
       const parent = pre.parentElement;
       const existingBlock =
         parent && parent.classList.contains("code-block") ? parent : null;
+
+      const attrBlockIdx =
+        pre.getAttribute("data-block-index") ?? existingBlock?.getAttribute("data-block-index");
+      const blockIndex =
+        attrBlockIdx && /^[1-9][0-9]*$/.test(attrBlockIdx)
+          ? Number.parseInt(attrBlockIdx, 10)
+          : autoBlockCounter;
 
       let wrapper: HTMLElement;
       if (existingBlock) {
@@ -123,71 +355,346 @@ export function ProseWithCopy({
         wrapper.appendChild(pre);
       }
 
+      wrapper.dataset.lineNumbers = initialShowLineNumbers ? "true" : "false";
+      wrapper.dataset.blockIndex = String(blockIndex);
+
+      const codeEl = pre.querySelector("code");
+      const rawCode =
+        pre.getAttribute("data-code") ??
+        codeEl?.getAttribute("data-code") ??
+        codeEl?.textContent ??
+        pre.textContent ??
+        "";
+      const rawLines = rawCode.split("\n");
+      const totalLines = rawLines.length;
+      const rawLang = resolveCodeLang(pre, existingBlock);
+      const langDisplay = getCodeLangDisplayName(rawLang);
+
+      // 重构带不可选行号 gutter 的行结构（保持 data-code 源文完全纯净）
+      const lineRows: Array<{ line: number; row: HTMLElement }> = [];
+      let anchorLine: number | null = null;
+      let selStart: number | null = null;
+      let selEnd: number | null = null;
+
+      let citeBtn: HTMLButtonElement | null = null;
+
+      const applySelection = (start: number, end: number, updateHash = true) => {
+        const s = Math.max(1, Math.min(start, end));
+        const e = Math.min(totalLines, Math.max(start, end));
+        selStart = s;
+        selEnd = e;
+        for (const item of lineRows) {
+          if (item.line >= s && item.line <= e) {
+            item.row.dataset.selected = "true";
+          } else {
+            delete item.row.dataset.selected;
+          }
+        }
+        if (citeBtn) {
+          const rangeText = s === e ? `L${s}` : `L${s}-L${e}`;
+          citeBtn.textContent = `引用 ${rangeText}`;
+          citeBtn.hidden = false;
+        }
+        if (updateHash && enableLineCite) {
+          const hash = `#code-r${revision}-b${blockIndex}-L${s}-L${e}`;
+          window.history.replaceState(null, "", hash);
+        }
+      };
+
+      const existingCodeLines = codeEl
+        ? Array.from(codeEl.querySelectorAll<HTMLElement>(":scope > span.code-line"))
+        : [];
+
+      if (codeEl && existingCodeLines.length > 0) {
+        const frag = document.createDocumentFragment();
+        const container = document.createElement("div");
+        container.className = "of-code-lines-container";
+
+        existingCodeLines.forEach((lineSpan, idx) => {
+          const lineNumAttr = lineSpan.getAttribute("data-line");
+          const lineNum =
+            lineNumAttr && /^[1-9][0-9]*$/.test(lineNumAttr)
+              ? Number.parseInt(lineNumAttr, 10)
+              : idx + 1;
+
+          const row = document.createElement("div");
+          row.className = "of-code-line-row";
+          if (lineSpan.classList.contains("code-line-add")) row.classList.add("code-line-add");
+          if (lineSpan.classList.contains("code-line-del")) row.classList.add("code-line-del");
+          row.dataset.line = String(lineNum);
+
+          const gutter = document.createElement("button");
+          gutter.type = "button";
+          gutter.className = "of-code-gutter";
+          gutter.textContent = String(lineNum);
+          gutter.setAttribute("aria-label", `选择第 ${lineNum} 行`);
+          gutter.dataset.gutterLine = String(lineNum);
+          gutter.addEventListener("click", (ev) => {
+            if (ev.shiftKey && anchorLine !== null) {
+              applySelection(anchorLine, lineNum, true);
+            } else {
+              anchorLine = lineNum;
+              applySelection(lineNum, lineNum, true);
+            }
+          });
+
+          const bodySpan = document.createElement("span");
+          bodySpan.className = "of-code-line-body";
+          bodySpan.appendChild(lineSpan);
+
+          row.appendChild(gutter);
+          row.appendChild(bodySpan);
+          container.appendChild(row);
+          lineRows.push({ line: lineNum, row });
+        });
+
+        frag.appendChild(container);
+        codeEl.innerHTML = "";
+        codeEl.appendChild(frag);
+      }
+
+      // 超过 24 行自动折叠
+      const shouldFold = totalLines > CODE_FOLD_LINE_THRESHOLD;
+      let foldBtn: HTMLButtonElement | null = null;
+      const setExpanded = (expanded: boolean) => {
+        if (!shouldFold) return;
+        wrapper.dataset.collapsed = expanded ? "false" : "true";
+        if (foldBtn) {
+          foldBtn.textContent = expanded ? "收起代码" : `展开全部 ${totalLines} 行`;
+        }
+      };
+
+      // 构建独立顶部工具栏
       const header = document.createElement("div");
       header.className = "of-code-block-header";
 
+      const left = document.createElement("div");
+      left.className = "of-code-header-left";
       const langSpan = document.createElement("span");
       langSpan.className = "of-code-lang";
-      langSpan.textContent = resolveCodeLangLabel(pre, existingBlock);
-      header.appendChild(langSpan);
+      langSpan.textContent = langDisplay;
+      left.appendChild(langSpan);
 
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = "复制";
-      btn.setAttribute("aria-label", "复制代码块");
-      btn.className = "of-code-copy-btn";
+      const metaSpan = document.createElement("span");
+      metaSpan.className = "of-code-meta of-num";
+      metaSpan.textContent = `${totalLines} 行`;
+      left.appendChild(metaSpan);
+      header.appendChild(left);
+
+      const actions = document.createElement("div");
+      actions.className = "of-code-actions";
+
+      if (topicId && lineRows.length > 0) {
+        citeBtn = document.createElement("button");
+        citeBtn.type = "button";
+        citeBtn.hidden = true;
+        citeBtn.className = "of-code-tool-btn of-code-cite-btn";
+        citeBtn.textContent = "引用选中行";
+        citeBtn.addEventListener("click", () => {
+          if (selStart === null || selEnd === null) return;
+          const snippet = rawLines.slice(selStart - 1, selEnd).join("\n");
+          window.dispatchEvent(
+            new CustomEvent("openforum:cite-code", {
+              detail: {
+                topicId,
+                revision,
+                blockIndex,
+                startLine: selStart,
+                endLine: selEnd,
+                lang: rawLang,
+                snippet,
+              },
+            }),
+          );
+        });
+        actions.appendChild(citeBtn);
+      }
+
+      // 换行 / 横滚切换
+      const wrapBtn = document.createElement("button");
+      wrapBtn.type = "button";
+      wrapBtn.className = "of-code-tool-btn";
+      wrapBtn.setAttribute("aria-pressed", "false");
+      wrapBtn.textContent = "换行";
+      wrapBtn.addEventListener("click", () => {
+        const nextWrap = !pre.classList.contains("of-code-wrap");
+        pre.classList.toggle("of-code-wrap", nextWrap);
+        wrapBtn.setAttribute("aria-pressed", nextWrap ? "true" : "false");
+        wrapBtn.textContent = nextWrap ? "横滚" : "换行";
+      });
+      actions.appendChild(wrapBtn);
+
+      // 行号显隐开关（记住用户偏好并同页联动）
+      if (lineRows.length > 0) {
+        const lineBtn = document.createElement("button");
+        lineBtn.type = "button";
+        lineBtn.className = "of-code-tool-btn";
+        lineBtn.dataset.lineToggle = "true";
+        lineBtn.setAttribute("aria-pressed", initialShowLineNumbers ? "true" : "false");
+        lineBtn.textContent = initialShowLineNumbers ? "隐藏行号" : "显示行号";
+        lineBtn.addEventListener("click", () => {
+          const nextShow = wrapper.dataset.lineNumbers !== "true";
+          saveLineNumbersPref(nextShow);
+          syncLineNumbersAll(nextShow);
+        });
+        actions.appendChild(lineBtn);
+      }
+
+      // 复制按钮（严格读 data-code；失败提供自动选中手选文本框）
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.textContent = "复制";
+      copyBtn.setAttribute("aria-label", "复制代码块");
+      copyBtn.className = "of-code-copy-btn";
 
       let resetTimer: number | null = null;
-      btn.addEventListener("click", async () => {
+      let manualBox: HTMLElement | null = null;
+      copyBtn.addEventListener("click", async () => {
         if (resetTimer !== null) {
           window.clearTimeout(resetTimer);
           resetTimer = null;
         }
-        const codeEl = pre.querySelector("code");
-        const rawText =
+        const sourceToCopy =
           pre.getAttribute("data-code") ??
           codeEl?.getAttribute("data-code") ??
-          codeEl?.textContent ??
-          pre.textContent ??
-          "";
+          rawCode;
         try {
           if (navigator.clipboard && window.isSecureContext) {
-            await navigator.clipboard.writeText(rawText);
+            await navigator.clipboard.writeText(sourceToCopy);
           } else {
             throw new Error("clipboard unavailable");
           }
-          btn.textContent = "已复制";
-          btn.dataset.copied = "true";
+          copyBtn.textContent = "已复制";
+          copyBtn.dataset.copied = "true";
+          if (manualBox) {
+            manualBox.remove();
+            manualBox = null;
+          }
           resetTimer = window.setTimeout(() => {
-            btn.textContent = "复制";
-            delete btn.dataset.copied;
+            copyBtn.textContent = "复制";
+            delete copyBtn.dataset.copied;
           }, 1600);
         } catch {
-          // 回退：自动选中代码块文本，提示手动复制
-          try {
-            const range = document.createRange();
-            range.selectNodeContents(codeEl ?? pre);
-            const sel = window.getSelection();
-            sel?.removeAllRanges();
-            sel?.addRange(range);
-          } catch {
-            // ignore selection error
+          // 剪贴板失败时展开自动选中的只读手选文本框
+          if (!manualBox) {
+            manualBox = document.createElement("div");
+            manualBox.className = "of-code-manual-copy";
+            const tip = document.createElement("div");
+            tip.className = "mb-1.5 flex items-center justify-between text-[12px] text-[var(--muted)]";
+            tip.textContent = "当前环境无法自动写入剪贴板，请按 Ctrl/⌘+C 手动复制：";
+            const closeBtn = document.createElement("button");
+            closeBtn.type = "button";
+            closeBtn.className = "text-[var(--link)] hover:underline cursor-pointer";
+            closeBtn.textContent = "收起";
+            closeBtn.addEventListener("click", () => {
+              manualBox?.remove();
+              manualBox = null;
+            });
+            tip.appendChild(closeBtn);
+            const ta = document.createElement("textarea");
+            ta.readOnly = true;
+            ta.value = sourceToCopy;
+            ta.setAttribute("aria-label", "手动复制代码源文");
+            manualBox.appendChild(tip);
+            manualBox.appendChild(ta);
+            wrapper.appendChild(manualBox);
+            ta.focus();
+            ta.select();
+          } else {
+            const ta = manualBox.querySelector("textarea");
+            ta?.focus();
+            ta?.select();
           }
-          btn.textContent = "请按 Ctrl+C 复制";
-          delete btn.dataset.copied;
+          copyBtn.textContent = "请手动复制";
+          delete copyBtn.dataset.copied;
           resetTimer = window.setTimeout(() => {
-            btn.textContent = "复制";
+            copyBtn.textContent = "复制";
           }, 2600);
         }
       });
-      header.appendChild(btn);
+      actions.appendChild(copyBtn);
+      header.appendChild(actions);
 
       wrapper.insertBefore(header, pre);
+
+      if (shouldFold) {
+        wrapper.dataset.collapsed = "true";
+        const foldBar = document.createElement("div");
+        foldBar.className = "of-code-fold-bar";
+        foldBtn = document.createElement("button");
+        foldBtn.type = "button";
+        foldBtn.className = "of-code-fold-btn";
+        foldBtn.textContent = `展开全部 ${totalLines} 行`;
+        foldBtn.addEventListener("click", () => {
+          const isCollapsed = wrapper.dataset.collapsed === "true";
+          setExpanded(isCollapsed);
+        });
+        foldBar.appendChild(foldBtn);
+        wrapper.appendChild(foldBar);
+      }
+
+      blockRegistry.set(blockIndex, {
+        wrapper,
+        setExpanded,
+        applySelection,
+        scrollToLine: (line: number) => {
+          const row = lineRows.find((r) => r.line === line)?.row ?? wrapper;
+          row.scrollIntoView({ behavior: "smooth", block: "center" });
+        },
+      });
     }
-  }, [html, collapsible]);
+
+    // 处理深链锚点 #code-r{rev}-b{blk}-L{s}-L{e}
+    const applyHashRef = () => {
+      if (!enableLineCite) return;
+      const parsed = parseCodeRefHash(window.location.hash);
+      if (!parsed) {
+        setStaleRefNotice(null);
+        return;
+      }
+      if (parsed.revision !== revision) {
+        // 版本不一致：绝不误跳同号新代码
+        setStaleRefNotice(
+          `该代码引用来自旧版内容（r${parsed.revision}），当前正文已修订为 r${revision}，未自动定位到新代码行。`,
+        );
+        return;
+      }
+      setStaleRefNotice(null);
+      const target = blockRegistry.get(parsed.blockIndex);
+      if (!target) return;
+      target.setExpanded(true);
+      target.applySelection(parsed.startLine, parsed.endLine, false);
+      target.scrollToLine(parsed.startLine);
+    };
+
+    applyHashRef();
+    window.addEventListener("hashchange", applyHashRef);
+
+    return () => {
+      window.removeEventListener("openforum:code-line-numbers-changed", onGlobalLineToggle);
+      window.removeEventListener("hashchange", applyHashRef);
+    };
+  }, [html, collapsible, topicId, revision, enableLineCite]);
 
   return (
     <div className="min-w-0">
+      <style>{CODE_READER_CSS}</style>
+      {staleRefNotice ? (
+        <div
+          role="status"
+          className="mb-3 flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-2 text-[13px] text-[var(--warn-text)]"
+        >
+          <span>{staleRefNotice}</span>
+          <button
+            type="button"
+            onClick={() => setStaleRefNotice(null)}
+            aria-label="关闭提示"
+            className="cursor-pointer opacity-80 hover:opacity-100"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       <div className="relative">
         <div
           ref={containerRef}
@@ -226,6 +733,324 @@ export function ProseWithCopy({
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * 主楼只读「看 Markdown 源文 / 回到排版」切换。
+ */
+export function TopicSourceToggle({
+  topicId,
+  revision,
+  html,
+  markdown,
+}: {
+  topicId: string;
+  revision: number;
+  html: string;
+  markdown: string;
+}) {
+  const { push } = useToast();
+  const [showSource, setShowSource] = React.useState(false);
+
+  const handleCopySource = async () => {
+    try {
+      await navigator.clipboard.writeText(markdown);
+      push({ tone: "success", title: "已复制 Markdown 源文" });
+    } catch {
+      push({ tone: "info", title: "请手动选中源文复制" });
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {showSource ? (
+          <button
+            type="button"
+            onClick={() => void handleCopySource()}
+            className="of-press inline-flex items-center gap-1 rounded-[5px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--muted)] of-hover-surface cursor-pointer"
+          >
+            <Copy className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+            <span>复制源文</span>
+          </button>
+        ) : null}
+        <button
+          type="button"
+          aria-pressed={showSource}
+          onClick={() => setShowSource((prev) => !prev)}
+          className="of-press inline-flex items-center gap-1 rounded-[5px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] text-[var(--muted)] of-hover-surface cursor-pointer"
+        >
+          {showSource ? (
+            <>
+              <FileText className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+              <span>回到排版</span>
+            </>
+          ) : (
+            <>
+              <Code2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+              <span>看 Markdown 源文</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {showSource ? (
+        <pre
+          aria-label="主楼 Markdown 源文（只读）"
+          className="m-0 overflow-x-auto rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] p-4 font-mono text-[13.5px] leading-6 text-[var(--text)] whitespace-pre-wrap"
+        >
+          {markdown}
+        </pre>
+      ) : (
+        <ProseWithCopy
+          html={html}
+          collapsible
+          topicId={topicId}
+          revision={revision}
+          enableLineCite
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * 小屏目录抽屉按钮（<lg 显示）。
+ */
+export function MobileTocButton({
+  toc,
+}: {
+  toc: ReadonlyArray<{ id: string; label: string; level?: 2 | 3 }>;
+}) {
+  const [open, setOpen] = React.useState(false);
+  if (toc.length === 0) return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="of-press inline-flex min-h-[34px] items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[13px] text-[var(--text)] of-hover-surface cursor-pointer lg:hidden"
+      >
+        <ListTree className="h-3.5 w-3.5 text-[var(--muted)]" strokeWidth={1.8} aria-hidden="true" />
+        <span>目录（{toc.length}）</span>
+      </button>
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title="本帖目录"
+        description="点击章节即可跳转，并可随时返回原阅读位置。"
+        size="sm"
+      >
+        <nav aria-label="移动端本帖目录">
+          <ul className="m-0 list-none space-y-1 p-0">
+            {toc.map((item) => (
+              <li key={item.id}>
+                <a
+                  href={`#${encodeURIComponent(item.id)}`}
+                  onClick={() => {
+                    dispatchReadingJump();
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    "block rounded-[6px] py-2 text-[14px] leading-5 text-[var(--text)] of-hover-surface",
+                    item.level === 3 ? "pl-6 pr-3 text-[var(--muted)]" : "px-3 font-medium",
+                  )}
+                >
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </Dialog>
+    </>
+  );
+}
+
+/**
+ * 定位最新回复快捷按钮（跳转前记录原阅读位置）。
+ */
+export function JumpToLatestReplyButton({ href }: { href: string }) {
+  return (
+    <Link
+      href={href}
+      onClick={() => dispatchReadingJump()}
+      className="of-press inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[13px] text-[var(--muted)] of-hover-surface"
+    >
+      <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+      <span>最新回复</span>
+    </Link>
+  );
+}
+
+/**
+ * 返回原阅读位置轻量浮动按钮 + 全页旧版代码引用点击保护。
+ */
+export function ReadingReturnBar({ currentRevision }: { currentRevision: number }) {
+  const { push } = useToast();
+  const [returnY, setReturnY] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    const onJump = (event: Event) => {
+      const custom = event as CustomEvent<{ fromY?: number }>;
+      const y = typeof custom.detail?.fromY === "number" ? custom.detail.fromY : window.scrollY;
+      setReturnY(y);
+    };
+
+    const onAnchorClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a");
+      if (!anchor) return;
+      const href = anchor.getAttribute("href") ?? "";
+      if (href.startsWith("#code-r")) {
+        const parsed = parseCodeRefHash(href);
+        if (parsed && parsed.revision !== currentRevision) {
+          event.preventDefault();
+          push({
+            tone: "info",
+            title: `引用自旧版内容（r${parsed.revision}）`,
+            description: `当前正文已修订为 r${currentRevision}，已阻止误跳至同号新代码行。`,
+          });
+          return;
+        }
+        setReturnY(window.scrollY);
+      } else if (href.startsWith("#floor-") || href.startsWith("#h-")) {
+        setReturnY(window.scrollY);
+      }
+    };
+
+    window.addEventListener("openforum:reading-jump", onJump);
+    document.addEventListener("click", onAnchorClick, true);
+    return () => {
+      window.removeEventListener("openforum:reading-jump", onJump);
+      document.removeEventListener("click", onAnchorClick, true);
+    };
+  }, [currentRevision, push]);
+
+  if (returnY === null) return null;
+
+  return (
+    <div className="fixed right-4 bottom-5 z-30 flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 shadow-md">
+      <button
+        type="button"
+        onClick={() => {
+          window.scrollTo({ top: returnY, behavior: "smooth" });
+          setReturnY(null);
+        }}
+        className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--link)] cursor-pointer"
+      >
+        <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+        <span>返回原阅读位置</span>
+      </button>
+      <button
+        type="button"
+        aria-label="关闭返回按钮"
+        onClick={() => setReturnY(null)}
+        className="ml-1 text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+      >
+        <X className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 轻量新回复提示条：
+ * - 页面可见时每 30 秒静默检查末页新增可见楼层
+ * - 发现新回复仅显示提示条「有 N 条新回复，点击加载」，绝不自动插入 DOM 顶走阅读段落
+ */
+export function NewRepliesBanner({
+  topicId,
+  initialTotalFloor,
+  pageSize = 30,
+}: {
+  topicId: string;
+  initialTotalFloor: number;
+  pageSize?: number;
+}) {
+  const router = useRouter();
+  const bannerKey = `${topicId}:${initialTotalFloor}`;
+  const [pollState, setPollState] = React.useState<{
+    key: string;
+    count: number;
+    latestFloor: number;
+  }>({
+    key: bannerKey,
+    count: 0,
+    latestFloor: initialTotalFloor,
+  });
+  const baselineFloorRef = React.useRef(initialTotalFloor);
+
+  const newCount = pollState.key === bannerKey ? pollState.count : 0;
+  const latestFloor = pollState.key === bannerKey ? pollState.latestFloor : initialTotalFloor;
+
+  React.useEffect(() => {
+    baselineFloorRef.current = initialTotalFloor;
+  }, [initialTotalFloor, topicId]);
+
+  React.useEffect(() => {
+    let active = true;
+    const poll = async () => {
+      if (!active || document.visibilityState !== "visible") return;
+      const checkPage = Math.max(1, Math.ceil((baselineFloorRef.current + 1) / pageSize));
+      const res = await apiRequest<{
+        total?: number;
+        items?: Array<{ floor?: number | null; status?: string }>;
+      }>(`/api/topics/${encodeURIComponent(topicId)}/comments?page=${checkPage}`, {
+        method: "GET",
+      });
+      if (!active || !res.ok) return;
+      const total = typeof res.data.total === "number" ? res.data.total : 0;
+      if (total > baselineFloorRef.current) {
+        setPollState({
+          key: bannerKey,
+          latestFloor: total,
+          count: total - baselineFloorRef.current,
+        });
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [topicId, pageSize, bannerKey]);
+
+  if (newCount <= 0) return null;
+
+  const targetPage = Math.max(1, Math.ceil(latestFloor / pageSize));
+  const targetHref =
+    targetPage > 1
+      ? `/t/${encodeURIComponent(topicId)}?page=${targetPage}#floor-${latestFloor}`
+      : `/t/${encodeURIComponent(topicId)}#floor-${latestFloor}`;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--op-border)] bg-[var(--op-bg)] px-4 py-2.5 text-[13px] text-[var(--op-text)] sm:px-5"
+    >
+      <span className="of-num">有 {newCount} 条新回复</span>
+      <button
+        type="button"
+        onClick={() => {
+          setPollState({ key: bannerKey, count: 0, latestFloor });
+          baselineFloorRef.current = latestFloor;
+          router.push(targetHref);
+          router.refresh();
+        }}
+        className="inline-flex items-center gap-1 rounded-[5px] border border-[var(--op-border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--link)] cursor-pointer"
+      >
+        <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+        <span>点击加载</span>
+      </button>
     </div>
   );
 }

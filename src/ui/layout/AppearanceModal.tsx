@@ -47,7 +47,7 @@ export function AppearanceModal({ open, onOpenChange }: AppearanceModalProps) {
         </div>
       }
     >
-      <div className="space-y-5">
+      <div className="flex flex-col gap-5">
         {!storageAvailable ? (
           <p
             role="status"
@@ -57,8 +57,8 @@ export function AppearanceModal({ open, onOpenChange }: AppearanceModalProps) {
           </p>
         ) : null}
 
-        <fieldset className="m-0 border-0 p-0">
-          <legend className="mb-2 text-[14px] font-medium text-[var(--text)]">
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="float-left w-full p-0 text-[14px] font-medium text-[var(--text)]">
             主题模式
           </legend>
           <div className="grid grid-cols-3 gap-2">
@@ -84,8 +84,8 @@ export function AppearanceModal({ open, onOpenChange }: AppearanceModalProps) {
           </div>
         </fieldset>
 
-        <fieldset className="m-0 border-0 p-0">
-          <legend className="mb-2 text-[14px] font-medium text-[var(--text)]">
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="float-left w-full p-0 text-[14px] font-medium text-[var(--text)]">
             强调色
           </legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -118,8 +118,8 @@ export function AppearanceModal({ open, onOpenChange }: AppearanceModalProps) {
           </div>
         </fieldset>
 
-        <fieldset className="m-0 border-0 p-0">
-          <legend className="mb-2 text-[14px] font-medium text-[var(--text)]">
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="float-left w-full p-0 text-[14px] font-medium text-[var(--text)]">
             正文字号
           </legend>
           <div className="grid grid-cols-3 gap-2">
@@ -146,8 +146,8 @@ export function AppearanceModal({ open, onOpenChange }: AppearanceModalProps) {
           </div>
         </fieldset>
 
-        <fieldset className="m-0 border-0 p-0">
-          <legend className="mb-2 text-[14px] font-medium text-[var(--text)]">
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="float-left w-full p-0 text-[14px] font-medium text-[var(--text)]">
             页面宽度
           </legend>
           <div className="grid grid-cols-3 gap-2">

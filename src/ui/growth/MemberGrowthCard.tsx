@@ -46,7 +46,7 @@ export function MemberGrowthCard({ summary, features, className }: MemberGrowthC
     ].filter((x): x is { href: string; label: string } => x !== null);
 
     return (
-      <section className={cn("of-panel p-4 space-y-3", className)} aria-label="成员成长">
+      <section className={cn("of-panel flex flex-col gap-3 p-4", className)} aria-label="成员成长">
         <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
           <Award className="h-4 w-4 text-[var(--muted)]" strokeWidth={1.8} aria-hidden="true" />
           <span>加入讨论与成长</span>
@@ -124,7 +124,7 @@ export function MemberGrowthCard({ summary, features, className }: MemberGrowthC
         : "grid-cols-3";
 
   return (
-    <section className={cn("of-panel p-4 space-y-3", className)} aria-label="我的成长">
+    <section className={cn("of-panel flex flex-col gap-3 p-4", className)} aria-label="我的成长">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="m-0 truncate text-[14px] font-semibold text-[var(--text)]">
@@ -138,7 +138,7 @@ export function MemberGrowthCard({ summary, features, className }: MemberGrowthC
       </div>
 
       {showGrowth ? (
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--muted)] of-num">
             <span>{summary.xp.toLocaleString()} 成长值</span>
             <span className="truncate">

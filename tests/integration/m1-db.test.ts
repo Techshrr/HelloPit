@@ -153,7 +153,7 @@ describe("M1-02 / M1-03 PostgreSQL Schema, Constraints, Roles & Seed", () => {
     await appPool.end().catch(() => {});
   });
 
-  it("Q006: 精确对齐 85 张业务表与 909 个字段（含类型与可空）", async () => {
+  it("Q006: 精确对齐 85 张基线表与 909 个基线字段，并包含 R5 增量 8 张表与 3 个 render_version 列", async () => {
     const csvLines = fs
       .readFileSync(path.join(repoRoot, "contracts", "data-dictionary.csv"), "utf8")
       .trim()
@@ -172,6 +172,22 @@ describe("M1-02 / M1-03 PostgreSQL Schema, Constraints, Roles & Seed", () => {
     }
     expect(expectedTables.size).toBe(85);
     expect(expected.size).toBe(909);
+
+    const r5AddedTables = new Set([
+      "topic_read_states",
+      "works",
+      "work_versions",
+      "work_media_assets",
+      "comment_experiences",
+      "work_feedbacks",
+      "feedback_releases",
+      "work_module_controls",
+    ]);
+    const r5AddedColumns = new Set([
+      "topics.render_version",
+      "comments.render_version",
+      "topic_updates.render_version",
+    ]);
 
     const actualRes = await migrationPool.query<{
       table_name: string;
@@ -192,8 +208,13 @@ describe("M1-02 / M1-03 PostgreSQL Schema, Constraints, Roles & Seed", () => {
     `);
 
     const actualTables = new Set(actualRes.rows.map((r) => r.table_name));
-    expect(actualTables.size).toBe(85);
-    expect(actualRes.rows.length).toBe(909);
+    expect(actualTables.size).toBe(expectedTables.size + r5AddedTables.size);
+    for (const tbl of expectedTables) {
+      expect(actualTables.has(tbl), `缺少基线表: ${tbl}`).toBe(true);
+    }
+    for (const tbl of r5AddedTables) {
+      expect(actualTables.has(tbl), `缺少 R5 新增表: ${tbl}`).toBe(true);
+    }
 
     const udtMap = (r: (typeof actualRes.rows)[number]): string => {
       if (r.udt_name === "int8") return "bigint";
@@ -204,13 +225,27 @@ describe("M1-02 / M1-03 PostgreSQL Schema, Constraints, Roles & Seed", () => {
       return r.udt_name;
     };
 
+    let matchedBaselineCols = 0;
+    let matchedR5RenderCols = 0;
     for (const r of actualRes.rows) {
       const key = `${r.table_name}.${r.column_name}`;
+      if (r5AddedTables.has(r.table_name)) {
+        continue;
+      }
+      if (r5AddedColumns.has(key)) {
+        expect(udtMap(r), `R5 新增字段类型不匹配: ${key}`).toBe("integer");
+        expect(r.is_nullable === "YES", `R5 新增字段应非空: ${key}`).toBe(false);
+        matchedR5RenderCols += 1;
+        continue;
+      }
       const exp = expected.get(key);
-      expect(exp, `未在数据字典中定义: ${key}`).toBeDefined();
+      expect(exp, `未在数据字典或 R5 迁移中定义: ${key}`).toBeDefined();
       expect(udtMap(r), `字段类型不匹配: ${key}`).toBe(exp!.type);
       expect(r.is_nullable === "YES", `可空性不匹配: ${key}`).toBe(exp!.nullable);
+      matchedBaselineCols += 1;
     }
+    expect(matchedBaselineCols).toBe(909);
+    expect(matchedR5RenderCols).toBe(3);
   });
 
   it("Q006: 跨帖引用 comments.parent_id、topics.accepted_id 与 topics.recommended_id 均被拒绝", async () => {
