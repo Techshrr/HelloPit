@@ -370,7 +370,8 @@ export function writeStatusFileAtomic(
   const content = `${JSON.stringify(payload, null, 2)}\n`;
   let fd: number | null = null;
   try {
-    fd = fs.openSync(tmpPath, "w", 0o600);
+    // status.json 仅含脱敏元数据（零凭据/密钥），0o644 允许只读挂载的 web 容器 (uid 1001) 读取
+    fd = fs.openSync(tmpPath, "w", 0o644);
     fs.writeFileSync(fd, content, "utf8");
     fs.fsyncSync(fd);
     fs.closeSync(fd);

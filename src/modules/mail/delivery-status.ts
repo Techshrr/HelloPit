@@ -63,7 +63,7 @@ export function isMailpitSelfServiceAllowed(
   }
   const appEnv = (env.APP_ENV ?? "").trim().toLowerCase();
   const nodeEnv = (env.NODE_ENV ?? "").trim().toLowerCase();
-  if (appEnv === "development" || nodeEnv === "test") {
+  if (appEnv === "development" || appEnv === "test" || nodeEnv === "test") {
     return true;
   }
   return false;

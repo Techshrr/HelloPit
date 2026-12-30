@@ -171,7 +171,7 @@ try:
         f.write("\n")
         f.flush()
         os.fsync(f.fileno())
-    os.chmod(tmp_path, 0o600)
+    os.chmod(tmp_path, 0o644)
     os.replace(tmp_path, status_file)
 except Exception:
     if os.path.exists(tmp_path):
@@ -185,6 +185,7 @@ PY
     cat > "${tmp_path}" <<EOF
 {"lastAttemptAt":"${ts}","lastSuccessAt":null,"lastStatus":"failed","lastError":"backup script failed (python3 unavailable to preserve previous status)","lastBackupId":null,"backupCreatedAt":null,"scheduledIntervalSeconds":${SCHEDULE_INTERVAL_SECONDS},"walArchivingEnabled":false,"guaranteedRpoSeconds":${SCHEDULE_INTERVAL_SECONDS},"rpoTargetSeconds":900,"rpoGuaranteeStatus":"exceeds_target_without_wal","rpoExplanation":"未启用持续 WAL 归档，实际可保证 RPO 等于计划备份间隔。","uploadsFileCount":null,"tableCount":null,"diskUsedPercent":null,"remoteOffsite":{"configured":false,"status":"pending_unconfigured","targetLabel":null}}
 EOF
+    chmod 644 "${tmp_path}"
     mv -f "${tmp_path}" "${BACKUP_STATUS_FILE}"
   fi
 }
@@ -219,7 +220,7 @@ try:
         f.write("\n")
         f.flush()
         os.fsync(f.fileno())
-    os.chmod(tmp_path, 0o600)
+    os.chmod(tmp_path, 0o644)
     os.replace(tmp_path, status_file)
 except Exception:
     if os.path.exists(tmp_path):
@@ -250,7 +251,9 @@ trap 'on_err $LINENO' ERR
 
 # 1. 基础前置检查
 mkdir -p "${BACKUP_DIR}" "${CONFIG_SNAPSHOT_DIR}"
-chmod 700 "${BACKUP_DIR}" "${CONFIG_SNAPSHOT_DIR}"
+# BACKUP_DIR 允许 711（仅可穿越读取脱敏 status.json，禁止列目录），密文快照目录严格 700
+chmod 711 "${BACKUP_DIR}"
+chmod 700 "${CONFIG_SNAPSHOT_DIR}"
 
 if [[ ! -f "${BACKUP_KEY_FILE}" ]]; then
   FAILED_HANDLED=1
@@ -320,7 +323,7 @@ unset BACKUP_DATABASE_URL POSTGRES_PASSWORD BACKUP_ENCRYPTION_KEY
 if [[ "$(dirname "${BACKUP_STATUS_FILE}")" != "${BACKUP_DIR}" && -f "${BACKUP_DIR}/${STATUS_BASENAME}" ]]; then
   mkdir -p "$(dirname "${BACKUP_STATUS_FILE}")"
   cp -f "${BACKUP_DIR}/${STATUS_BASENAME}" "${BACKUP_STATUS_FILE}.tmp.$$"
-  chmod 600 "${BACKUP_STATUS_FILE}.tmp.$$"
+  chmod 644 "${BACKUP_STATUS_FILE}.tmp.$$"
   mv -f "${BACKUP_STATUS_FILE}.tmp.$$" "${BACKUP_STATUS_FILE}"
 fi
 

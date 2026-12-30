@@ -538,28 +538,44 @@ test.describe.serial("RC.2 真用户 20 项完整业务闭环（无 Cookie 注�
       // 负向断言产生的预期 400 console 日志重置后继续严格监视其余运行时异常
       guard.reset();
 
-      // 真实通过后台法律接口发布必选文档（terms / privacy / guidelines）
+      // 真实通过后台法律接口发布必选文档（使用模板预览自动注入站点名/域名并填补占位符，满足发布前校验）
       const legalList = await apiJson<{ items: Array<{ id: string; slug: string; locale: string; status: string }> }>(
         page,
         "/api/admin/legal",
       );
       expect(legalList.ok, `读取法律文档失败: ${JSON.stringify(legalList.raw)}`).toBe(true);
       for (const slug of ["terms", "privacy", "guidelines"] as const) {
-        const doc = (legalList.data?.items ?? []).find(
-          (d) => d.slug === slug && d.locale === "zh-CN" && d.status === "draft",
+        const publishedAlready = (legalList.data?.items ?? []).some(
+          (d) => d.slug === slug && d.locale === "zh-CN" && d.status === "published",
         );
-        if (doc) {
-          const pubDoc = await apiJson(page, `/api/admin/legal/${doc.id}/publish`, {
-            method: "POST",
-            idempotencyKey: makeIdempotencyKey(`legal-pub-${slug}`),
-            body: {
-              effectiveAt: new Date(Date.now() - 60_000).toISOString(),
-              mandatory: true,
-              reason: `RC.2 验收发布必选条款 ${slug}`,
-            },
-          });
-          expect(pubDoc.ok, `发布法律文档 ${slug} 失败: ${JSON.stringify(pubDoc.raw)}`).toBe(true);
-        }
+        if (publishedAlready) continue;
+
+        const tplRes = await apiJson<{ filledBodyMd: string }>(
+          page,
+          `/api/admin/legal?mode=template&slug=${slug}&locale=zh-CN`,
+        );
+        expect(tplRes.ok, `读取模板预览 ${slug} 失败: ${JSON.stringify(tplRes.raw)}`).toBe(true);
+        const cleanBody = (tplRes.data?.filledBodyMd ?? "").replace(
+          /\{\{\s*([^{}\r\n]+?)\s*\}\}/g,
+          "CI 测试占位（非真实运营信息）",
+        );
+        const draftRes = await apiJson<{ id: string }>(page, "/api/admin/legal", {
+          method: "POST",
+          idempotencyKey: makeIdempotencyKey(`legal-draft-${slug}`),
+          body: { slug, locale: "zh-CN", body: cleanBody },
+        });
+        expect(draftRes.ok, `创建法律草稿 ${slug} 失败: ${JSON.stringify(draftRes.raw)}`).toBe(true);
+
+        const pubDoc = await apiJson(page, `/api/admin/legal/${draftRes.data!.id}/publish`, {
+          method: "POST",
+          idempotencyKey: makeIdempotencyKey(`legal-pub-${slug}`),
+          body: {
+            effectiveAt: new Date(Date.now() - 60_000).toISOString(),
+            mandatory: true,
+            reason: `RC.2 验收发布必选条款 ${slug}`,
+          },
+        });
+        expect(pubDoc.ok, `发布法律文档 ${slug} 失败: ${JSON.stringify(pubDoc.raw)}`).toBe(true);
       }
 
       // 补齐法律文档后发布站点公开 + 开启抽奖与成员抽奖开关（后续业务验证需要）

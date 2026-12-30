@@ -338,6 +338,7 @@ jobs:
             tests/e2e/02-responsive-x038.spec.ts \
             tests/e2e/03-theme-a11y-offline.spec.ts \
             tests/e2e/04-rebrand-and-screenshots.spec.ts \
+            tests/e2e/rc41-hardening.spec.ts \
             --project=chromium 2>&1 | tee "$RUNNER_TEMP/e2e-phase1.log"
           E2E_EXIT=${PIPESTATUS[0]}
           set -e

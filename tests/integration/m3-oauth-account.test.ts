@@ -166,6 +166,40 @@ describe("M3-04/05/06/08 OAuth、One Tap、账号绑定与个人空间集成测�
     migrationPool = new Pool({ connectionString: migUrl, max: 4 });
     migrationPool.on("error", () => {});
     appPool = getAppPool();
+
+    // 确保测试夹具具备活跃 owner 与已发布且无占位符的必选中文法律文档（terms/privacy/guidelines）
+    const ownerRes = await migrationPool.query<{ exists: boolean }>(
+      `SELECT EXISTS(SELECT 1 FROM "users" WHERE "role" = 'owner' AND "status" <> 'erased') AS exists`,
+    );
+    if (!ownerRes.rows[0]?.exists) {
+      const ownerU = await createTestUser({ label: "owner", role: "owner", withPassword: true });
+      await migrationPool.query(`UPDATE "users" SET "verified_at" = now() WHERE "id" = $1`, [ownerU.id]);
+    }
+    for (const slug of ["terms", "privacy", "guidelines"] as const) {
+      const existing = await migrationPool.query<{ id: string; snapshot: { bodyMd?: string } }>(
+        `SELECT "id"::text, "snapshot" FROM "legal_documents"
+         WHERE "slug" = $1 AND "locale" = 'zh-CN' AND "status" = 'published'
+         ORDER BY "revision" DESC LIMIT 1`,
+        [slug],
+      );
+      const bodyMd = existing.rows[0]?.snapshot?.bodyMd ?? "";
+      if (existing.rows[0] && bodyMd.trim() && !bodyMd.includes("{{")) continue;
+      const maxRev = await migrationPool.query<{ max_rev: string | null }>(
+        `SELECT MAX("revision")::text AS max_rev FROM "legal_documents" WHERE "slug" = $1 AND "locale" = 'zh-CN'`,
+        [slug],
+      );
+      const nextRev = Number(maxRev.rows[0]?.max_rev ?? 0) + 1;
+      const title = slug === "terms" ? "服务条款" : slug === "privacy" ? "隐私政策" : "社区准则";
+      const snap = { title, bodyMd: `# ${title}\n\n测试用正式中文条款正文内容。` };
+      const ins = await migrationPool.query<{ id: string }>(
+        `INSERT INTO "legal_documents"
+           ("slug", "locale", "revision", "snapshot", "checksum", "status", "effective_at", "published_at", "mandatory")
+         VALUES ($1, 'zh-CN', $2, $3::jsonb, $4, 'published', now() - interval '1 day', now() - interval '1 day', true)
+         RETURNING "id"::text`,
+        [slug, nextRev, JSON.stringify(snap), hashToken(JSON.stringify(snap))],
+      );
+      if (ins.rows[0]) createdLegalDocIds.push(ins.rows[0].id);
+    }
   });
 
   afterAll(async () => {
