@@ -10,7 +10,9 @@ import { Badge, Button, Field, Input, Select, Textarea } from "@/ui/primitives";
 export interface GiveawayNewClientProps {
   defaultTopicId?: string;
   myTopics: ReadonlyArray<{ id: string; title: string; categoryName: string }>;
+  totalMyTopics?: number;
   canCreateOfficial: boolean;
+  officialOnly?: boolean;
   hostEligibility: {
     eligible: boolean;
     missing: string[];
@@ -40,14 +42,26 @@ function toLocalInputValue(date: Date): string {
 export function GiveawayNewClient({
   defaultTopicId = "",
   myTopics,
+  totalMyTopics,
   canCreateOfficial,
+  officialOnly = false,
   hostEligibility,
 }: GiveawayNewClientProps) {
   const router = useRouter();
   const now = React.useMemo(() => new Date(), []);
-  const [official, setOfficial] = React.useState(false);
+  const [official, setOfficial] = React.useState(officialOnly);
   const [mode, setMode] = React.useState<EntryMode>(defaultTopicId ? "comment" : "button");
   const [topicId, setTopicId] = React.useState(defaultTopicId);
+  const [topicOptions, setTopicOptions] = React.useState<
+    Array<{ id: string; title: string; categoryName: string }>
+  >(() => [...myTopics]);
+  const [topicSearch, setTopicSearch] = React.useState("");
+  const [topicsPage, setTopicsPage] = React.useState(1);
+  const [loadingMoreTopics, setLoadingMoreTopics] = React.useState(false);
+  const [hasMoreTopics, setHasMoreTopics] = React.useState(
+    () => (totalMyTopics ?? myTopics.length) > myTopics.length,
+  );
+  const [topicsLoadError, setTopicsLoadError] = React.useState<string | null>(null);
 
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -135,6 +149,51 @@ export function GiveawayNewClient({
     }
     setPreviews(res.data.previews);
   };
+
+  const handleLoadMoreTopics = async () => {
+    if (loadingMoreTopics) return;
+    setLoadingMoreTopics(true);
+    setTopicsLoadError(null);
+    const nextPage = topicsPage + 1;
+    const res = await apiRequest<{
+      items: Array<{ id: string; title: string; categoryName: string; canEdit?: boolean }>;
+      hasMore: boolean;
+    }>(`/api/account/posts?status=published&page=${nextPage}`, { method: "GET" });
+    setLoadingMoreTopics(false);
+    if (!res.ok) {
+      setTopicsLoadError(res.message);
+      return;
+    }
+    setTopicsPage(nextPage);
+    setHasMoreTopics(res.data.hasMore);
+    setTopicOptions((prev) => {
+      const seen = new Set(prev.map((t) => t.id));
+      const merged = [...prev];
+      for (const item of res.data.items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push({
+            id: item.id,
+            title: item.title,
+            categoryName: item.categoryName,
+          });
+        }
+      }
+      return merged;
+    });
+  };
+
+  const filteredTopics = React.useMemo(() => {
+    const kw = topicSearch.trim().toLowerCase();
+    if (!kw) return topicOptions;
+    return topicOptions.filter(
+      (t) =>
+        t.id === kw ||
+        t.id.includes(kw) ||
+        t.title.toLowerCase().includes(kw) ||
+        t.categoryName.toLowerCase().includes(kw),
+    );
+  }, [topicOptions, topicSearch]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -226,43 +285,82 @@ export function GiveawayNewClient({
 
         <div className="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
           {canCreateOfficial ? (
-            <label className="flex items-center gap-2 text-[14px]">
-              <input
-                type="checkbox"
-                checked={official}
-                onChange={(e) => {
-                  const next = e.target.checked;
-                  setOfficial(next);
-                  if (!next && prizeKind === "physical") {
-                    setPrizeKind("badge");
-                  }
-                }}
-                className="h-4 w-4"
-              />
-              <span>以官方活动身份发起</span>
-            </label>
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-[14px]">
+                <input
+                  type="checkbox"
+                  checked={official}
+                  disabled={officialOnly}
+                  onChange={(e) => {
+                    const next = officialOnly ? true : e.target.checked;
+                    setOfficial(next);
+                    if (!next && prizeKind === "physical") {
+                      setPrizeKind("badge");
+                    }
+                  }}
+                  className="h-4 w-4"
+                />
+                <span>以官方活动身份发起</span>
+              </label>
+              {officialOnly ? (
+                <p className="m-0 text-[12px] text-[var(--muted)]">
+                  站点当前仅开放官方抽奖活动，本表单将以官方身份创建。
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
           <Field
             id="ga-topic-id"
             label={mode === "button" ? "关联主题（可选）" : "关联主题（评论类必填）"}
             required={mode !== "button"}
+            hint={`已加载 ${topicOptions.length}${totalMyTopics && totalMyTopics > topicOptions.length ? ` / ${totalMyTopics}` : ""} 篇可关联主题，支持按关键词或主题 ID 筛选、加载更多或直接输入主题 ID。`}
           >
             {(controlProps) => (
               <div className="space-y-2">
-                {myTopics.length > 0 ? (
-                  <Select
-                    id="ga-topic-select"
-                    value={topicId}
-                    onChange={(e) => setTopicId(e.target.value)}
-                  >
-                    <option value="">不关联 / 手动填写主题 ID</option>
-                    {myTopics.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        #{t.id} · {t.title}（{t.categoryName}）
+                {topicOptions.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        id="ga-topic-filter"
+                        type="search"
+                        value={topicSearch}
+                        onChange={(e) => setTopicSearch(e.target.value)}
+                        placeholder="按标题关键词或主题 ID 过滤已加载主题…"
+                        className="min-w-[220px] flex-1"
+                      />
+                      {hasMoreTopics ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          loading={loadingMoreTopics}
+                          onClick={() => void handleLoadMoreTopics()}
+                        >
+                          加载更多主题
+                        </Button>
+                      ) : null}
+                    </div>
+                    <Select
+                      id="ga-topic-select"
+                      value={topicId}
+                      onChange={(e) => setTopicId(e.target.value)}
+                    >
+                      <option value="">
+                        {filteredTopics.length === 0
+                          ? "无匹配项，可直接填写主题 ID 或加载更多"
+                          : "不关联 / 从列表选择或手动填写主题 ID"}
                       </option>
-                    ))}
-                  </Select>
+                      {filteredTopics.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          #{t.id} · {t.title}（{t.categoryName}）
+                        </option>
+                      ))}
+                    </Select>
+                    {topicsLoadError ? (
+                      <p className="m-0 text-[12px] text-[var(--danger)]">{topicsLoadError}</p>
+                    ) : null}
+                  </div>
                 ) : null}
                 <Input
                   {...controlProps}

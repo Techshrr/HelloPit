@@ -545,9 +545,40 @@ export async function getMyGiveawayParticipation(params: {
 /**
  * 个人活动中心查询（/me/giveaways：entered 我参与 / hosted 我发起 / awards 待领取）。
  */
+const HOSTED_STATE_SET = new Set<GiveawayState>([
+  "draft",
+  "submitted",
+  "rejected",
+  "scheduled",
+  "open",
+  "paused",
+  "frozen",
+  "drawn",
+  "fulfilling",
+  "closed",
+  "cancelled",
+]);
+
+const AWARD_STATE_SET = new Set([
+  "offered",
+  "claimed",
+  "delivered",
+  "declined",
+  "expired",
+  "unclaimed",
+]);
+
+const ENTRY_STATE_SET = new Set([
+  "entered",
+  "pending",
+  "withdrawn",
+  "disqualified",
+]);
+
 export async function listAccountGiveaways(params: {
   actor: AuthActor;
   tab: "entered" | "hosted" | "awards";
+  state?: string;
   page?: number;
   pageSize?: number;
 }) {
@@ -558,11 +589,15 @@ export async function listAccountGiveaways(params: {
   const page = Math.max(1, params.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 20));
   const offset = (page - 1) * pageSize;
+  const rawState = params.state?.trim() || undefined;
 
   if (params.tab === "hosted") {
+    const validState = rawState && HOSTED_STATE_SET.has(rawState as GiveawayState) ? rawState : undefined;
+    const whereSql = validState ? `WHERE g."owner_id" = $1 AND g."state" = $2` : `WHERE g."owner_id" = $1`;
+    const filterArgs = validState ? [params.actor.id, validState] : [params.actor.id];
     const countRes = await db.query<{ cnt: string }>(
-      `SELECT count(*)::text AS cnt FROM "giveaways" WHERE "owner_id" = $1`,
-      [params.actor.id],
+      `SELECT count(*)::text AS cnt FROM "giveaways" g ${whereSql}`,
+      filterArgs,
     );
     const total = Number(countRes.rows[0]?.cnt ?? 0);
     const res = await db.query<{
@@ -585,10 +620,10 @@ export async function listAccountGiveaways(params: {
          g."rules_revision"::text, g."version"::text,
          (SELECT count(*)::text FROM "giveaway_entries" ge WHERE ge."giveaway_id" = g."id" AND ge."state" = 'entered' AND ge."eligible" = true) AS entry_count
        FROM "giveaways" g
-       WHERE g."owner_id" = $1
+       ${whereSql}
        ORDER BY g."created_at" DESC, g."id" DESC
-       LIMIT $2 OFFSET $3`,
-      [params.actor.id, pageSize, offset],
+       LIMIT $${filterArgs.length + 1} OFFSET $${filterArgs.length + 2}`,
+      [...filterArgs, pageSize, offset],
     );
     return {
       items: res.rows.map((r) => ({
@@ -613,12 +648,17 @@ export async function listAccountGiveaways(params: {
   }
 
   if (params.tab === "awards") {
+    const validState = rawState && AWARD_STATE_SET.has(rawState) ? rawState : undefined;
+    const whereSql = validState
+      ? `WHERE ge."user_id" = $1 AND a."status" = $2`
+      : `WHERE ge."user_id" = $1`;
+    const filterArgs = validState ? [params.actor.id, validState] : [params.actor.id];
     const countRes = await db.query<{ cnt: string }>(
       `SELECT count(*)::text AS cnt
        FROM "awards" a
        INNER JOIN "giveaway_entries" ge ON ge."id" = a."entry_id"
-       WHERE ge."user_id" = $1`,
-      [params.actor.id],
+       ${whereSql}`,
+      filterArgs,
     );
     const total = Number(countRes.rows[0]?.cnt ?? 0);
     const res = await db.query<{
@@ -637,10 +677,10 @@ export async function listAccountGiveaways(params: {
        INNER JOIN "giveaway_entries" ge ON ge."id" = a."entry_id"
        INNER JOIN "giveaways" g ON g."id" = a."giveaway_id"
        INNER JOIN "prize_units" pu ON pu."id" = a."unit_id"
-       WHERE ge."user_id" = $1
+       ${whereSql}
        ORDER BY a."expires_at" ASC, a."id" DESC
-       LIMIT $2 OFFSET $3`,
-      [params.actor.id, pageSize, offset],
+       LIMIT $${filterArgs.length + 1} OFFSET $${filterArgs.length + 2}`,
+      [...filterArgs, pageSize, offset],
     );
     return {
       items: res.rows.map((r) => ({
@@ -659,15 +699,52 @@ export async function listAccountGiveaways(params: {
     };
   }
 
-  // entered（含已参与 + 仅待审意图）
+  // entered（含已参与 + 仅待审意图，支持按参与状态筛选）
+  const validEntryState = rawState && ENTRY_STATE_SET.has(rawState) ? rawState : undefined;
+  const baseCte = `
+    WITH base AS (
+      SELECT
+        g."id"::text AS giveaway_id,
+        g."id" AS giveaway_num_id,
+        g."title",
+        g."state" AS giveaway_state,
+        g."entry_mode",
+        g."topic_id"::text,
+        g."closes_at",
+        ge."ticket",
+        ge."state" AS entry_state,
+        ge."reason",
+        c."floor"::text,
+        EXISTS (
+          SELECT 1 FROM "entry_intents" ei
+          WHERE ei."giveaway_id" = g."id" AND ei."user_id" = $1 AND ei."status" = 'pending'
+        ) AS has_pending
+      FROM "giveaways" g
+      LEFT JOIN "giveaway_entries" ge ON ge."giveaway_id" = g."id" AND ge."user_id" = $1
+      LEFT JOIN "comments" c ON c."id" = ge."source_comment_id"
+      WHERE ge."id" IS NOT NULL
+         OR EXISTS (
+           SELECT 1 FROM "entry_intents" ei
+           WHERE ei."giveaway_id" = g."id" AND ei."user_id" = $1 AND ei."status" = 'pending'
+         )
+    ),
+    classified AS (
+      SELECT
+        *,
+        CASE
+          WHEN entry_state IS NOT NULL AND entry_state <> 'withdrawn' THEN entry_state
+          WHEN has_pending THEN 'pending'
+          ELSE COALESCE(entry_state, 'none')
+        END AS effective_state
+      FROM base
+    )
+  `;
+  const filterWhere = validEntryState ? `WHERE effective_state = $2` : "";
+  const filterArgs = validEntryState ? [params.actor.id, validEntryState] : [params.actor.id];
+
   const countRes = await db.query<{ cnt: string }>(
-    `SELECT count(*)::text AS cnt
-     FROM (
-       SELECT "giveaway_id" FROM "giveaway_entries" WHERE "user_id" = $1
-       UNION
-       SELECT "giveaway_id" FROM "entry_intents" WHERE "user_id" = $1 AND "status" = 'pending'
-     ) t`,
-    [params.actor.id],
+    `${baseCte} SELECT count(*)::text AS cnt FROM classified ${filterWhere}`,
+    filterArgs,
   );
   const total = Number(countRes.rows[0]?.cnt ?? 0);
 
@@ -680,36 +757,19 @@ export async function listAccountGiveaways(params: {
     closes_at: Date;
     ticket: string | null;
     entry_state: string | null;
+    effective_state: string;
     reason: string | null;
     floor: string | null;
-    has_pending: boolean;
   }>(
-    `SELECT
-       g."id"::text AS giveaway_id,
-       g."title",
-       g."state" AS giveaway_state,
-       g."entry_mode",
-       g."topic_id"::text,
-       g."closes_at",
-       ge."ticket",
-       ge."state" AS entry_state,
-       ge."reason",
-       c."floor"::text,
-       EXISTS (
-         SELECT 1 FROM "entry_intents" ei
-         WHERE ei."giveaway_id" = g."id" AND ei."user_id" = $1 AND ei."status" = 'pending'
-       ) AS has_pending
-     FROM "giveaways" g
-     LEFT JOIN "giveaway_entries" ge ON ge."giveaway_id" = g."id" AND ge."user_id" = $1
-     LEFT JOIN "comments" c ON c."id" = ge."source_comment_id"
-     WHERE ge."id" IS NOT NULL
-        OR EXISTS (
-          SELECT 1 FROM "entry_intents" ei
-          WHERE ei."giveaway_id" = g."id" AND ei."user_id" = $1 AND ei."status" = 'pending'
-        )
-     ORDER BY g."closes_at" DESC, g."id" DESC
-     LIMIT $2 OFFSET $3`,
-    [params.actor.id, pageSize, offset],
+    `${baseCte}
+     SELECT
+       giveaway_id, title, giveaway_state, entry_mode, topic_id,
+       closes_at, ticket, entry_state, effective_state, reason, floor
+     FROM classified
+     ${filterWhere}
+     ORDER BY closes_at DESC, giveaway_num_id DESC
+     LIMIT $${filterArgs.length + 1} OFFSET $${filterArgs.length + 2}`,
+    [...filterArgs, pageSize, offset],
   );
 
   return {
@@ -723,11 +783,7 @@ export async function listAccountGiveaways(params: {
         entryMode: r.entry_mode,
         topicId: r.topic_id,
         closesAt: r.closes_at.toISOString(),
-        state: r.entry_state && r.entry_state !== "withdrawn"
-          ? r.entry_state
-          : r.has_pending
-            ? "pending"
-            : (r.entry_state ?? "none"),
+        state: r.effective_state,
         ticket: r.entry_state && r.entry_state !== "withdrawn" ? r.ticket : null,
         sourceFloor: floorNum ?? null,
         sourceUrl: sourceUrl ?? null,

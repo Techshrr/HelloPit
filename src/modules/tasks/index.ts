@@ -6,6 +6,7 @@ export {
   ensureTaskInstancesForUser,
   recordTaskEvent,
   listUserTasks,
+  listUserTaskHistoryReadOnly,
   claimTask,
   type TaskPeriodType,
   type TaskInstanceState,

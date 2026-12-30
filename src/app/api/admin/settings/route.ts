@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { GetSettingsQuerySchema, UpdateSettingsRequestSchema } from "@/contracts/settings";
 import { getAppPool } from "@/db/client";
 import { apiOk, withApiHandler } from "@/lib/http/response";
@@ -75,6 +76,14 @@ export const PUT = withApiHandler(
       actorId: session.user.id,
       requestId,
     });
+
+    if (result.status === "published") {
+      try {
+        revalidatePath("/", "layout");
+      } catch {
+        // 非 Next 请求上下文（如单测直接调用）忽略缓存失效异常
+      }
+    }
 
     return apiOk(result, requestId, {
       status: 200,

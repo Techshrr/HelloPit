@@ -1,4 +1,5 @@
 import { ForgotPasswordRequestSchema } from "@/contracts/auth";
+import { AppError } from "@/lib/http/errors";
 import { apiOk, withApiHandler } from "@/lib/http/response";
 import {
   assertWriteRequestSecurity,
@@ -12,6 +13,7 @@ import {
 import { buildHashKeyForRateLimit } from "@/modules/identity/local-auth";
 import { requestPasswordReset } from "@/modules/identity/password-email";
 import { readPublicRegistrationContext } from "@/modules/identity/registration";
+import { evaluatePasswordResetAvailability } from "@/modules/identity/registration-availability";
 import { assertTurnstileIfEnabled } from "@/modules/identity/turnstile-guard";
 
 export const runtime = "nodejs";
@@ -50,6 +52,19 @@ export const POST = withApiHandler(
       windowSeconds: 15 * 60,
       isAuthWrite: true,
     });
+
+    const resetAvailability = await evaluatePasswordResetAvailability();
+    if (!resetAvailability.available) {
+      throw new AppError(
+        resetAvailability.reason === "maintenance_mode"
+          ? "MAINTENANCE_MODE"
+          : "DEPENDENCY_UNAVAILABLE",
+        {
+          message: resetAvailability.message,
+          details: { reason: resetAvailability.reason ?? "mail_unavailable" },
+        },
+      );
+    }
 
     const regCtx = await readPublicRegistrationContext();
     await assertTurnstileIfEnabled({

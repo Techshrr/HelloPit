@@ -9,8 +9,15 @@ import { Badge, LevelBadge } from "@/ui/primitives";
 
 export function GrowthOverviewClient({
   initial,
+  features,
 }: {
   initial: GrowthOverviewDto;
+  features?: {
+    checkin?: boolean;
+    tasks?: boolean;
+    rankings?: boolean;
+    giveaways?: boolean;
+  };
 }) {
   const [data, setData] = React.useState(initial);
   const [saving, setSaving] = React.useState(false);
@@ -264,7 +271,9 @@ export function GrowthOverviewClient({
                   主动加入社区排行榜
                 </span>
                 <span className="block text-[12px] text-[var(--muted)]">
-                  参与后榜单将按统计规则公开对应分数；退出后立即在读取端排除。
+                  {features?.rankings === false
+                    ? "社区排行榜当前暂未开放，你的参榜偏好仍会保存，开放后生效。"
+                    : "参与后榜单将按统计规则公开对应分数；退出后立即在读取端排除。"}
                 </span>
               </span>
               <input

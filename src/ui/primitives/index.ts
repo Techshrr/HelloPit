@@ -22,10 +22,12 @@ export {
   Badge,
   RoleTag,
   LevelBadge,
+  HonorBadge,
   type BadgeProps,
   type BadgeTone,
   type RoleTagProps,
   type LevelBadgeProps,
+  type HonorBadgeProps,
 } from "./Badge";
 export { Dialog, type DialogProps } from "./Dialog";
 export {

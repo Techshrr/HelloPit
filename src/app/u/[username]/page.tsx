@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { UserProfileParamsSchema, UserProfileQuerySchema } from "@/contracts/account";
+import { UserProfileParamsSchema } from "@/contracts/account";
 import { isAppError } from "@/lib/http/errors";
+import { firstSearchParam, parsePageParam } from "@/lib/pagination";
 import { getPublicUserProfile } from "@/modules/account";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { AppFrame } from "@/ui/layout/AppFrame";
@@ -26,21 +27,18 @@ export default async function PublicProfilePage({
   searchParams,
 }: {
   params: Promise<{ username: string }>;
-  searchParams: Promise<{ tab?: string; page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const rawParams = await params;
-  const rawSearch = await searchParams;
+  const [rawParams, rawSearch] = await Promise.all([params, searchParams]);
 
   const parsedParams = UserProfileParamsSchema.safeParse(rawParams);
   if (!parsedParams.success) {
     notFound();
   }
-  const parsedQuery = UserProfileQuerySchema.safeParse({
-    tab: rawSearch.tab,
-    page: rawSearch.page,
-  });
-  const tab = parsedQuery.success ? parsedQuery.data.tab : "topics";
-  const page = parsedQuery.success ? parsedQuery.data.page : 1;
+  const tabRaw = firstSearchParam(rawSearch.tab);
+  const tab: "topics" | "comments" | "badges" =
+    tabRaw === "comments" || tabRaw === "badges" ? tabRaw : "topics";
+  const page = parsePageParam(rawSearch.page, 1);
 
   const [auth, brand] = await Promise.all([getServerSession(), getPublicSiteBrand()]);
 
@@ -50,6 +48,7 @@ export default async function PublicProfilePage({
       username: parsedParams.data.username,
       tab,
       page,
+      pageSize: 20,
     });
   } catch (err) {
     if (isAppError(err) && err.code === "NOT_FOUND") {

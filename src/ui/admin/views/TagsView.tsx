@@ -37,6 +37,10 @@ interface TagRow {
 export function TagsView() {
   const toast = useToast();
   const [items, setItems] = React.useState<TagRow[]>([]);
+  const [page, setPage] = React.useState(1);
+  const [total, setTotal] = React.useState(0);
+  const [pageSize, setPageSize] = React.useState(20);
+  const [hasMore, setHasMore] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<{ message: string; requestId?: string } | null>(null);
 
@@ -61,17 +65,22 @@ export function TagsView() {
   const [mergeError, setMergeError] = React.useState<string | null>(null);
   const [mergeConfirmOpen, setMergeConfirmOpen] = React.useState(false);
 
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (targetPage = page) => {
     setLoading(true);
     setError(null);
-    const res = await apiRequest<unknown>("/api/admin/tags?page=1", { method: "GET" });
+    const res = await apiRequest<unknown>(`/api/admin/tags?page=${targetPage}`, { method: "GET" });
     setLoading(false);
     if (!res.ok) {
       setError({ message: res.message, requestId: res.requestId });
       return;
     }
-    setItems(extractArray<TagRow>(res.data).items);
-  }, []);
+    const parsed = extractArray<TagRow>(res.data);
+    setItems(parsed.items);
+    setTotal(parsed.total);
+    setPageSize(parsed.pageSize);
+    setHasMore(parsed.hasMore);
+    setPage(parsed.page);
+  }, [page]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -293,6 +302,15 @@ export function TagsView() {
             </TableBody>
           </Table>
         )}
+        {total > pageSize || page > 1 || hasMore ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-4 py-3 text-[13px] text-[var(--muted)]">
+            <span className="of-num">第 {page} / {Math.max(1, Math.ceil(total / Math.max(1, pageSize)))} 页 · 共 {total} 条</span>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" disabled={loading || page <= 1} onClick={() => void load(Math.max(1, page - 1))}>上一页</Button>
+              <Button size="sm" variant="secondary" disabled={loading || (!hasMore && page >= Math.max(1, Math.ceil(total / Math.max(1, pageSize))))} onClick={() => void load(page + 1)}>下一页</Button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <Dialog

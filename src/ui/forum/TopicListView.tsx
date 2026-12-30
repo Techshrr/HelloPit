@@ -35,8 +35,8 @@ export function TopicListView({
   page,
   totalPages,
   topics,
-  emptyTitle = "这里还没有主题",
-  emptyDescription = "新站点不预置任何模拟帖子。你可以发布第一篇讨论，或从左侧切换其他分区。",
+  emptyTitle = "还没有公开讨论",
+  emptyDescription = "这里还没有公开讨论，发布第一篇主题开启交流。",
   showCategory = true,
   headerSlot,
 }: TopicListViewProps) {
@@ -46,7 +46,7 @@ export function TopicListView({
     <div className="of-panel overflow-hidden">
       {headerSlot}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3.5 sm:px-5">
-        <nav aria-label="主题排序" className="flex items-center gap-3.5 sm:gap-6">
+        <nav aria-label="主题排序" className="flex min-w-0 items-center gap-3.5 overflow-x-auto sm:gap-6">
           {BOARD_SORT_OPTIONS.map((opt) => {
             const isCurrent = sort === opt.key;
             const href = opt.key === "active" ? basePath : `${basePath}?sort=${opt.key}`;
@@ -56,7 +56,7 @@ export function TopicListView({
                 href={href}
                 aria-current={isCurrent ? "page" : undefined}
                 className={cn(
-                  "-mb-px border-b-2 py-3 text-[14px] whitespace-nowrap",
+                  "-mb-px inline-flex min-h-[42px] items-center border-b-2 py-2.5 text-[14px] whitespace-nowrap sm:min-h-0 sm:py-3",
                   isCurrent
                     ? "border-[var(--accent)] font-semibold text-[var(--text)]"
                     : "border-transparent text-[var(--muted)] of-hover-link",
@@ -85,14 +85,22 @@ export function TopicListView({
             <>
               <Link
                 href="/new"
-                className={buttonClasses({ variant: "primary", size: "md" })}
+                className={buttonClasses({
+                  variant: "primary",
+                  size: "md",
+                  className: "min-h-[40px] sm:min-h-0",
+                })}
               >
                 <PenLine className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
                 <span>发布第一篇主题</span>
               </Link>
               <Link
                 href="/about"
-                className={buttonClasses({ variant: "secondary", size: "md" })}
+                className={buttonClasses({
+                  variant: "secondary",
+                  size: "md",
+                  className: "min-h-[40px] sm:min-h-0",
+                })}
               >
                 了解社区
               </Link>
@@ -118,7 +126,7 @@ export function TopicListView({
                 <Link
                   href={`/u/${encodeURIComponent(topic.authorUsername)}`}
                   aria-label={`${topic.authorName} 的主页`}
-                  className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--soft)] text-[14px] font-semibold text-[var(--text)] sm:inline-flex"
+                  className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--soft)] text-[14px] font-semibold text-[var(--text)] select-none sm:inline-flex"
                 >
                   {topic.authorName.slice(0, 1) || "?"}
                 </Link>

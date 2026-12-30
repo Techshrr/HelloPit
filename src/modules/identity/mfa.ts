@@ -304,6 +304,115 @@ export async function issueRecoveryCodes(
 }
 
 /**
+ * 同事务内原子替换已启用 MFA 用户的 TOTP 密钥、更新 last_step、重生成 10 枚新恢复码，
+ * 并撤销全部旧设备会话（递增 auth_epoch）。
+ * 校验失败不修改现有 mfa_factors，确保中途取消零风险。
+ */
+export async function replaceMfaFactorWithRotation(params: {
+  userId: string;
+  newSealedSecret: string;
+  totp: string;
+  challengeId?: string;
+  now?: Date;
+  keyRing?: KeyRing;
+  client: PoolClient;
+}): Promise<{
+  recoveryCodes: string[];
+  timeStep: number;
+  authEpoch: number;
+  revokedSessions: number;
+}> {
+  const now = params.now ?? new Date();
+
+  // 尝试次数计数落在主 pool 上，确保校验失败回滚事务后计数依然持久化防暴力枚举
+  if (params.challengeId) {
+    await assertAndIncrementTotpAttempt(getAppPool(), params.challengeId, now);
+  }
+
+  const factorRes = await params.client.query<{
+    enabled_at: Date | null;
+  }>(
+    `SELECT "enabled_at"
+     FROM "mfa_factors"
+     WHERE "user_id" = $1
+     FOR UPDATE`,
+    [params.userId],
+  );
+  const existing = factorRes.rows[0];
+  if (!existing || !existing.enabled_at) {
+    throw new AppError("MFA_REQUIRED", {
+      message: "当前尚未启用二步验证，请先完成首次绑定",
+    });
+  }
+
+  const newSecret = decryptEnvelope(
+    params.newSealedSecret,
+    mfaAadForUser(params.userId),
+    params.keyRing,
+  );
+  const verified = await verifyTotpCode({
+    secret: newSecret,
+    token: params.totp,
+    now,
+  });
+  if (!verified.valid || verified.timeStep === undefined) {
+    throw new AppError("MFA_REQUIRED", {
+      message: "新验证器 6 位动态验证码不正确或已过期，原二步验证未变更",
+    });
+  }
+
+  await params.client.query(
+    `UPDATE "mfa_factors"
+     SET "sealed_secret" = $2,
+         "last_step" = $3,
+         "updated_at" = $4
+     WHERE "user_id" = $1 AND "enabled_at" IS NOT NULL`,
+    [params.userId, params.newSealedSecret, String(verified.timeStep), now],
+  );
+
+  const recoveryCodes = await replaceRecoveryCodesInTx(params.client, params.userId, now);
+  const revoked = await revokeAllSessions(params.userId, { now, client: params.client });
+
+  return {
+    recoveryCodes,
+    timeStep: verified.timeStep,
+    authEpoch: revoked.authEpoch,
+    revokedSessions: revoked.revokedCount,
+  };
+}
+
+/**
+ * 同事务校验当前有效 TOTP 后原子替换 10 枚单次恢复码（仅返回一次明文）。
+ */
+export async function regenerateRecoveryCodesInTx(params: {
+  userId: string;
+  totp: string;
+  challengeId?: string;
+  now?: Date;
+  keyRing?: KeyRing;
+  client: PoolClient;
+}): Promise<{ recoveryCodes: string[]; timeStep: number }> {
+  const now = params.now ?? new Date();
+  if (params.challengeId) {
+    await assertAndIncrementTotpAttempt(getAppPool(), params.challengeId, now);
+  }
+
+  const verified = await verifyAndConsumeTotp({
+    userId: params.userId,
+    token: params.totp,
+    now,
+    keyRing: params.keyRing,
+    client: params.client,
+  });
+
+  const recoveryCodes = await replaceRecoveryCodesInTx(params.client, params.userId, now);
+  return {
+    recoveryCodes,
+    timeStep: verified.timeStep,
+  };
+}
+
+/**
  * 同挑战 TOTP 尝试计数（最多 5 次），基于 PG rate_windows 原子递增，不修改 schema。
  */
 async function assertAndIncrementTotpAttempt(

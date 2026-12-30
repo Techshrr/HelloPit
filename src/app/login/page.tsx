@@ -31,9 +31,15 @@ export default async function LoginPage({
     readPublicRegistrationContext().catch(() => null),
   ]);
   const returnTo = sanitizeReturnTo(params.returnTo, "/");
+  const googleEnabled = Boolean(regCtx ? regCtx.features.google : brand.config.features.google);
+  const githubEnabled = Boolean(regCtx ? regCtx.features.github : brand.config.features.github);
+  const hasOAuth = googleEnabled || githubEnabled;
   const oneTapEnabled = Boolean(
-    regCtx?.features.google && regCtx?.features.oneTap && regCtx?.googleClientId,
+    googleEnabled && regCtx?.features.oneTap && regCtx?.googleClientId,
   );
+  const subtitle = hasOAuth
+    ? "使用邮箱或已绑定的第三方账号继续。"
+    : "使用注册邮箱和密码登录你的账号。";
   const errorMessage = params.error
     ? (OAUTH_ERROR_MESSAGES[params.error] ?? "未完成授权，你仍可使用邮箱登录")
     : null;
@@ -42,11 +48,13 @@ export default async function LoginPage({
     <AuthShell
       brand={brand}
       title={`登录 ${brand.shortName || brand.name}`}
-      subtitle="使用邮箱或已绑定的第三方账号继续。"
+      subtitle={subtitle}
       alert={errorMessage}
     >
       <LoginClient
         returnTo={returnTo}
+        initialGoogleEnabled={googleEnabled}
+        initialGithubEnabled={githubEnabled}
         oneTapEnabled={oneTapEnabled}
         googleClientId={regCtx?.googleClientId ?? null}
         turnstileEnabled={Boolean(regCtx?.features.turnstile && regCtx?.turnstileSiteKey)}

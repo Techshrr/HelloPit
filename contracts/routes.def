@@ -25,6 +25,9 @@ POST /auth/link R challengeId Done 确认绑定
 DELETE /auth/identities/{provider} R - Done 移除绑定
 POST /auth/mfa/enroll R - Enrollment 取得一次性配对资料
 POST /auth/mfa/confirm R challengeId,totp Receipt 确认并发恢复码
+POST /auth/mfa/rotate R - Enrollment 发起二步验证无缝重绑
+POST /auth/mfa/rotate/confirm R challengeId,totp Receipt 确认二步验证无缝重绑并发新恢复码
+POST /auth/mfa/recovery-codes R totp Receipt 重新生成单次恢复码
 DELETE /auth/mfa R - Done 关闭非强制二步
 GET /account/sessions U - Page 设备列表
 DELETE /account/sessions/{id} U - Done 撤销本人设备

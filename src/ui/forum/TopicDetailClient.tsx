@@ -187,22 +187,30 @@ export function ProseWithCopy({
   }, [html, collapsible]);
 
   return (
-    <div>
-      <div
-        ref={containerRef}
-        className={cn(
-          "of-prose text-[var(--base)] leading-[1.8] [overflow-wrap:anywhere]",
-          collapsible && collapsed && "max-h-[420px] overflow-hidden relative",
-          className,
-        )}
-        dangerouslySetInnerHTML={{ __html: html }}
-      />
+    <div className="min-w-0">
+      <div className="relative">
+        <div
+          ref={containerRef}
+          className={cn(
+            "of-prose text-[var(--base)] leading-[1.8] [overflow-wrap:anywhere]",
+            collapsible && collapsed && "max-h-[420px] overflow-hidden",
+            className,
+          )}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+        {collapsible && overflowing && collapsed ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[var(--surface)] to-transparent"
+          />
+        ) : null}
+      </div>
       {collapsible && overflowing ? (
         <div className="mt-3 flex justify-center border-t border-[var(--border)] pt-2.5">
           <button
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
-            className="of-press inline-flex items-center gap-1 rounded-[6px] px-3 py-1.5 text-[13px] font-medium text-[var(--link)] of-hover-surface cursor-pointer"
+            className="of-press inline-flex min-h-[40px] items-center gap-1 rounded-[6px] px-3 py-1.5 text-[13px] font-medium text-[var(--link)] of-hover-surface cursor-pointer sm:min-h-0"
           >
             {collapsed ? (
               <>
@@ -367,7 +375,9 @@ export function ReactionActionBar({
 
   const btnCls = cn(
     "of-press inline-flex items-center gap-1 rounded-[6px] border text-[13px] cursor-pointer",
-    compact ? "min-h-[34px] px-2 py-1" : "min-h-[38px] px-2.5 py-1.5",
+    compact
+      ? "min-h-[40px] px-2.5 py-1.5 sm:min-h-[34px] sm:px-2 sm:py-1"
+      : "min-h-[40px] px-3 py-1.5 sm:min-h-[38px] sm:px-2.5",
   );
 
   return (
@@ -497,7 +507,7 @@ export function ReactionActionBar({
         }
       >
         <p className="m-0 text-[14px] leading-6 text-[var(--muted)]">
-          沙盒期账号无法打赏；余额不足时不会扣减或产生负数。
+          新注册观察期账号暂不支持打赏；积分不足时不会扣减或透支。
         </p>
       </Dialog>
 

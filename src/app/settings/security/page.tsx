@@ -4,6 +4,7 @@ import { getOwnProfile, listUserActiveSessions } from "@/modules/account";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { getUserSecuritySummary } from "@/modules/identity/account-security";
 import { loadEffectiveAuthFeatures } from "@/modules/identity/oauth-common";
+import { evaluateMailDeliveryStatus } from "@/modules/mail/delivery-status";
 import { AppFrame } from "@/ui/layout/AppFrame";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 import { SettingsNav } from "../SettingsNav";
@@ -26,7 +27,7 @@ export default async function SecuritySettingsPage({
     redirect("/login?returnTo=/settings/security");
   }
 
-  const [security, sessions, profile, features] = await Promise.all([
+  const [security, sessions, profile, features, mailDelivery] = await Promise.all([
     getUserSecuritySummary(auth.user.id),
     listUserActiveSessions({
       userId: auth.user.id,
@@ -34,6 +35,7 @@ export default async function SecuritySettingsPage({
     }),
     getOwnProfile(auth.user.id),
     loadEffectiveAuthFeatures(),
+    evaluateMailDeliveryStatus(),
   ]);
 
   return (
@@ -45,9 +47,12 @@ export default async function SecuritySettingsPage({
             <SecurityClient
               initialSecurity={security}
               initialSessions={sessions.items}
+              userRole={auth.user.role}
               emailMasked={profile.emailMasked}
               emailVerified={profile.emailVerified}
               recentlyElevated={auth.recentlyElevated}
+              mailDeliveryKind={mailDelivery.kind}
+              mailDeliveryMessage={mailDelivery.message}
               googleEnabled={features.google && Boolean(process.env.GOOGLE_CLIENT_ID)}
               githubEnabled={features.github && Boolean(process.env.GITHUB_CLIENT_ID)}
               reauthHint={sp.reauth === "mfa" ? "mfa" : sp.reauth === "verified" ? "verified" : undefined}

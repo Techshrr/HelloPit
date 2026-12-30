@@ -14,6 +14,10 @@ import {
 } from "@/modules/identity/http-helpers";
 import { verifyCsrfToken } from "@/lib/http/security";
 import { readPublicRegistrationContext } from "@/modules/identity/registration";
+import {
+  evaluatePasswordResetAvailability,
+  evaluateRegistrationAvailability,
+} from "@/modules/identity/registration-availability";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,20 +51,18 @@ export const GET = withApiHandler(
     }
     const csrf = canReuseExisting ? existingCsrf! : issueCsrfToken(session, browserHash);
 
-    const regCtx = await readPublicRegistrationContext();
+    const [regCtx, availability, passwordResetAvailability] = await Promise.all([
+      readPublicRegistrationContext().catch(() => null),
+      evaluateRegistrationAvailability(),
+      evaluatePasswordResetAvailability(),
+    ]);
     const methods: Array<"password" | "google" | "github" | "onetap"> = ["password"];
-    if (regCtx.features.google) methods.push("google");
-    if (regCtx.features.github) methods.push("github");
-    if (regCtx.features.oneTap && regCtx.features.google) methods.push("onetap");
+    if (regCtx?.features.google) methods.push("google");
+    if (regCtx?.features.github) methods.push("github");
+    if (regCtx?.features.oneTap && regCtx?.features.google) methods.push("onetap");
 
     const registrationMode: "open" | "hybrid" | "invite_only" | "closed" =
-      !regCtx.enabled || regCtx.mode === "closed"
-        ? "closed"
-        : regCtx.mode === "hybrid"
-          ? "hybrid"
-          : regCtx.mode === "open"
-            ? "open"
-            : "invite_only";
+      !availability.available ? "closed" : availability.effectiveMode;
 
     const cookies: string[] = [];
     if (isNew) {
@@ -96,6 +98,17 @@ export const GET = withApiHandler(
         csrf,
         methods,
         registrationMode,
+        registrationAvailable: availability.available,
+        registrationUnavailableReason: availability.reason,
+        registrationUnavailableMessage: availability.message || null,
+        missingLegalSlugs: availability.missingLegalSlugs,
+        mailDelivery: {
+          kind: availability.mailDelivery.kind,
+          canSendPublicSelfService: availability.mailDelivery.canSendPublicSelfService,
+          message: availability.mailDelivery.message,
+        },
+        passwordResetAvailable: passwordResetAvailability.available,
+        passwordResetUnavailableMessage: passwordResetAvailability.message || null,
       },
       requestId,
       { status: 200, noStore: true, headers },

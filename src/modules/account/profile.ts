@@ -92,6 +92,7 @@ export interface PublicUserProfileResult {
   page: number;
   pageSize: number;
   hasMore: boolean;
+  total: number;
   topics: PublicTopicItem[];
   comments: PublicCommentItem[];
 }
@@ -214,34 +215,44 @@ export async function getPublicUserProfile(params: {
   let topics: PublicTopicItem[] = [];
   let comments: PublicCommentItem[] = [];
   let hasMore = false;
+  let total = badgeRes.rows.length;
 
   if (tab === "topics") {
-    const topicRes = await pool.query<{
-      id: string;
-      title: string;
-      category_name: string;
-      category_slug: string;
-      reply_count: string;
-      likes: string;
-      published_at: Date | null;
-    }>(
-      `SELECT
-         t."id"::text,
-         t."title",
-         c."name" AS category_name,
-         c."slug" AS category_slug,
-         t."reply_count"::text,
-         t."likes"::text,
-         t."published_at"
-       FROM "topics" t
-       INNER JOIN "categories" c ON c."id" = t."category_id"
-       WHERE t."author_id" = $1 AND t."status" = 'published'
-       ORDER BY t."published_at" DESC NULLS LAST, t."id" DESC
-       LIMIT $2 OFFSET $3`,
-      [user.id, pageSize + 1, offset],
-    );
-    hasMore = topicRes.rows.length > pageSize;
-    topics = topicRes.rows.slice(0, pageSize).map((r) => ({
+    const [countRes, topicRes] = await Promise.all([
+      pool.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
+         FROM "topics" t
+         WHERE t."author_id" = $1 AND t."status" = 'published'`,
+        [user.id],
+      ),
+      pool.query<{
+        id: string;
+        title: string;
+        category_name: string;
+        category_slug: string;
+        reply_count: string;
+        likes: string;
+        published_at: Date | null;
+      }>(
+        `SELECT
+           t."id"::text,
+           t."title",
+           c."name" AS category_name,
+           c."slug" AS category_slug,
+           t."reply_count"::text,
+           t."likes"::text,
+           t."published_at"
+         FROM "topics" t
+         INNER JOIN "categories" c ON c."id" = t."category_id"
+         WHERE t."author_id" = $1 AND t."status" = 'published'
+         ORDER BY t."published_at" DESC NULLS LAST, t."id" DESC
+         LIMIT $2 OFFSET $3`,
+        [user.id, pageSize, offset],
+      ),
+    ]);
+    total = Number(countRes.rows[0]?.count ?? "0");
+    hasMore = offset + topicRes.rows.length < total;
+    topics = topicRes.rows.map((r) => ({
       id: r.id,
       title: r.title,
       categoryName: r.category_name,
@@ -251,32 +262,44 @@ export async function getPublicUserProfile(params: {
       publishedAt: r.published_at ? r.published_at.toISOString() : null,
     }));
   } else if (tab === "comments") {
-    const commentRes = await pool.query<{
-      id: string;
-      topic_id: string;
-      topic_title: string;
-      floor: string | null;
-      body_md: string;
-      published_at: Date | null;
-    }>(
-      `SELECT
-         cm."id"::text,
-         cm."topic_id"::text,
-         t."title" AS topic_title,
-         cm."floor"::text,
-         left(cm."body_md", 160) AS body_md,
-         cm."published_at"
-       FROM "comments" cm
-       INNER JOIN "topics" t ON t."id" = cm."topic_id"
-       WHERE cm."author_id" = $1
-         AND cm."status" = 'published'
-         AND t."status" = 'published'
-       ORDER BY cm."published_at" DESC NULLS LAST, cm."id" DESC
-       LIMIT $2 OFFSET $3`,
-      [user.id, pageSize + 1, offset],
-    );
-    hasMore = commentRes.rows.length > pageSize;
-    comments = commentRes.rows.slice(0, pageSize).map((r) => ({
+    const [countRes, commentRes] = await Promise.all([
+      pool.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
+         FROM "comments" cm
+         INNER JOIN "topics" t ON t."id" = cm."topic_id"
+         WHERE cm."author_id" = $1
+           AND cm."status" = 'published'
+           AND t."status" = 'published'`,
+        [user.id],
+      ),
+      pool.query<{
+        id: string;
+        topic_id: string;
+        topic_title: string;
+        floor: string | null;
+        body_md: string;
+        published_at: Date | null;
+      }>(
+        `SELECT
+           cm."id"::text,
+           cm."topic_id"::text,
+           t."title" AS topic_title,
+           cm."floor"::text,
+           left(cm."body_md", 160) AS body_md,
+           cm."published_at"
+         FROM "comments" cm
+         INNER JOIN "topics" t ON t."id" = cm."topic_id"
+         WHERE cm."author_id" = $1
+           AND cm."status" = 'published'
+           AND t."status" = 'published'
+         ORDER BY cm."published_at" DESC NULLS LAST, cm."id" DESC
+         LIMIT $2 OFFSET $3`,
+        [user.id, pageSize, offset],
+      ),
+    ]);
+    total = Number(countRes.rows[0]?.count ?? "0");
+    hasMore = offset + commentRes.rows.length < total;
+    comments = commentRes.rows.map((r) => ({
       id: r.id,
       topicId: r.topic_id,
       topicTitle: r.topic_title,
@@ -284,6 +307,8 @@ export async function getPublicUserProfile(params: {
       excerpt: r.body_md.replace(/\s+/g, " ").trim(),
       publishedAt: r.published_at ? r.published_at.toISOString() : null,
     }));
+  } else if (tab === "giveaways") {
+    total = 0;
   }
 
   return {
@@ -305,6 +330,7 @@ export async function getPublicUserProfile(params: {
     page,
     pageSize,
     hasMore,
+    total,
     topics,
     comments,
   };
@@ -552,30 +578,39 @@ export async function listOwnInvites(params: {
   userId: string;
   page?: number;
   pageSize?: number;
-}): Promise<{ items: OwnInviteSummary[]; page: number; pageSize: number; hasMore: boolean }> {
+}): Promise<{ items: OwnInviteSummary[]; page: number; pageSize: number; hasMore: boolean; total: number }> {
   const pool = getAppPool();
   const page = Math.max(1, params.page ?? 1);
   const pageSize = Math.max(1, Math.min(50, params.pageSize ?? 20));
   const offset = (page - 1) * pageSize;
 
-  const res = await pool.query<{
-    id: string;
-    status: string;
-    max_uses: number;
-    used_count: number;
-    expires_at: Date;
-    created_at: Date;
-  }>(
-    `SELECT "id"::text, "status", "max_uses", "used_count", "expires_at", "created_at"
-     FROM "invites"
-     WHERE "creator_id" = $1
-     ORDER BY "created_at" DESC, "id" DESC
-     LIMIT $2 OFFSET $3`,
-    [params.userId, pageSize + 1, offset],
-  );
-  const hasMore = res.rows.length > pageSize;
+  const [countRes, res] = await Promise.all([
+    pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count
+       FROM "invites"
+       WHERE "creator_id" = $1`,
+      [params.userId],
+    ),
+    pool.query<{
+      id: string;
+      status: string;
+      max_uses: number;
+      used_count: number;
+      expires_at: Date;
+      created_at: Date;
+    }>(
+      `SELECT "id"::text, "status", "max_uses", "used_count", "expires_at", "created_at"
+       FROM "invites"
+       WHERE "creator_id" = $1
+       ORDER BY "created_at" DESC, "id" DESC
+       LIMIT $2 OFFSET $3`,
+      [params.userId, pageSize, offset],
+    ),
+  ]);
+  const total = Number(countRes.rows[0]?.count ?? "0");
+  const hasMore = offset + res.rows.length < total;
   const now = Date.now();
-  const items: OwnInviteSummary[] = res.rows.slice(0, pageSize).map((r) => {
+  const items: OwnInviteSummary[] = res.rows.map((r) => {
     let status: OwnInviteSummary["status"] = "active";
     if (r.status === "revoked") status = "revoked";
     else if (r.used_count >= r.max_uses || r.status === "used") status = "used";
@@ -590,5 +625,5 @@ export async function listOwnInvites(params: {
     };
   });
 
-  return { items, page, pageSize, hasMore };
+  return { items, page, pageSize, hasMore, total };
 }

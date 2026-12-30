@@ -73,7 +73,7 @@ export function Field({
 }
 
 const CONTROL_BASE =
-  "w-full min-w-0 rounded-[var(--radius-control)] border border-[var(--control)] bg-[var(--surface)] px-3 text-[16px] leading-6 text-[var(--text)] placeholder:text-[var(--muted)] transition-[border-color,background-color] duration-150 focus:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-[var(--danger)] aria-[invalid=true]:bg-[var(--danger-soft)]/35";
+  "w-full min-w-0 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-[16px] leading-6 text-[var(--text)] placeholder:text-[var(--muted)]/85 transition-[border-color,background-color] duration-150 focus:border-[var(--accent)] disabled:cursor-not-allowed disabled:bg-[var(--soft)]/60 disabled:opacity-65 aria-[invalid=true]:border-[var(--danger)] aria-[invalid=true]:bg-[var(--danger-soft)]/35";
 
 export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
 

@@ -874,22 +874,22 @@ describe("M3-04/05/06/08 OAuth、One Tap、账号绑定与个人空间集成测�
     const existingLegal = await migrationPool.query<{ id: string; revision: string }>(
       `SELECT "id"::text, "revision"::text
        FROM "legal_documents"
-       WHERE "slug" IN ('terms', 'privacy') AND "locale" = 'zh-CN' AND "status" = 'published'`,
+       WHERE "slug" IN ('terms', 'privacy', 'guidelines') AND "locale" = 'zh-CN' AND "status" = 'published'`,
     );
     let policyIds = existingLegal.rows.map((r) => r.id);
     let policyRevision = existingLegal.rows.reduce(
       (max, r) => Math.max(max, Number(r.revision)),
       0,
     );
-    if (policyIds.length < 2) {
+    if (policyIds.length < 3) {
       const existingSlugs = new Set<string>();
       const curRows = await migrationPool.query<{ slug: string }>(
         `SELECT "slug" FROM "legal_documents"
-         WHERE "slug" IN ('terms', 'privacy') AND "locale" = 'zh-CN' AND "status" = 'published'`,
+         WHERE "slug" IN ('terms', 'privacy', 'guidelines') AND "locale" = 'zh-CN' AND "status" = 'published'`,
       );
       for (const r of curRows.rows) existingSlugs.add(r.slug);
 
-      for (const slug of ["terms", "privacy"] as const) {
+      for (const slug of ["terms", "privacy", "guidelines"] as const) {
         if (existingSlugs.has(slug)) continue;
         const maxRev = await migrationPool.query<{ max_rev: string | null }>(
           `SELECT MAX("revision")::text AS max_rev
@@ -898,10 +898,11 @@ describe("M3-04/05/06/08 OAuth、One Tap、账号绑定与个人空间集成测�
           [slug],
         );
         const nextRev = Number(maxRev.rows[0]?.max_rev ?? 0) + 1;
+        const title = slug === "terms" ? "服务条款" : slug === "privacy" ? "隐私政策" : "社区准则";
         const snapshot = {
-          title: slug === "terms" ? "服务条款" : "隐私政策",
-          bodyMd: "测试条款正文",
-          html: "<p>测试条款正文</p>",
+          title,
+          bodyMd: `# ${title}\n\n测试条款正文内容。`,
+          html: `<h1>${title}</h1><p>测试条款正文内容。</p>`,
         };
         const checksum = hashToken(JSON.stringify(snapshot));
         const ins = await migrationPool.query<{ id: string }>(
@@ -918,7 +919,7 @@ describe("M3-04/05/06/08 OAuth、One Tap、账号绑定与个人空间集成测�
       const reloadLegal = await migrationPool.query<{ id: string; revision: string }>(
         `SELECT "id"::text, "revision"::text
          FROM "legal_documents"
-         WHERE "slug" IN ('terms', 'privacy') AND "locale" = 'zh-CN' AND "status" = 'published'`,
+         WHERE "slug" IN ('terms', 'privacy', 'guidelines') AND "locale" = 'zh-CN' AND "status" = 'published'`,
       );
       policyIds = reloadLegal.rows.map((r) => r.id);
       policyRevision = reloadLegal.rows.reduce(

@@ -87,7 +87,8 @@ export function OAuthButtons({
   }, []);
 
   if (!googleEnabled && !githubEnabled) {
-    if (!showUnavailableFallback) return null;
+    // 登录页在第三方登录全关时不展示多余第三方提示，仅在安全设置等显式场景按需显示
+    if (!showUnavailableFallback || mode === "login") return null;
     return (
       <p
         className={cn(
@@ -95,7 +96,7 @@ export function OAuthButtons({
           className,
         )}
       >
-        当前未启用第三方账号登录，请使用邮箱继续。
+        当前未启用第三方账号绑定。
       </p>
     );
   }

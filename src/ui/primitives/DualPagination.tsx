@@ -85,14 +85,14 @@ export function DualPagination({
             href={buildPageHref(basePath, safePage - 1, query)}
             aria-label="上一页"
             title="上一页"
-            className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text)]"
+            className="of-press of-hover-surface inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-[var(--text)] sm:h-7 sm:w-7"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </Link>
         ) : (
           <span
             aria-disabled="true"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] opacity-40"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-[6px] opacity-40 sm:h-7 sm:w-7"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </span>
@@ -102,14 +102,14 @@ export function DualPagination({
             href={buildPageHref(basePath, safePage + 1, query)}
             aria-label="下一页"
             title="下一页"
-            className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text)]"
+            className="of-press of-hover-surface inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-[var(--text)] sm:h-7 sm:w-7"
           >
             <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </Link>
         ) : (
           <span
             aria-disabled="true"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] opacity-40"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-[6px] opacity-40 sm:h-7 sm:w-7"
           >
             <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </span>
@@ -132,7 +132,7 @@ export function DualPagination({
         {safePage > 1 ? (
           <Link
             href={buildPageHref(basePath, safePage - 1, query)}
-            className="of-press of-hover-surface inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[var(--text)]"
+            className="of-press of-hover-surface inline-flex min-h-[40px] items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[var(--text)] sm:min-h-[34px]"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             <span>上一页</span>
@@ -140,7 +140,7 @@ export function DualPagination({
         ) : (
           <span
             aria-disabled="true"
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--border)] px-2.5 text-[var(--muted)] opacity-50"
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-[6px] border border-[var(--border)] px-2.5 text-[var(--muted)] opacity-50 sm:min-h-[34px]"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             <span>上一页</span>
@@ -160,7 +160,7 @@ export function DualPagination({
             <span
               key={item}
               aria-current="page"
-              className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-[6px] bg-[var(--accent)] px-2 font-medium text-[var(--on)]"
+              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[6px] bg-[var(--accent)] px-2 font-medium text-[var(--on)] sm:min-h-[34px] sm:min-w-[34px]"
             >
               {item}
             </span>
@@ -169,7 +169,7 @@ export function DualPagination({
               key={item}
               href={buildPageHref(basePath, item, query)}
               aria-label={`第 ${item} 页`}
-              className="of-press of-hover-surface inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-[6px] px-2 text-[var(--text)]"
+              className="of-press of-hover-surface inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[6px] px-2 text-[var(--text)] sm:min-h-[34px] sm:min-w-[34px]"
             >
               {item}
             </Link>
@@ -179,7 +179,7 @@ export function DualPagination({
         {safePage < safeTotal ? (
           <Link
             href={buildPageHref(basePath, safePage + 1, query)}
-            className="of-press of-hover-surface inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[var(--text)]"
+            className="of-press of-hover-surface inline-flex min-h-[40px] items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[var(--text)] sm:min-h-[34px]"
           >
             <span>下一页</span>
             <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
@@ -187,7 +187,7 @@ export function DualPagination({
         ) : (
           <span
             aria-disabled="true"
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-[6px] border border-[var(--border)] px-2.5 text-[var(--muted)] opacity-50"
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-[6px] border border-[var(--border)] px-2.5 text-[var(--muted)] opacity-50 sm:min-h-[34px]"
           >
             <span>下一页</span>
             <ChevronRight className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
@@ -220,11 +220,11 @@ export function DualPagination({
             defaultValue={safePage}
             inputMode="numeric"
             aria-label="输入目标页码"
-            className="of-num h-[34px] w-16 rounded-[6px] border border-[var(--control)] bg-[var(--surface)] px-2 text-center text-[var(--text)]"
+            className="of-num h-10 w-16 rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-center text-[var(--text)] sm:h-[34px]"
           />
           <button
             type="submit"
-            className="of-press of-hover-surface inline-flex h-[34px] items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[var(--text)] cursor-pointer"
+            className="of-press of-hover-surface inline-flex h-10 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[var(--text)] cursor-pointer sm:h-[34px] sm:px-2.5"
           >
             跳转
           </button>

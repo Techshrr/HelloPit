@@ -447,3 +447,40 @@
 - **加密备份与隔离恢复演练**：每日 `03:15 UTC` cron 与 logrotate 就绪；实跑加密备份 `openforum-backup-2026-12-29T21-03-59-709Z-acc45b`（96K）与配置快照；隔离库 `openforum_restore_drill` 解密恢复 `86/86` 表一致，**RPO 7s / RTO 1.756s**，演练库已清理。
 - **交付文档与截图**：新增 `docs/RC4-STAGING-{DEPLOYMENT,VERIFICATION,OPERATIONS}.md`、`docs/RC4-PROVIDER-STATUS.md` 及 `artifacts/rc4-staging/`（8 张脱敏截图）。
 - **边界与待办**：外部第三方凭据（Google OAuth/One Tap、GitHub OAuth、Turnstile、正式 SMTP、Cloudflare R2、授权镜像仓库）与真实运营主体签署仍为 `PENDING`，当前**不满足正式公开运营条件**，未发布 Release、未开启 `site.public=true`。
+
+
+## 2026-12-30 20:26 +08:00 · RC.4.1 规范暂停断点（接近 5 小时额度 10% 保护线）
+- **暂停原因**：Gemini 全系列 5 小时额度降至 **`12%`**（距 10% 保护线仅 2%，重置时间 `2026-12-30T14:27:15Z` / 北京时间 `22:27`）。严格遵守“5 小时额度剩 10% 规范暂停、永久禁用 Claude”规则，在完成阶段 1–2 本地全绿构建后立即安全落盘并暂停。
+- **环境与 Git 断点**：
+  - 工作目录：`d:\Project\www.hellopit.com`
+  - 修复分支：`fix/rc41-hardening`（基于 `main` / `c5cc0a95bd03e72d65fde92b778f54832868684b`，GitHub Actions #10 4/4 全绿）
+  - 服务器：`34.84.207.197`（`https://www.hellopit.com`，`/opt/hellopit-docker`），当前仍运行旧版 `80b86ca`（7 容器全 healthy），**尚未执行升级部署**
+  - **服务器变更前基线与回滚备份已就绪**：
+    - 采样时间：`2026-12-30T12:04:57Z`，内存 `1.3Gi / 7.7Gi`（`6.5Gi` 可用），Swap `916Ki / 2.0Gi`，磁盘 `11G / 30G`（`40%`，`17G` 可用）
+    - 前序加密备份：`openforum-backup-2026-12-30T12-05-03-608Z-4b6545`（86 表，`logical_pg`，加密，耗时 `1168ms`，`disk_use=40%`）
+  - **HelloPit 品牌资产核查**：已只读扫描 `C:\Users\17927\Documents\LOGO` 全部 30 个子目录及递归文件，无任何 HelloPit 正式源文件；未重绘替代，保留后台 `/admin/appearance` 上传能力。
+  - **Swarm 清理**：`rc41-legal-auth-owner`、`rc41-pagination-flags`、`rc41-ui-polish`、`rc41-backup-ops` 均已完工并回收，仅保留 `monitor`。
+- **已完成并已本地全绿通过的内容（113 个变更条目）**：
+  1. **P0 法律文档防泄漏与发布校验**：`getPublicLegalDocument` 移除模板公开回退，未发布显示中文「暂未发布」空态；删除前台 `English` 切换与页脚 `SHA-256`；新增 `validateLegalDocumentForPublish` 与 `GET /api/admin/legal?mode=template` 后台预览（自动注入站点名/简介/有效联系邮箱/域名，禁虚构主体）。
+  2. **P0 统一注册可用性（fail-closed）与 Mailpit/SMTP 诚实区分**：新增 `src/modules/mail/delivery-status.ts` 与 `src/modules/identity/registration-availability.ts`；修复 `/register` fail-open；强制三份中文必选文档（`terms`、`privacy`、`guidelines`）齐全；区分 `real_smtp` / `local_mailpit` / `unconfigured`，`staging`/`production` 默认关闭对普通访客的 Mailpit 自助承诺（保留 `ALLOW_MAILPIT_SELF_SERVICE=1` 受控自测开关）；同步接入 `/api/auth/context`、`/register`、`/invite/[code]`、OAuth/One Tap 新用户、`/complete-signup`、`/forgot-password`。
+  3. **P1 站长正式交接能力**：新增 `POST /api/auth/mfa/rotate`、`POST /api/auth/mfa/rotate/confirm`、`POST /api/auth/mfa/recovery-codes`（要求 5m 近期认证，中途取消不破坏现有 MFA），`SecurityClient.tsx` 增加无缝重绑、重新生成 10 枚恢复码与 6 步「站长正式交接检查清单」（保留现有测试站长凭据不变）。
+  4. **P1 全站分页完整性**：新增 `src/lib/pagination.ts`；补齐 `/giveaways`、`/me/giveaways` + `/api/account/giveaways`、`/ruling`、`/tasks`、`/giveaways/new`（消除 `LIMIT 30`）、`/settings/invites`、`/settings/privacy/confirm`、`/api/account/blocks`、`/following`、`/u/[username]`、`/bookmarks`、`/growth/history`、`/notifications`、`/me/posts`、`/rankings`、`/search` 以及 `ModWorkbenchClient`、`TagsView`、`CategoriesView`、`BadgesView`、`AnnouncementsView`、`TasksView` 分页控件与超页提示。
+  5. **P1 功能开关与前台一致性**：登录页无 OAuth 时移除第三方文案；`/search` 显式区分 `site_private`、服务故障、降级模式、无结果并删除「标签 slug」；抽奖双开关（`giveaways`/`memberGiveaways`）联动并保留历史与合法领奖权益；签到/补签/任务/排行榜开关联动与 `revalidatePath("/", "layout")` 即时失效。
+  6. **UI/UX 精修（Impeccable + Emil）**：移除「新站点不预置任何模拟帖子」等开发说明；首页空态隐藏右栏重复「发布主题」主按钮；合并首页右栏重复成长/签到/榜单入口并接入 `features` 开关；精修 `AuthShell`、`Badge`/`RoleTag`/`HonorBadge`、暗色焦点环、`prefers-reduced-motion` 与 320px/390px 触控热区。
+  7. **P0 备份恢复 RPO/RTO 口径修正与运维告警脚本**：拆分 `backupCreatedAt`/`backupAgeSeconds`/`scheduledBackupIntervalSeconds`/`walArchivingEnabled`/`guaranteedRpoSeconds`/`rpoGuaranteeStatus`/`restoreScriptDurationSeconds`/`fullServiceRecoveryNote`/`remoteOffsite`；成功/失败原子写 `status.json`；本机路径禁冒充异机；新增 `ops/backup/check-backup-health.ts` 与 `ops/runbooks/staging-backup{,-healthcheck}.sh`（7 项必需配置全打包，适配 2C8G30GB 每 6 小时备份保留 7 天）；`overview.ts` + `OverviewView.tsx` 实时呈现备份健康。
+  8. **契约与测试同步**：更新 `contracts/openapi.json`、`contracts/routes.def`、`src/contracts/{auth,registry}.ts`、`scripts/verify-contracts.ts`、`tests/unit/m1-contracts.test.ts`（`183 paths / 213 operations`）；更新 `tests/integration/m3-oauth-account.test.ts` 补齐 `guidelines` 夹具；新增 `tests/unit/ops-backup-restore.test.ts`（6 用例）与 `tests/unit/rc41-hardening.test.ts`（13 用例）。
+- **已实测通过命令（全部 exit 0）**：
+  - `pnpm verify:contracts`：`PASS: 183 paths / 213 operations / 213 unique operationIds, 16 settings sections, 0 conflicts, 0 z.any().`
+  - `pnpm typecheck`：0 errors
+  - `pnpm lint`：0 errors / 0 warnings
+  - `pnpm test`：25/25 测试文件，206/206 用例通过
+  - `pnpm build`：Next.js 16.5.3 Turbopack 生产构建通过
+  - `pnpm worker:build`：200 文件 / 171 文件 694 处 ESM 重写通过
+  - `pnpm updater:build`：14 文件 / 5 文件 10 处 ESM 重写通过
+- **未验证与恢复后精确下一步**：
+  1. 额度重置后先查看本次推送 `fix/rc41-hardening` 触发的 GitHub Actions 运行结果（若有失败先修复）。
+  2. 本地补跑 `pnpm test:integration`、Docker 三目标镜像构建与新增 `tests/e2e/rc41-hardening.spec.ts`（覆盖法律未发布/校验、注册 fail-closed、分页超单页、功能开关、站长 MFA 重绑与交接清单）及 Chromium/Firefox/WebKit 回归。
+  3. SSH 登录 `34.84.207.197`（密钥 `~/.ssh/openforum_rc4_ed25519`）部署 `fix/rc41-hardening` 至 `/opt/hellopit-docker`：重建 `web`/`worker`/`updater` 与工具镜像，挂载 `BACKUP_STATUS_FILE=/data/backups/status.json`（注意 `0640`/属主可读），部署新版 `/usr/local/sbin/openforum-staging-backup{,-healthcheck}.sh` 与 `0 */6 * * *` / `15 * * * *` cron（先 `bash -n` 校验语法），核查 `/etc/openforum-staging` 与 `.env` 权限 `700`/`600`。
+  4. **真实附件 + 完整 7 项配置加密备份恢复演练**：写入 `rc41-drill/` 多类附件（PNG/JPEG/头像/Logo/>1MB），实测加密备份与 cron 执行 + 健康检查告警阈值演练，在独立隔离库 `openforum_rc41_restore_drill` 与临时目录 `/tmp/rc41-restore-uploads` 恢复并逐表/逐文件 SHA-256 核验，记录精确 RPO/RTO 字段，随后清理演练库与临时附件。
+  5. **公网真机验收（`https://www.hellopit.com`）**：先截空状态图，再写入 `rc41_verify_*` 自然中文测试数据（含超单页主题/抽奖/任务）覆盖 `320/390/768/1024/1440/1920px`、浅暗色、键盘、200% 缩放，脱敏截图存入 `artifacts/rc41-staging/` 并逐张 `read_file` 复核，随后精准清理测试数据并采集部署后资源占用对比。
+  6. 撰写 `docs/RC4.1-HARDENING-REPORT.md`，更新 `TASKS.md`、`docs/RC4-STAGING-{OPERATIONS,VERIFICATION}.md`、`docs/RC4-PROVIDER-STATUS.md` 与 QA 矩阵，脱敏扫描后常规推送至远端 CI 4/4 全绿，按 12 项清单汇报（暂不合并 `main`、不发 Release、不开放公众注册）。

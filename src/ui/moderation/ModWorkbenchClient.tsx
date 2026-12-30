@@ -131,7 +131,8 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
   const reload = React.useCallback(async (tab: WorkbenchTab, catId = categoryId, page = 1) => {
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams({ tab, page: String(page) });
+    const safePage = Math.max(1, Math.trunc(page) || 1);
+    const params = new URLSearchParams({ tab, page: String(safePage) });
     if (catId) params.set("categoryId", catId);
     const res = await apiRequest<ModWorkbenchInitialData>(`/api/moderation/workbench?${params.toString()}`, {
       method: "GET",
@@ -416,6 +417,39 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
               );
             })
           )}
+          {data.total > data.pageSize || data.page > 1 || data.hasMore ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px] text-[var(--muted)]">
+              <span className="of-num">
+                第 {data.page} / {Math.max(1, Math.ceil(data.total / Math.max(1, data.pageSize)))} 页 · 共 {data.total} 条
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={loading || data.page <= 1}
+                  onClick={() => {
+                    setSelectedCase(null);
+                    setSelectedRequest(null);
+                    void reload(data.tab, categoryId, Math.max(1, data.page - 1));
+                  }}
+                >
+                  上一页
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={loading || (!data.hasMore && data.page >= Math.max(1, Math.ceil(data.total / Math.max(1, data.pageSize))))}
+                  onClick={() => {
+                    setSelectedCase(null);
+                    setSelectedRequest(null);
+                    void reload(data.tab, categoryId, data.page + 1);
+                  }}
+                >
+                  下一页
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </section>
 
         {/* 右侧操作侧栏 */}

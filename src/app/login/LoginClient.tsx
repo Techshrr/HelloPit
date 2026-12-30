@@ -17,12 +17,16 @@ interface ContextResponse {
 
 export function LoginClient({
   returnTo = "/",
+  initialGoogleEnabled = false,
+  initialGithubEnabled = false,
   oneTapEnabled = false,
   googleClientId = null,
   turnstileEnabled = false,
   turnstileSiteKey = null,
 }: {
   returnTo?: string;
+  initialGoogleEnabled?: boolean;
+  initialGithubEnabled?: boolean;
   oneTapEnabled?: boolean;
   googleClientId?: string | null;
   turnstileEnabled?: boolean;
@@ -30,7 +34,12 @@ export function LoginClient({
 }) {
   const router = useRouter();
   const [csrf, setCsrf] = useState("");
-  const [methods, setMethods] = useState<string[]>(["password"]);
+  const [methods, setMethods] = useState<string[]>(() => {
+    const initial = ["password"];
+    if (initialGoogleEnabled) initial.push("google");
+    if (initialGithubEnabled) initial.push("github");
+    return initial;
+  });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -109,18 +118,20 @@ export function LoginClient({
 
   return (
     <div className="space-y-5">
-      <GoogleOneTap
-        enabled={oneTapEnabled && Boolean(googleClientId)}
-        clientId={googleClientId}
-        csrfToken={csrf}
-        isAuthenticated={false}
-        onRedirect={(target) => {
-          router.push(target);
-          router.refresh();
-        }}
-        onError={(msg) => setError(msg)}
-        onStatusChange={(status) => setOneTapStatus(status)}
-      />
+      {googleEnabled ? (
+        <GoogleOneTap
+          enabled={oneTapEnabled && Boolean(googleClientId)}
+          clientId={googleClientId}
+          csrfToken={csrf}
+          isAuthenticated={false}
+          onRedirect={(target) => {
+            router.push(target);
+            router.refresh();
+          }}
+          onError={(msg) => setError(msg)}
+          onStatusChange={(status) => setOneTapStatus(status)}
+        />
+      ) : null}
 
       {hasOAuth && (
         <div className="space-y-2.5">
@@ -133,7 +144,7 @@ export function LoginClient({
             csrfToken={csrf}
             onError={(msg) => setError(msg)}
           />
-          {oneTapEnabled && oneTapStatus === "dismissed" ? (
+          {googleEnabled && oneTapEnabled && oneTapStatus === "dismissed" ? (
             <p className="m-0 text-center text-[12px] text-[var(--muted)]">
               已关闭快捷登录提示，可点击上方按钮或使用邮箱继续。
             </p>

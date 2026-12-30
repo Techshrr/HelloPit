@@ -1,7 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { SiteHeader, type HeaderUser, type SearchSuggestion } from "./SiteHeader";
+import {
+  SiteHeader,
+  type HeaderUser,
+  type PublicFeatureFlags,
+  type SearchSuggestion,
+} from "./SiteHeader";
 import { SiteFooter } from "./SiteFooter";
 import { ForumShell, type ForumCategoryItem, type ForumQuickNavItem } from "./ForumShell";
 import { PluginSlot, type PluginSlotRegistry } from "./PluginSlot";
@@ -21,6 +26,7 @@ export interface AppFrameProps {
   searchSuggestions?: ReadonlyArray<SearchSuggestion>;
   activePath?: string;
   slotRegistry?: PluginSlotRegistry;
+  features?: PublicFeatureFlags;
   children: React.ReactNode;
 }
 
@@ -33,6 +39,7 @@ export function AppFrame({
   searchSuggestions,
   activePath,
   slotRegistry,
+  features,
   children,
 }: AppFrameProps) {
   return (
@@ -48,6 +55,7 @@ export function AppFrame({
         user={user}
         searchSuggestions={searchSuggestions}
         activePath={activePath}
+        features={features}
       />
       <PluginSlot name="header.after" registry={slotRegistry} />
       <MandatoryConsentModal isAuthenticated={Boolean(user)} />
@@ -72,6 +80,7 @@ export interface ForumHomeFrameProps {
   activeKey?: string;
   sidebar?: React.ReactNode;
   slotRegistry?: PluginSlotRegistry;
+  features?: PublicFeatureFlags;
   children: React.ReactNode;
 }
 
@@ -87,6 +96,7 @@ export function ForumHomeFrame({
   activeKey,
   sidebar,
   slotRegistry,
+  features,
   children,
 }: ForumHomeFrameProps) {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -104,6 +114,7 @@ export function ForumHomeFrame({
         user={user}
         searchSuggestions={searchSuggestions}
         activePath="/"
+        features={features}
         onOpenMobileNav={() => setDrawerOpen(true)}
       />
       <PluginSlot name="header.after" registry={slotRegistry} />
@@ -117,6 +128,7 @@ export function ForumHomeFrame({
           mobileDrawerOpen={drawerOpen}
           onMobileDrawerOpenChange={setDrawerOpen}
           slotRegistry={slotRegistry}
+          features={features}
         >
           {children}
         </ForumShell>

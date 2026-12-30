@@ -34,9 +34,9 @@ export default async function GrowthPage() {
           <h1 className="m-0 text-[22px] font-semibold leading-8 text-[var(--text)]">
             成长中心
           </h1>
-          <GrowthSubNav active="growth" />
+          <GrowthSubNav active="growth" features={brand.config.features} />
         </div>
-        <GrowthOverviewClient initial={overview} />
+        <GrowthOverviewClient initial={overview} features={brand.config.features} />
       </main>
     </AppFrame>
   );

@@ -1,12 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
-  Award,
   Bookmark,
-  CalendarCheck,
-  ChartNoAxesColumn,
+  ChevronRight,
   Clock3,
-  ListChecks,
   Megaphone,
   MessageSquareText,
   MessagesSquare,
@@ -106,22 +103,37 @@ export default async function HomePage({
     href: `/c/${encodeURIComponent(cat.slug)}`,
   }));
 
+  const publicFeatures = {
+    growth: brand.config.features.growth,
+    checkin: brand.config.features.checkin,
+    tasks: brand.config.features.tasks,
+    rankings: brand.config.features.rankings,
+    giveaways: brand.config.features.giveaways,
+  };
+
+  // 空态时由空态区承接唯一主行动按钮，避免右侧栏同时出现同权重「发布主题」重复主按钮
+  const isEmptyBoard =
+    pageParsed.ok && board.kind === "ok" && board.items.length === 0;
+
   const sidebar = (
     <>
-      <Link
-        href="/new"
-        className={buttonClasses({
-          variant: "primary",
-          size: "lg",
-          fullWidth: true,
-          className: "hidden min-[850px]:inline-flex",
-        })}
-      >
-        <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
-        <span>发布主题</span>
-      </Link>
+      {!isEmptyBoard ? (
+        <Link
+          href="/new"
+          className={buttonClasses({
+            variant: "primary",
+            size: "lg",
+            fullWidth: true,
+            className: "hidden min-[850px]:inline-flex",
+          })}
+        >
+          <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+          <span>发布主题</span>
+        </Link>
+      ) : null}
 
       <MemberGrowthCard
+        features={publicFeatures}
         summary={
           auth && growthCardData
             ? {
@@ -131,6 +143,37 @@ export default async function HomePage({
             : null
         }
       />
+
+      {publicFeatures.giveaways ? (
+        <section aria-label="活动抽奖" className="of-panel p-1.5">
+          <Link
+            href="/giveaways"
+            className="of-press of-hover-surface flex min-h-[48px] items-center justify-between gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[var(--text)] no-underline"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] text-[var(--muted)]"
+              >
+                <Ticket className="h-4 w-4" strokeWidth={1.8} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[14px] font-semibold leading-5 text-[var(--text)]">
+                  活动抽奖
+                </span>
+                <span className="block truncate text-[12px] leading-4 text-[var(--muted)]">
+                  社区福利与开奖公示
+                </span>
+              </span>
+            </span>
+            <ChevronRight
+              className="h-4 w-4 shrink-0 text-[var(--muted)]"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          </Link>
+        </section>
+      ) : null}
 
       {board.announcement ? (
         <section aria-label="社区公告" className="of-panel p-5">
@@ -185,30 +228,6 @@ export default async function HomePage({
           </div>
         </section>
       ) : null}
-
-      <section aria-label="成长与活动入口" className="of-panel p-4">
-        <h2 className="mt-0 mb-2 px-1 text-[14px] font-semibold text-[var(--text)]">
-          社区与活动
-        </h2>
-        <nav aria-label="成长与活动导航" className="space-y-0.5">
-          {[
-            { href: "/growth", label: "我的成长", Icon: Award },
-            { href: "/check-in", label: "每日签到", Icon: CalendarCheck },
-            { href: "/tasks", label: "任务中心", Icon: ListChecks },
-            { href: "/rankings", label: "社区榜单", Icon: ChartNoAxesColumn },
-            { href: "/giveaways", label: "活动抽奖", Icon: Ticket },
-          ].map(({ href, label, Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className="of-press of-hover-surface flex items-center gap-2.5 rounded-[var(--radius-control)] px-2 py-2 text-[14px] text-[var(--text)]"
-            >
-              <Icon className="h-4 w-4 shrink-0 text-[var(--muted)]" strokeWidth={1.8} aria-hidden="true" />
-              <span>{label}</span>
-            </Link>
-          ))}
-        </nav>
-      </section>
     </>
   );
 
@@ -232,10 +251,11 @@ export default async function HomePage({
         categories={categories}
         activeKey="all"
         sidebar={sidebar}
+        features={publicFeatures}
       >
         <div className="of-panel">
           <ErrorState
-            title="页码参数无效（400）"
+            title="页码参数无效"
             reason="页码必须是大于等于 1 的整数。"
             action={
               <Link
@@ -270,10 +290,11 @@ export default async function HomePage({
         categories={categories}
         activeKey="all"
         sidebar={sidebar}
+        features={publicFeatures}
       >
         <div className="of-panel">
           <ErrorState
-            title="页码超出范围（404）"
+            title="页码超出范围"
             reason={`当前列表共 ${board.totalPages} 页，你访问的第 ${board.page} 页不存在。`}
             action={
               <Link
@@ -297,6 +318,7 @@ export default async function HomePage({
       categories={categories}
       activeKey={sort === "latest" ? "latest" : "all"}
       sidebar={sidebar}
+      features={publicFeatures}
     >
       <TopicListView
         basePath="/"

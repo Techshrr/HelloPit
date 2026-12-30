@@ -84,6 +84,7 @@ export default async function GiveawayDetailPage({
           initialParticipation={participation}
           currentUserId={auth?.user.id ?? null}
           results={results}
+          giveawaysEnabled={brand.config.features.giveaways}
         />
 
         <section className="of-panel p-5">

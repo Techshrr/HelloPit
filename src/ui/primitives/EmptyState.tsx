@@ -20,7 +20,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center px-6 py-12 text-center",
+        "flex flex-col items-center justify-center px-4 py-10 text-center sm:px-6 sm:py-12",
         className,
       )}
     >
@@ -62,7 +62,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        "flex flex-col items-center justify-center px-6 py-12 text-center",
+        "flex flex-col items-center justify-center px-4 py-10 text-center sm:px-6 sm:py-12",
         className,
       )}
     >

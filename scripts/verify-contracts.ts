@@ -244,9 +244,10 @@ function main(): void {
   }
 
   const stats = getRegistryStats();
-  if (stats.uniquePaths !== 180 || stats.operations !== 210 || stats.uniqueOperationIds !== 210) {
+  // RC.4.1 新增站长正式交接 3 个 MFA 重绑/恢复码接口（180/210 -> 183/213）
+  if (stats.uniquePaths !== 183 || stats.operations !== 213 || stats.uniqueOperationIds !== 213) {
     errors.push(
-      `[stats] 数量不符合基线 180/210: paths=${stats.uniquePaths}, ops=${stats.operations}, opIds=${stats.uniqueOperationIds}`,
+      `[stats] 数量不符合基线 183/213: paths=${stats.uniquePaths}, ops=${stats.operations}, opIds=${stats.uniqueOperationIds}`,
     );
   }
 

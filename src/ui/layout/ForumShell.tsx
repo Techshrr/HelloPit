@@ -16,14 +16,15 @@ import {
 import { cn } from "@/ui/utils/cn";
 import { useAppearance } from "./AppearanceProvider";
 import { PluginSlot, type PluginSlotRegistry } from "./PluginSlot";
+import type { PublicFeatureFlags } from "./SiteHeader";
 
 const MOBILE_COMMUNITY_LINKS = [
-  { href: "/growth", label: "成长中心", Icon: Award },
-  { href: "/check-in", label: "每日签到", Icon: CalendarCheck },
-  { href: "/tasks", label: "任务中心", Icon: ListChecks },
-  { href: "/rankings", label: "社区榜单", Icon: ChartNoAxesColumn },
-  { href: "/giveaways", label: "活动抽奖", Icon: Ticket },
-  { href: "/me/giveaways", label: "我的奖品", Icon: Gift },
+  { href: "/growth", label: "成长中心", Icon: Award, feature: "growth" as const },
+  { href: "/check-in", label: "每日签到", Icon: CalendarCheck, feature: "checkin" as const },
+  { href: "/tasks", label: "任务中心", Icon: ListChecks, feature: "tasks" as const },
+  { href: "/rankings", label: "社区榜单", Icon: ChartNoAxesColumn, feature: "rankings" as const },
+  { href: "/giveaways", label: "活动抽奖", Icon: Ticket, feature: "giveaways" as const },
+  { href: "/me/giveaways", label: "我的奖品", Icon: Gift, feature: "giveaways" as const },
 ] as const;
 
 export interface ForumCategoryItem {
@@ -49,6 +50,8 @@ export interface ForumShellProps {
   mobileDrawerOpen?: boolean;
   onMobileDrawerOpenChange?: (open: boolean) => void;
   slotRegistry?: PluginSlotRegistry;
+  /** 公开站点功能开关：未传入或字段为 undefined 时默认展示全部移动抽屉入口 */
+  features?: PublicFeatureFlags;
   className?: string;
 }
 
@@ -67,10 +70,17 @@ export function ForumShell({
   mobileDrawerOpen = false,
   onMobileDrawerOpenChange,
   slotRegistry,
+  features,
   className,
 }: ForumShellProps) {
   const { setModalOpen } = useAppearance();
   const closeDrawer = () => onMobileDrawerOpenChange?.(false);
+
+  const visibleMobileCommunityLinks = React.useMemo(
+    () =>
+      MOBILE_COMMUNITY_LINKS.filter((item) => features?.[item.feature] !== false),
+    [features],
+  );
 
   React.useEffect(() => {
     if (!mobileDrawerOpen) return;
@@ -97,7 +107,7 @@ export function ForumShell({
                 aria-current={active ? "page" : undefined}
                 onClick={onNavigate}
                 className={cn(
-                  "of-press flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5",
+                  "of-press flex min-h-[40px] items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5 min-[850px]:min-h-0",
                   active
                     ? "bg-[var(--surface)] font-semibold text-[var(--text)] border border-[var(--border)]"
                     : "text-[var(--text)] border border-transparent of-hover-surface",
@@ -134,7 +144,7 @@ export function ForumShell({
               aria-current={active ? "page" : undefined}
               onClick={onNavigate}
               className={cn(
-                "of-press flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5",
+                "of-press flex min-h-[40px] items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5 min-[850px]:min-h-0",
                 active
                   ? "bg-[var(--surface)] font-semibold text-[var(--text)] border border-[var(--border)]"
                   : "text-[var(--text)] border border-transparent of-hover-surface",
@@ -239,7 +249,7 @@ export function ForumShell({
                 <Link
                   href="/search"
                   onClick={closeDrawer}
-                  className="of-press of-hover-surface flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5 text-[var(--text)]"
+                  className="of-press of-hover-surface flex min-h-[42px] items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[14px] leading-5 text-[var(--text)]"
                 >
                   <Search
                     className="h-4 w-4 shrink-0 text-[var(--muted)]"
@@ -251,26 +261,30 @@ export function ForumShell({
               </div>
               {renderCategoryLinks(closeDrawer)}
 
-              <p className="mt-5 mb-2 px-3 text-[12px] font-medium text-[var(--muted)]">
-                成长与活动
-              </p>
-              <div className="space-y-0.5">
-                {MOBILE_COMMUNITY_LINKS.map(({ href, label, Icon }) => (
-                  <Link
-                    key={href}
-                    href={href}
-                    onClick={closeDrawer}
-                    className="of-press of-hover-surface flex items-center gap-2.5 rounded-[var(--radius-control)] border border-transparent px-3 py-2 text-[14px] leading-5 text-[var(--text)]"
-                  >
-                    <Icon
-                      className="h-4 w-4 shrink-0 text-[var(--muted)]"
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{label}</span>
-                  </Link>
-                ))}
-              </div>
+              {visibleMobileCommunityLinks.length > 0 ? (
+                <>
+                  <p className="mt-5 mb-2 px-3 text-[12px] font-medium text-[var(--muted)]">
+                    成长与活动
+                  </p>
+                  <div className="space-y-0.5">
+                    {visibleMobileCommunityLinks.map(({ href, label, Icon }) => (
+                      <Link
+                        key={href}
+                        href={href}
+                        onClick={closeDrawer}
+                        className="of-press of-hover-surface flex min-h-[42px] items-center gap-2.5 rounded-[var(--radius-control)] border border-transparent px-3 py-2 text-[14px] leading-5 text-[var(--text)]"
+                      >
+                        <Icon
+                          className="h-4 w-4 shrink-0 text-[var(--muted)]"
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{label}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              ) : null}
 
               <div className="mt-4 border-t border-[var(--border)] pt-3">
                 <button
@@ -279,7 +293,7 @@ export function ForumShell({
                     closeDrawer();
                     setModalOpen(true);
                   }}
-                  className="of-press of-hover-surface flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-left text-[14px] leading-5 text-[var(--text)] cursor-pointer"
+                  className="of-press of-hover-surface flex min-h-[42px] w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-left text-[14px] leading-5 text-[var(--text)] cursor-pointer"
                 >
                   <SlidersHorizontal
                     className="h-4 w-4 shrink-0 text-[var(--muted)]"

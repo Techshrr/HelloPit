@@ -99,7 +99,7 @@ export function MarkdownEditor({
   draftTagIds,
   minLength = 1,
   maxLength = 50_000,
-  placeholder = "支持 Markdown 语法、代码块（```ts）与图片上传…",
+  placeholder = "支持 Markdown 排版、代码块与图片上传…",
   uploadPurpose = "comment",
   maxImages = 4,
   submitLabel = "发布",
@@ -281,7 +281,7 @@ export function MarkdownEditor({
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      push({ tone: "danger", title: "单张图片不能超过 5 MiB" });
+      push({ tone: "danger", title: "单张图片不能超过 5 MB" });
       return;
     }
 
@@ -382,7 +382,7 @@ export function MarkdownEditor({
             onClick={() => setMobileTab("write")}
             aria-pressed={mobileTab === "write"}
             className={cn(
-              "rounded-[5px] px-3 py-1 text-[13px] cursor-pointer",
+              "min-h-[36px] rounded-[5px] px-3.5 py-1 text-[13px] cursor-pointer",
               mobileTab === "write"
                 ? "bg-[var(--surface)] font-semibold text-[var(--text)]"
                 : "text-[var(--muted)]",
@@ -398,7 +398,7 @@ export function MarkdownEditor({
             }}
             aria-pressed={mobileTab === "preview"}
             className={cn(
-              "rounded-[5px] px-3 py-1 text-[13px] cursor-pointer",
+              "min-h-[36px] rounded-[5px] px-3.5 py-1 text-[13px] cursor-pointer",
               mobileTab === "preview"
                 ? "bg-[var(--surface)] font-semibold text-[var(--text)]"
                 : "text-[var(--muted)]",
@@ -412,14 +412,14 @@ export function MarkdownEditor({
           <div
             role="toolbar"
             aria-label="格式工具栏"
-            className="inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-0.5"
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] p-0.5"
           >
             <button
               type="button"
               title="加粗"
               aria-label="插入加粗"
               onClick={() => insertFormat("**", "**", "加粗文字")}
-              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+              className="of-press of-hover-surface inline-flex h-9 w-9 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer sm:h-7 sm:w-7"
             >
               <Bold className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
             </button>
@@ -428,7 +428,7 @@ export function MarkdownEditor({
               title="行内代码"
               aria-label="插入行内代码"
               onClick={() => insertFormat("`", "`", "code")}
-              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+              className="of-press of-hover-surface inline-flex h-9 w-9 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer sm:h-7 sm:w-7"
             >
               <Code className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
             </button>
@@ -437,7 +437,7 @@ export function MarkdownEditor({
               title="代码块"
               aria-label="插入代码块"
               onClick={() => insertFormat("\n```ts\n", "\n```\n", "// 在此粘贴代码")}
-              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+              className="of-press of-hover-surface inline-flex h-9 w-9 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer sm:h-7 sm:w-7"
             >
               <FileCode2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
             </button>
@@ -446,7 +446,7 @@ export function MarkdownEditor({
               title="引用"
               aria-label="插入引用"
               onClick={() => insertFormat("\n> ", "\n", "引用内容")}
-              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+              className="of-press of-hover-surface inline-flex h-9 w-9 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer sm:h-7 sm:w-7"
             >
               <Quote className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
             </button>
@@ -455,7 +455,7 @@ export function MarkdownEditor({
               title="链接"
               aria-label="插入链接"
               onClick={() => insertFormat("[", "](https://example.com)", "链接说明")}
-              className="of-press of-hover-surface inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+              className="of-press of-hover-surface inline-flex h-9 w-9 items-center justify-center rounded-[4px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer sm:h-7 sm:w-7"
             >
               <Link2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
             </button>
@@ -474,9 +474,10 @@ export function MarkdownEditor({
             size="sm"
             loading={uploading}
             onClick={() => fileInputRef.current?.click()}
+            className="min-h-[40px] sm:min-h-0"
           >
             <ImagePlus className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-            <span>上传图片（{assetIds.length}/{maxImages}）</span>
+            <span className="of-num">上传图片（{assetIds.length}/{maxImages}）</span>
           </Button>
         </div>
 
@@ -516,8 +517,8 @@ export function MarkdownEditor({
       </div>
 
       {/* 桌面并排预览 / 手机标签切换 */}
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className={cn(mobileTab === "preview" && "hidden md:block")}>
+      <div className="grid min-w-0 gap-3 md:grid-cols-2">
+        <div className={cn("min-w-0", mobileTab === "preview" && "hidden md:block")}>
           <Textarea
             ref={textareaRef}
             rows={10}
@@ -545,13 +546,13 @@ export function MarkdownEditor({
         <div
           aria-label="正文实时预览"
           className={cn(
-            "min-h-[240px] rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] p-3.5",
+            "min-h-[240px] min-w-0 overflow-x-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] p-3.5",
             mobileTab === "write" && "hidden md:block",
           )}
         >
           <div className="mb-2 flex items-center justify-between text-[12px] text-[var(--muted)]">
-            <span>服务端安全预览</span>
-            {previewLoading ? <span>渲染中…</span> : null}
+            <span>排版预览</span>
+            {previewLoading ? <span>更新中…</span> : null}
           </div>
           {previewHtml ? (
             <div
@@ -560,7 +561,7 @@ export function MarkdownEditor({
             />
           ) : (
             <p className="m-0 text-[14px] text-[var(--muted)]">
-              在此实时预览 Markdown 排版与代码高亮结果（仅本人可见）。
+              在此实时预览 Markdown 排版与代码高亮效果（仅本人可见）。
             </p>
           )}
         </div>
@@ -618,8 +619,8 @@ export function MarkdownEditor({
         onOpenChange={(next) => {
           if (!next) setConflict(null);
         }}
-        title="检测到草稿版本冲突（409）"
-        description="另一个标签页或设备已保存了较新的草稿版本。为避免静默覆盖，请先比较并复制需要保留的内容。"
+        title="草稿已在其他位置更新"
+        description="另一个标签页或设备保存了较新的草稿内容。为避免意外覆盖，请先对比并选择要保留的版本。"
         footer={
           <>
             <Button
@@ -669,7 +670,7 @@ export function MarkdownEditor({
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[12px] font-medium text-[var(--text)]">
-                <span>云端版本（v{conflict.remoteVersion}）</span>
+                <span>云端最新版本</span>
                 <button
                   type="button"
                   onClick={() => void copyText(conflict.remoteBody, "云端版本")}

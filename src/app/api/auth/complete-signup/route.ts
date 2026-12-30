@@ -29,6 +29,10 @@ import {
   finalizeRegistration,
   readPublicRegistrationContext,
 } from "@/modules/identity/registration";
+import {
+  evaluateRegistrationAvailability,
+  toRegistrationUnavailableError,
+} from "@/modules/identity/registration-availability";
 import { assertTurnstileIfEnabled } from "@/modules/identity/turnstile-guard";
 
 export const runtime = "nodejs";
@@ -42,17 +46,29 @@ export const GET = withApiHandler(
     const appUrl = resolveAppUrl(request);
     const names = resolveAuthCookieNames(appUrl);
     const pendingToken = readPendingCookie(request, names);
-    const pending = await findActivePendingSignup(pendingToken);
-    const regCtx = await readPublicRegistrationContext();
+    const [pending, regCtx, availability] = await Promise.all([
+      findActivePendingSignup(pendingToken),
+      readPublicRegistrationContext().catch(() => null),
+      evaluateRegistrationAvailability(),
+    ]);
+
+    const effectiveMode = availability.available ? availability.effectiveMode : "closed";
+    const registrationEnabled = availability.available && Boolean(regCtx?.enabled);
+    const policyRevision = regCtx?.policyRevision ?? 1;
+    const mandatoryLegalDocs = regCtx?.mandatoryLegalDocs ?? [];
 
     if (!pending) {
       return apiOk(
         {
           active: false,
-          registrationMode: regCtx.mode,
-          registrationEnabled: regCtx.enabled,
-          policyRevision: regCtx.policyRevision,
-          mandatoryLegalDocs: regCtx.mandatoryLegalDocs,
+          registrationMode: effectiveMode,
+          registrationEnabled,
+          registrationAvailable: availability.available,
+          registrationUnavailableReason: availability.reason,
+          registrationUnavailableMessage: availability.message || null,
+          missingLegalSlugs: availability.missingLegalSlugs,
+          policyRevision,
+          mandatoryLegalDocs,
         },
         requestId,
         { status: 200, noStore: true },
@@ -61,8 +77,8 @@ export const GET = withApiHandler(
 
     const evidence = (pending.bypassEvidence ?? {}) as Record<string, unknown>;
     const inviteBypassed =
-      regCtx.mode === "hybrid" &&
-      regCtx.githubVeteran &&
+      effectiveMode === "hybrid" &&
+      Boolean(regCtx?.githubVeteran) &&
       evidence.rule === "github_veteran" &&
       evidence.passed === true;
 
@@ -73,10 +89,14 @@ export const GET = withApiHandler(
         isOauth: Boolean(pending.provider),
         provider: pending.provider,
         emailVerified: Boolean(pending.verifiedAt),
-        registrationMode: regCtx.mode,
-        registrationEnabled: regCtx.enabled,
-        policyRevision: regCtx.policyRevision,
-        mandatoryLegalDocs: regCtx.mandatoryLegalDocs,
+        registrationMode: effectiveMode,
+        registrationEnabled,
+        registrationAvailable: availability.available,
+        registrationUnavailableReason: availability.reason,
+        registrationUnavailableMessage: availability.message || null,
+        missingLegalSlugs: availability.missingLegalSlugs,
+        policyRevision,
+        mandatoryLegalDocs,
         hasInviteHint: Boolean(pending.inviteId || readInviteCookie(request, names)),
         inviteBypassed,
       },
@@ -121,6 +141,11 @@ export const POST = withApiHandler(
       windowSeconds: 15 * 60,
       isAuthWrite: true,
     });
+
+    const availability = await evaluateRegistrationAvailability();
+    if (!availability.available) {
+      throw toRegistrationUnavailableError(availability);
+    }
 
     const regCtx = await readPublicRegistrationContext();
     await assertTurnstileIfEnabled({

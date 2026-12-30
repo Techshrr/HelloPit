@@ -69,6 +69,19 @@ export const POST = withApiHandler(
       });
     }
 
+    if (res.next === "registration_unavailable") {
+      const code =
+        res.reason === "maintenance_mode"
+          ? "MAINTENANCE_MODE"
+          : res.reason === "registration_closed" || res.reason === "legal_incomplete"
+            ? "POLICY_CHANGED"
+            : "DEPENDENCY_UNAVAILABLE";
+      throw new AppError(code, {
+        message: res.message,
+        details: { reason: res.reason, provider: res.provider },
+      });
+    }
+
     const headers = new Headers();
     if (res.next === "done" && res.intent === "login") {
       headers.append(

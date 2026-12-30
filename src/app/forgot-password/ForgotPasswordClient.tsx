@@ -7,13 +7,21 @@ import { TurnstileWidget } from "@/ui/auth";
 import { Button, Field, Input } from "@/ui/primitives";
 
 export function ForgotPasswordClient({
+  initialMailAvailable = false,
+  initialUnavailableMessage = null,
   turnstileEnabled = false,
   turnstileSiteKey = null,
 }: {
+  initialMailAvailable?: boolean;
+  initialUnavailableMessage?: string | null;
   turnstileEnabled?: boolean;
   turnstileSiteKey?: string | null;
 }) {
   const [csrf, setCsrf] = useState("");
+  const [mailAvailable, setMailAvailable] = useState(initialMailAvailable);
+  const [unavailableMessage, setUnavailableMessage] = useState<string | null>(
+    initialUnavailableMessage,
+  );
   const [email, setEmail] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [loading, setLoading] = useState(false);
@@ -23,15 +31,34 @@ export function ForgotPasswordClient({
   useEffect(() => {
     fetch("/api/auth/context", { credentials: "same-origin", cache: "no-store" })
       .then((res) => res.json())
-      .then((json: { ok: boolean; data?: { csrf: string } }) => {
-        if (json.ok && json.data?.csrf) setCsrf(json.data.csrf);
-      })
+      .then(
+        (json: {
+          ok: boolean;
+          data?: {
+            csrf: string;
+            passwordResetAvailable?: boolean;
+            passwordResetUnavailableMessage?: string | null;
+          };
+        }) => {
+          if (!json.ok || !json.data) return;
+          if (json.data.csrf) setCsrf(json.data.csrf);
+          if (typeof json.data.passwordResetAvailable === "boolean") {
+            setMailAvailable(json.data.passwordResetAvailable);
+            setUnavailableMessage(
+              json.data.passwordResetAvailable
+                ? null
+                : (json.data.passwordResetUnavailableMessage ??
+                  "当前环境暂未启用外部邮件投递服务，请联系站点管理员协助重置密码。"),
+            );
+          }
+        },
+      )
       .catch(() => {});
   }, []);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (loading) return;
+    if (loading || !mailAvailable) return;
     setError(null);
     setLoading(true);
     try {
@@ -93,13 +120,29 @@ export function ForgotPasswordClient({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <Field id="forgot-email" label="注册邮箱" required hint="为了保护账号隐私，我们不会透露邮箱是否已注册">
+      {!mailAvailable ? (
+        <div
+          role="status"
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-5 text-[var(--warn-text)]"
+        >
+          {unavailableMessage ??
+            "当前环境暂未启用外部邮件投递服务，请联系站点管理员协助重置密码。"}
+        </div>
+      ) : null}
+
+      <Field
+        id="forgot-email"
+        label="注册邮箱"
+        required
+        hint="为了保护账号隐私，我们不会透露邮箱是否已注册"
+      >
         {(p) => (
           <Input
             {...p}
             name="email"
             type="email"
             autoComplete="email"
+            disabled={!mailAvailable}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
@@ -108,7 +151,7 @@ export function ForgotPasswordClient({
       </Field>
 
       <TurnstileWidget
-        enabled={turnstileEnabled}
+        enabled={turnstileEnabled && mailAvailable}
         siteKey={turnstileSiteKey}
         action="password_forgot"
         onTokenChange={setTurnstileToken}
@@ -124,8 +167,15 @@ export function ForgotPasswordClient({
         </div>
       )}
 
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
-        发送重置邮件
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        fullWidth
+        loading={loading}
+        disabled={!mailAvailable}
+      >
+        {mailAvailable ? "发送重置邮件" : "暂无法发送重置邮件"}
       </Button>
 
       <div className="border-t border-[var(--border)] pt-4 text-center text-[13px] text-[var(--muted)]">

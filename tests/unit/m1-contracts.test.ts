@@ -22,12 +22,12 @@ import {
 } from "@/contracts";
 
 describe("M1-01 全域契约与 Zod 细化 (Q005)", () => {
-  it("registry 精确覆盖 180 路径 / 210 操作 / 210 唯一 operationId", () => {
+  it("registry 精确覆盖 183 路径 / 213 操作 / 213 唯一 operationId（含 RC.4.1 MFA 重绑与恢复码接口）", () => {
     const stats = getRegistryStats();
-    expect(stats.uniquePaths).toBe(180);
-    expect(stats.operations).toBe(210);
-    expect(stats.uniqueOperationIds).toBe(210);
-    expect(CONTRACT_REGISTRY.length).toBe(210);
+    expect(stats.uniquePaths).toBe(183);
+    expect(stats.operations).toBe(213);
+    expect(stats.uniqueOperationIds).toBe(213);
+    expect(CONTRACT_REGISTRY.length).toBe(213);
   });
 
   it("contracts/settings.json 通过 AllSettingsSchema 全量 strict 校验", () => {

@@ -43,8 +43,39 @@ export const ContextSchema = z.strictObject({
   csrf: z.string().min(16).max(256),
   methods: z.array(AuthMethodSchema).max(10),
   registrationMode: z.enum(["open", "hybrid", "invite_only", "closed"]),
+  registrationAvailable: z.boolean().optional(),
+  registrationUnavailableReason: z.string().max(64).nullable().optional(),
+  registrationUnavailableMessage: z.string().max(512).nullable().optional(),
+  missingLegalSlugs: z.array(z.string().max(32)).max(10).optional(),
+  mailDelivery: z
+    .strictObject({
+      kind: z.enum(["real_smtp", "local_mailpit", "unconfigured"]),
+      canSendPublicSelfService: z.boolean(),
+      message: z.string().max(512),
+    })
+    .optional(),
+  passwordResetAvailable: z.boolean().optional(),
+  passwordResetUnavailableMessage: z.string().max(512).nullable().optional(),
 });
 export type ContextDto = z.infer<typeof ContextSchema>;
+
+export const MfaRotateEnrollmentSchema = z.strictObject({
+  challengeId: z.string().min(1).max(256),
+  secret: z.string().min(16).max(256),
+  otpauthUrl: z.string().min(16).max(512).refine((v) => v.startsWith("otpauth://totp/"), "无效 TOTP 配对 URI"),
+  qrCodeDataUrl: z.string().startsWith("data:image/png;base64,").max(16384),
+  expiresAt: IsoDateTimeSchema,
+});
+
+export const MfaRotateReceiptSchema = z.strictObject({
+  recoveryCodes: z.array(z.string().min(8).max(64)).min(1).max(20),
+  revokedSessions: z.number().int().min(0),
+  requiresRelogin: z.boolean(),
+});
+
+export const MfaRecoveryCodesRequestSchema = z.strictObject({
+  totp: z.string().trim().regex(/^\d{6}$/, "验证码须为 6 位数字"),
+});
 
 export const FlowSchema = z.strictObject({
   next: FlowNextSchema,

@@ -42,6 +42,14 @@ export interface SearchSuggestion {
   hint?: string;
 }
 
+export interface PublicFeatureFlags {
+  growth?: boolean;
+  checkin?: boolean;
+  tasks?: boolean;
+  rankings?: boolean;
+  giveaways?: boolean;
+}
+
 export interface SiteHeaderProps {
   brand: Pick<
     SiteBrandProps,
@@ -52,13 +60,15 @@ export interface SiteHeaderProps {
   activePath?: string;
   onOpenMobileNav?: () => void;
   showComposeButton?: boolean;
+  /** 公开站点功能开关：未传入或字段为 undefined 时默认启用 */
+  features?: PublicFeatureFlags;
   className?: string;
 }
 
 const PRIMARY_LINKS = [
-  { href: "/", label: "讨论" },
-  { href: "/giveaways", label: "活动" },
-  { href: "/rankings", label: "榜单" },
+  { href: "/", label: "讨论", feature: null },
+  { href: "/giveaways", label: "活动", feature: "giveaways" as const },
+  { href: "/rankings", label: "榜单", feature: "rankings" as const },
 ] as const;
 
 function isTypingElement(target: EventTarget | null): boolean {
@@ -83,6 +93,7 @@ export function SiteHeader({
   activePath = "/",
   onOpenMobileNav,
   showComposeButton = true,
+  features,
   className,
 }: SiteHeaderProps) {
   const router = useRouter();
@@ -208,6 +219,15 @@ export function SiteHeader({
     }
   }, [router]);
 
+  const visiblePrimaryLinks = React.useMemo(
+    () =>
+      PRIMARY_LINKS.filter((link) => {
+        if (!link.feature) return true;
+        return features?.[link.feature] !== false;
+      }),
+    [features],
+  );
+
   const userMenuItems = React.useMemo<DropdownItem[]>(() => {
     if (!user) return [];
     const items: DropdownItem[] = [
@@ -217,50 +237,62 @@ export function SiteHeader({
         href: `/u/${encodeURIComponent(user.username)}`,
         icon: <User className="h-4 w-4" strokeWidth={1.8} />,
       },
-      {
+    ];
+    if (features?.growth !== false) {
+      items.push({
         id: "growth",
         label: "我的成长",
         href: "/growth",
         icon: <Award className="h-4 w-4" strokeWidth={1.8} />,
-      },
-      {
+      });
+    }
+    if (features?.checkin !== false) {
+      items.push({
         id: "checkins",
         label: "每日签到",
         href: "/check-in",
         icon: <CalendarCheck className="h-4 w-4" strokeWidth={1.8} />,
-      },
-      {
+      });
+    }
+    if (features?.tasks !== false) {
+      items.push({
         id: "tasks",
         label: "任务中心",
         href: "/tasks",
         icon: <ListChecks className="h-4 w-4" strokeWidth={1.8} />,
-      },
-      {
+      });
+    }
+    if (features?.rankings !== false) {
+      items.push({
         id: "rankings",
         label: "社区榜单",
         href: "/rankings",
         icon: <ChartNoAxesColumn className="h-4 w-4" strokeWidth={1.8} />,
-      },
-      {
-        id: "giveaways",
-        label: "活动抽奖",
-        href: "/giveaways",
-        icon: <Ticket className="h-4 w-4" strokeWidth={1.8} />,
-      },
-      {
-        id: "my-prizes",
-        label: "我的奖品",
-        href: "/me/giveaways",
-        icon: <Gift className="h-4 w-4" strokeWidth={1.8} />,
-      },
-      {
-        id: "settings",
-        label: "账号设置",
-        href: "/settings/profile",
-        dividerBefore: true,
-        icon: <Settings className="h-4 w-4" strokeWidth={1.8} />,
-      },
-    ];
+      });
+    }
+    if (features?.giveaways !== false) {
+      items.push(
+        {
+          id: "giveaways",
+          label: "活动抽奖",
+          href: "/giveaways",
+          icon: <Ticket className="h-4 w-4" strokeWidth={1.8} />,
+        },
+        {
+          id: "my-prizes",
+          label: "我的奖品",
+          href: "/me/giveaways",
+          icon: <Gift className="h-4 w-4" strokeWidth={1.8} />,
+        },
+      );
+    }
+    items.push({
+      id: "settings",
+      label: "账号设置",
+      href: "/settings/profile",
+      dividerBefore: true,
+      icon: <Settings className="h-4 w-4" strokeWidth={1.8} />,
+    });
 
     if (user.role === "moderator" || user.role === "admin" || user.role === "owner") {
       items.push({
@@ -287,7 +319,7 @@ export function SiteHeader({
       onSelect: () => void handleLogout(),
     });
     return items;
-  }, [user, handleLogout]);
+  }, [user, features, handleLogout]);
 
   const avatarInitial = user?.displayName.trim().slice(0, 1) || "?";
 
@@ -327,7 +359,7 @@ export function SiteHeader({
             aria-label="主导航"
             className="hidden items-center gap-1 lg:flex ml-2"
           >
-            {PRIMARY_LINKS.map((link) => {
+            {visiblePrimaryLinks.map((link) => {
               const isCurrent =
                 link.href === "/"
                   ? activePath === "/"
@@ -446,7 +478,7 @@ export function SiteHeader({
               href="/search"
               aria-label="搜索"
               title="搜索"
-              className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface min-[480px]:inline-flex min-[850px]:hidden"
+              className="of-press hidden h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface min-[480px]:inline-flex min-[850px]:hidden"
             >
               <Search className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
             </Link>
@@ -457,7 +489,7 @@ export function SiteHeader({
                 href="/new"
                 aria-label="发布主题"
                 title="发布主题"
-                className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text)] of-hover-surface min-[420px]:inline-flex min-[850px]:hidden"
+                className="of-press hidden h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text)] of-hover-surface min-[420px]:inline-flex min-[850px]:hidden"
               >
                 <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
               </Link>
@@ -469,7 +501,7 @@ export function SiteHeader({
               onClick={toggleQuickTheme}
               aria-label={effectiveTheme === "dark" ? "切换为浅色主题" : "切换为深色主题"}
               title={effectiveTheme === "dark" ? "切换为浅色" : "切换为深色"}
-              className="of-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer"
+              className="of-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer sm:h-9 sm:w-9"
             >
               {effectiveTheme === "dark" ? (
                 <Sun className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
@@ -484,7 +516,7 @@ export function SiteHeader({
               onClick={() => setModalOpen(true)}
               aria-label="打开显示偏好设置"
               title="显示偏好"
-              className="of-press hidden h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer min-[520px]:inline-flex"
+              className="of-press hidden h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--muted)] of-hover-surface cursor-pointer min-[520px]:inline-flex sm:h-9 sm:w-9"
             >
               <SlidersHorizontal
                 className="h-[18px] w-[18px]"
@@ -516,7 +548,7 @@ export function SiteHeader({
                     type="button"
                     aria-label={`${user.displayName} 的成员菜单`}
                     title="成员菜单"
-                    className="of-press inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--soft)] text-[14px] font-semibold text-[var(--text)] cursor-pointer"
+                    className="of-press of-num inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--soft)] text-[14px] font-semibold text-[var(--text)] select-none cursor-pointer sm:h-9 sm:w-9"
                     {...triggerProps}
                   >
                     {avatarInitial}
@@ -530,7 +562,7 @@ export function SiteHeader({
                   className={buttonClasses({
                     variant: "ghost",
                     size: "sm",
-                    className: "px-2 sm:px-2.5 text-[var(--text)] whitespace-nowrap",
+                    className: "min-h-[40px] px-2 text-[var(--text)] whitespace-nowrap sm:min-h-0 sm:px-2.5",
                   })}
                 >
                   登录
@@ -540,7 +572,7 @@ export function SiteHeader({
                   className={buttonClasses({
                     variant: "primary",
                     size: "sm",
-                    className: "px-2.5 sm:px-3 whitespace-nowrap",
+                    className: "min-h-[40px] px-2.5 whitespace-nowrap sm:min-h-0 sm:px-3",
                   })}
                 >
                   注册

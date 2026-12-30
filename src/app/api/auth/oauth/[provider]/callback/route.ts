@@ -139,6 +139,14 @@ export async function GET(
       );
     }
 
+    if (res.next === "registration_unavailable") {
+      const reason = encodeURIComponent(res.reason);
+      return redirectWithNoStore(
+        `${appUrl}/register?error=registration_unavailable&reason=${reason}`,
+        requestId,
+      );
+    }
+
     if (res.next === "mfa") {
       const mfaCookie = buildOpaqueCookieHeader({
         kind: "mfa",

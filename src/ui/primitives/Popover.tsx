@@ -96,7 +96,7 @@ export function Popover({
             ["--transform-origin" as string]: ORIGIN_BY_ALIGN[align],
           }}
           className={cn(
-            "of-popover absolute top-[calc(100%+6px)] z-40 min-w-[200px] rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-md",
+            "of-popover absolute top-[calc(100%+6px)] z-40 min-w-[200px] max-w-[calc(100vw-24px)] rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-md",
             POSITION_BY_ALIGN[align],
             className,
           )}
@@ -187,7 +187,7 @@ export function Dropdown({
         ) : null}
         {items.map((item) => {
           const itemClasses = cn(
-            "of-hover-surface flex w-full items-center gap-2.5 px-3 py-2 text-left text-[14px] leading-5 cursor-pointer",
+            "of-hover-surface flex min-h-[40px] w-full items-center gap-2.5 px-3 py-2 text-left text-[14px] leading-5 cursor-pointer focus-visible:bg-[var(--soft)] sm:min-h-[36px]",
             item.danger ? "text-[var(--danger)]" : "text-[var(--text)]",
           );
           return (
