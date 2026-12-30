@@ -137,7 +137,7 @@ export function SiteBrand({
 
   // 自定义横版 Logo（含字标）按原比例显示、不重复渲染站名、不加圆底、不裁切字标
   const customLogoImgClass =
-    "h-7 w-auto max-h-[32px] max-w-[160px] object-contain sm:h-8";
+    "h-6 w-auto max-h-[32px] max-w-[116px] object-contain min-[375px]:h-7 min-[375px]:max-w-[144px] sm:h-8 sm:max-w-[168px]";
 
   const content = showCustomLogo ? (
     <span className="inline-flex min-w-0 items-center">

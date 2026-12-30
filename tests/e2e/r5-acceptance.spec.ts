@@ -92,7 +92,7 @@ test.describe("R5 · 导航一致性、首屏轻量与多视口回归", () => {
 
   test("A7: 显示偏好弹窗与成员成长区真实 getBoundingClientRect() 边界间距", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
 
     // 1) 精确点击「打开显示偏好设置」并测量 fieldset 组间距 >= 12px
     const prefBtn = page.getByRole("button", { name: "打开显示偏好设置" });
@@ -206,9 +206,9 @@ test.describe("R5 · 导航一致性、首屏轻量与多视口回归", () => {
 
     // 懒加载启动潮汐波形模拟器并设 freq=3, phase=180 验证峰值严格 0.00
     const tideStartBtn = page
-      .locator("section, article, div")
-      .filter({ hasText: "潮汐" })
-      .getByRole("button", { name: /启动|开始|体验/ })
+      .locator("section, article")
+      .filter({ has: page.getByRole("heading", { name: /潮汐/ }) })
+      .getByRole("button", { name: /启动体验|启动|开始/ })
       .first();
     await tideStartBtn.click();
 
