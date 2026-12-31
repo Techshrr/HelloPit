@@ -453,9 +453,19 @@ export function authorizeSync(
     }
   }
 
-  // 10. 版主工作台入口
+  // 10. 版主工作台入口（传入 categoryId 时严格限定本区生效任期，防止跨版主越权读取/移交）
   if (action === "mod:access") {
     if (isAdmin) return allow(isOp, role);
+    if (resource.categoryId) {
+      const catScopes = scopes.filter((s) => s.categoryId === resource.categoryId);
+      if (catScopes.some((s) => isScopeActiveAt(s, now))) {
+        return allow(isOp, "moderator");
+      }
+      if (catScopes.length > 0) {
+        return deny("SCOPE_EXPIRED", "当前分类版主任期已到期、暂停或撤销", isOp, role);
+      }
+      return deny("SCOPE_DENIED", "无该分类的版主权限", isOp, role);
+    }
     if (hasAnyActiveScope(scopes, now)) return allow(isOp, "moderator");
     return deny(
       scopes.length > 0 ? "SCOPE_EXPIRED" : "SCOPE_DENIED",

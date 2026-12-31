@@ -3,12 +3,18 @@
 import * as React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  CheckCircle2,
   ExternalLink,
   Flag,
+  Lock,
   Play,
+  Plus,
+  RefreshCw,
   RotateCcw,
+  Send,
   ShieldAlert,
   Trash2,
 } from "lucide-react";
@@ -21,7 +27,8 @@ import type {
   WorkKind,
   WorkReviewState,
 } from "@/contracts/works";
-import { Badge, Button } from "@/ui/primitives";
+import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
+import { Badge, Button, Dialog, Field, Select, Textarea, useToast } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
 import {
   MODULE_KEY_LABELS,
@@ -33,6 +40,10 @@ import {
 import type { ColorKeepManifestProps, ColorKeepRestoreRequest } from "./ColorKeepTool";
 import type { PaperWingManifestProps } from "./PaperWingGame";
 import type { TideLabManifestProps, TideLabRestoreRequest } from "./TideLabSim";
+import {
+  WorkVersionDialog,
+  type WorkVersionFeedbackOption,
+} from "./WorkVersionDialog";
 
 function LazyModuleLoading() {
   return (
@@ -83,6 +94,8 @@ export interface WorkVersionDetailItem {
   externalRequiresLogin: boolean;
   externalVerifiedAt: string | null;
   externalReputationStatus: string;
+  /** 绑定当前版本的离站 ref（由服务端签发，禁止回退通用 /jump?to=） */
+  externalJumpRef?: string | null;
   manifest: Record<string, unknown>;
   coverAssetId: string | null;
   coverUrl?: string | null;
@@ -95,9 +108,11 @@ export interface WorkVersionDetailItem {
     reputationLabel?: string;
   } | null;
   reviewState: WorkReviewState;
+  reviewReason?: string | null;
   revokedAt?: string | null;
   revokedReason?: string | null;
   publishedAt: string | null;
+  version?: number;
 }
 
 export interface WorkDetailData {
@@ -110,6 +125,8 @@ export interface WorkDetailData {
   allowedActions?: {
     canRun?: boolean;
     canOpenExternal?: boolean;
+    canCreateVersion?: boolean;
+    canSubmitVersion?: boolean;
   };
   moduleControl?: {
     moduleKey: string | null;
@@ -130,17 +147,50 @@ export interface WorkDetailPanelProps {
   initialVersionLabel?: string | null;
   /** 服务端功能开关 features.workRuntime */
   workRuntimeEnabled: boolean;
+  /** 当前查看者用户 ID（用于账号切换时清空内存体验记录与卸载运行态） */
+  viewerId?: string | null;
+  /** 当前是否已登录（用于举报风险跳转或弹窗） */
+  isAuthenticated?: boolean;
+  /** 作品/主题标题（用于新建版本弹窗与举报对象展示） */
+  workTitle?: string;
+  /** 可关联到新版本的已采纳/计划中反馈列表 */
+  adoptedFeedbacks?: ReadonlyArray<WorkVersionFeedbackOption>;
+  /** 是否允许在新建版本弹窗上传图片 */
+  workImageUploadEnabled?: boolean;
+  /** 运行中许可轮询间隔（毫秒，默认 15_000） */
+  runtimePollIntervalMs?: number;
   /** 点击“引用到回复”时抛出不可变冻结快照 */
   onCiteExperience?: (snapshot: ExperienceSnapshot) => void;
-  /** 可选：自定义举报风险触发器；未提供时跳转至 #report */
+  /** 可选：自定义举报风险触发器；未提供时使用内置版本举报弹窗 */
   onReportRisk?: () => void;
   /** 覆盖默认运行状态轮询端点 */
   runtimeStatusUrl?: string;
   className?: string;
 }
 
+type WorkReportReason =
+  | "spam"
+  | "harassment"
+  | "sensitive"
+  | "copyright"
+  | "off_topic"
+  | "cheating"
+  | "other";
+
+type RuntimeCheckResult =
+  | { ok: true }
+  | { ok: false; kind: "denied"; reason: string }
+  | { ok: false; kind: "network"; reason: string };
+
 const DECIMAL_ID_RE = /^[1-9][0-9]*$/;
 const MAX_LOCAL_RECORDS = 3;
+const DEFAULT_RUNTIME_POLL_MS = 15_000;
+const RUNTIME_STALE_FAIL_CLOSED_MS = 45_000;
+const MAX_CONSECUTIVE_NETWORK_FAILURES = 2;
+
+function nowMs(): number {
+  return Date.now();
+}
 
 function formatShortDate(iso: string | null | undefined): string | null {
   if (!iso) return null;
@@ -161,16 +211,11 @@ function getSafeExternalHost(ver: WorkVersionDetailItem): string | null {
   }
 }
 
-function buildSafeJumpHref(externalUrl: string | null): string | null {
-  if (!externalUrl) return null;
-  try {
-    const parsed = new URL(externalUrl);
-    if (parsed.protocol !== "https:") return null;
-    // 严格复用现有 /jump?to= 离站确认流程
-    return `/jump?to=${encodeURIComponent(parsed.toString())}`;
-  } catch {
-    return null;
-  }
+function buildVersionBoundJumpHref(externalJumpRef: string | null | undefined): string | null {
+  if (typeof externalJumpRef !== "string") return null;
+  const trimmed = externalJumpRef.trim();
+  if (!trimmed) return null;
+  return `/jump/${encodeURIComponent(trimmed)}`;
 }
 
 function expectedInputKindForVersion(
@@ -198,15 +243,82 @@ function isInteractiveDemoManifest(raw: Record<string, unknown>): raw is Interac
   return raw.schemaVersion === 1 && typeof raw.startStepId === "string" && Array.isArray(raw.steps);
 }
 
+async function fetchRuntimeAllowance(pollUrl: string): Promise<RuntimeCheckResult> {
+  try {
+    const res = await fetch(pollUrl, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+
+    if (res.status === 403 || res.status === 404 || res.status === 410) {
+      let reason = "该作品或版本运行入口已停用，体验已立即停止。";
+      try {
+        const body = (await res.json()) as {
+          error?: { message?: string };
+          data?: { reason?: string };
+          reason?: string;
+        };
+        const msg = body?.data?.reason || body?.reason || body?.error?.message;
+        if (typeof msg === "string" && msg.trim()) {
+          reason = msg.trim();
+        }
+      } catch {
+        // 忽略非 JSON 错误体
+      }
+      return { ok: false, kind: "denied", reason };
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        kind: "network",
+        reason: `运行许可校验暂不可用（HTTP ${res.status}），为确保安全已暂停运行，请稍后重试。`,
+      };
+    }
+
+    const json = (await res.json()) as {
+      ok?: boolean;
+      data?: { allowed?: boolean; reason?: string };
+      allowed?: boolean;
+      reason?: string;
+    };
+    const payload = json?.data ?? json;
+    if (payload?.allowed === true) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      kind: "denied",
+      reason: payload?.reason || "该模块运行许可已撤销或暂未允许运行，体验已停止。",
+    };
+  } catch {
+    return {
+      ok: false,
+      kind: "network",
+      reason: "无法连接运行许可校验服务，为确保安全已暂停启动或运行，请检查网络后重新校验。",
+    };
+  }
+}
+
 export function WorkDetailPanel({
   work,
   initialVersionLabel,
   workRuntimeEnabled,
+  viewerId,
+  isAuthenticated,
+  workTitle,
+  adoptedFeedbacks = [],
+  workImageUploadEnabled = false,
+  runtimePollIntervalMs = DEFAULT_RUNTIME_POLL_MS,
   onCiteExperience,
   onReportRisk,
   runtimeStatusUrl,
   className,
 }: WorkDetailPanelProps) {
+  const router = useRouter();
+  const { push } = useToast();
+
   const initialVersion = React.useMemo(() => {
     if (initialVersionLabel) {
       const found = work.versions.find((v) => v.label === initialVersionLabel);
@@ -222,8 +334,10 @@ export function WorkDetailPanel({
   const [selectedVersionId, setSelectedVersionId] = React.useState<string>(
     initialVersion?.id ?? "",
   );
-  // 静态封面优先，仅在用户主动点击「启动体验」后才挂载动态模块
+  // 静态封面优先，仅在用户主动点击「启动体验」并通过服务端运行许可预检后才挂载动态模块
   const [launchedVersionId, setLaunchedVersionId] = React.useState<string | null>(null);
+  const [checkingRuntime, setCheckingRuntime] = React.useState(false);
+  const [suspendedForResume, setSuspendedForResume] = React.useState(false);
   const [coverFailedId, setCoverFailedId] = React.useState<string | null>(null);
 
   // 严格仅保存在当前标签页 React 内存，按 workId 分组，最多保留 3 条，零持久化
@@ -235,7 +349,33 @@ export function WorkDetailPanel({
   const [restoreNotice, setRestoreNotice] = React.useState<string | null>(null);
   const [runtimeHaltedReason, setRuntimeHaltedReason] = React.useState<string | null>(null);
 
+  // 举报弹窗状态（严格绑定当前所选 activeVersion.id）
+  const [reportDialogOpen, setReportDialogOpen] = React.useState(false);
+  const [reportReason, setReportReason] = React.useState<WorkReportReason>("sensitive");
+  const [reportDetail, setReportDetail] = React.useState("");
+  const [reportBusy, setReportBusy] = React.useState(false);
+  const [reportError, setReportError] = React.useState<string | null>(null);
+  const [reportReceipt, setReportReceipt] = React.useState<{
+    caseId: string;
+    duplicate: boolean;
+    versionLabel: string;
+  } | null>(null);
+
+  // 作者新建版本 / 提交审核弹窗状态
+  const [versionDialogOpen, setVersionDialogOpen] = React.useState(false);
+  const [submitDraftOpen, setSubmitDraftOpen] = React.useState(false);
+  const [submitRightsConfirmed, setSubmitRightsConfirmed] = React.useState(false);
+  const [submitDraftBusy, setSubmitDraftBusy] = React.useState(false);
+
   const restoreNonceRef = React.useRef(1);
+  const runtimeCheckSeqRef = React.useRef(0);
+  const lastVerifiedAtRef = React.useRef<number>(0);
+  const consecutiveNetErrorsRef = React.useRef<number>(0);
+  const prevViewerIdRef = React.useRef<string | null | undefined>(viewerId);
+  const autoOpenedReportRef = React.useRef(false);
+
+  const resolvedAuthenticated =
+    typeof isAuthenticated === "boolean" ? isAuthenticated : Boolean(viewerId);
 
   const activeVersion = React.useMemo(
     () => work.versions.find((v) => v.id === selectedVersionId) ?? initialVersion,
@@ -243,61 +383,174 @@ export function WorkDetailPanel({
   );
   const coverFailed = Boolean(activeVersion && coverFailedId === activeVersion.id);
   const activeVersionId = activeVersion?.id ?? null;
+  const activeVersionLabel = activeVersion?.label ?? null;
   const activeRuntimePollUrl =
     runtimeStatusUrl ||
     (activeVersionId
       ? `/api/work-versions/${encodeURIComponent(activeVersionId)}/runtime-status`
       : undefined);
 
-  // 统一覆盖全部 5 款运行态模块：运行期间每 15 秒核验运行许可，停用后立即卸载停止
+  // 账号切换或登出时（viewerId 变化）立即清空内存体验记录并卸载运行态，防止串号残留
+  React.useEffect(() => {
+    if (prevViewerIdRef.current !== viewerId) {
+      prevViewerIdRef.current = viewerId;
+      runtimeCheckSeqRef.current += 1;
+      setRecordsByWork({});
+      setLaunchedVersionId(null);
+      setSuspendedForResume(false);
+      setCheckingRuntime(false);
+      setWaveRestore(null);
+      setPaletteRestore(null);
+      setRestoreNotice(null);
+      setRuntimeHaltedReason(null);
+      setReportDialogOpen(false);
+      setReportReceipt(null);
+    }
+  }, [viewerId]);
+
+  // URL 含 ?reportWork=1 且已登录时，自动弹出一次作品风险举报弹窗
+  React.useEffect(() => {
+    if (autoOpenedReportRef.current || !resolvedAuthenticated || !activeVersionId) return;
+    if (typeof window === "undefined") return;
+    let shouldOpen = false;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("reportWork") === "1") {
+        autoOpenedReportRef.current = true;
+        shouldOpen = true;
+        url.searchParams.delete("reportWork");
+        const nextSearch = url.searchParams.toString();
+        window.history.replaceState(
+          null,
+          "",
+          url.pathname + (nextSearch ? `?${nextSearch}` : "") + url.hash,
+        );
+      }
+    } catch {
+      // 忽略异常 URL
+    }
+    if (!shouldOpen) return;
+    const timer = window.setTimeout(() => {
+      setReportError(null);
+      setReportReceipt(null);
+      setReportDialogOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [activeVersionId, resolvedAuthenticated]);
+
+  // 页面从 hidden 切回 visible 恢复已启动模块前：必须先 fail-closed 核验 allowed === true
   React.useEffect(() => {
     if (!activeVersionId || launchedVersionId !== activeVersionId || !activeRuntimePollUrl) {
       return;
     }
     let alive = true;
-    const poll = async () => {
-      try {
-        const res = await fetch(activeRuntimePollUrl, {
-          method: "GET",
-          credentials: "same-origin",
-          cache: "no-store",
+    const onVisibilityChange = () => {
+      if (!alive) return;
+      if (document.visibilityState === "hidden") {
+        // 切至后台时暂停渲染运行态，切回前台前必须重新校验许可
+        setSuspendedForResume(true);
+        return;
+      }
+      if (document.visibilityState === "visible") {
+        const seq = ++runtimeCheckSeqRef.current;
+        setSuspendedForResume(true);
+        setCheckingRuntime(true);
+        void fetchRuntimeAllowance(activeRuntimePollUrl).then((res) => {
+          if (!alive || seq !== runtimeCheckSeqRef.current) return;
+          setCheckingRuntime(false);
+          if (res.ok) {
+            lastVerifiedAtRef.current = Date.now();
+            consecutiveNetErrorsRef.current = 0;
+            setRuntimeHaltedReason(null);
+            setSuspendedForResume(false);
+          } else {
+            setLaunchedVersionId(null);
+            setSuspendedForResume(false);
+            setRuntimeHaltedReason(res.reason);
+          }
         });
-        if (!alive) return;
-        if (res.status === 403 || res.status === 404 || res.status === 410) {
-          setLaunchedVersionId(null);
-          setRuntimeHaltedReason("该作品或版本运行入口已停用，体验已立即停止。");
-          return;
-        }
-        if (!res.ok) return;
-        const json = (await res.json()) as {
-          ok?: boolean;
-          data?: { allowed?: boolean; reason?: string };
-          allowed?: boolean;
-          reason?: string;
-        };
-        const payload = json?.data ?? json;
-        if (!alive) return;
-        if (payload?.allowed === false) {
-          setLaunchedVersionId(null);
-          setRuntimeHaltedReason(payload.reason || "该模块运行许可已撤销，体验已立即停止。");
-        }
-      } catch {
-        // 单次网络抖动不误杀当前本地会话，下次轮询再复核
       }
     };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [activeRuntimePollUrl, activeVersionId, launchedVersionId]);
+
+  // 统一覆盖全部 5 款运行态模块：运行期间按间隔轮询核验；拒绝/403/404/410 立即停；连续 2 次网络异常或超过 45s fail-closed 停止
+  React.useEffect(() => {
+    if (
+      !activeVersionId ||
+      launchedVersionId !== activeVersionId ||
+      suspendedForResume ||
+      !activeRuntimePollUrl
+    ) {
+      return;
+    }
+    let alive = true;
+    const intervalMs = Math.max(100, runtimePollIntervalMs);
+    if (lastVerifiedAtRef.current <= 0) {
+      lastVerifiedAtRef.current = Date.now();
+    }
+
+    const poll = async () => {
+      if (!alive || document.visibilityState === "hidden") return;
+      if (Date.now() - lastVerifiedAtRef.current > RUNTIME_STALE_FAIL_CLOSED_MS) {
+        setLaunchedVersionId(null);
+        setRuntimeHaltedReason(
+          "距上次成功核验运行许可已超过 45 秒，已自动停止运行。请确认网络后点击重新校验恢复。",
+        );
+        return;
+      }
+
+      const res = await fetchRuntimeAllowance(activeRuntimePollUrl);
+      if (!alive) return;
+
+      if (res.ok) {
+        lastVerifiedAtRef.current = Date.now();
+        consecutiveNetErrorsRef.current = 0;
+        return;
+      }
+
+      if (res.kind === "denied") {
+        setLaunchedVersionId(null);
+        setRuntimeHaltedReason(res.reason);
+        return;
+      }
+
+      consecutiveNetErrorsRef.current += 1;
+      const stale = Date.now() - lastVerifiedAtRef.current > RUNTIME_STALE_FAIL_CLOSED_MS;
+      if (consecutiveNetErrorsRef.current >= MAX_CONSECUTIVE_NETWORK_FAILURES || stale) {
+        setLaunchedVersionId(null);
+        setRuntimeHaltedReason(
+          stale
+            ? "超过 45 秒未能完成运行许可校验，已自动停止运行。请确认网络后点击重新校验恢复。"
+            : "连续 2 次无法连接运行许可校验服务，已自动停止运行。请检查网络后点击重新校验恢复。",
+        );
+      }
+    };
+
     const timer = window.setInterval(() => {
       void poll();
-    }, 15_000);
+    }, intervalMs);
+
     return () => {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [activeRuntimePollUrl, activeVersionId, launchedVersionId]);
+  }, [
+    activeRuntimePollUrl,
+    activeVersionId,
+    launchedVersionId,
+    runtimePollIntervalMs,
+    suspendedForResume,
+  ]);
 
   // 监听全局暂停通知
   React.useEffect(() => {
     const onGlobalPause = () => {
-      // PaperWingGame 自行暂停其 rAF 循环，此处提示用户可手动恢复
+      // PaperWingGame 自行暂停其 rAF 循环，此处保持监听兼容
     };
     window.addEventListener("openforum:pause-runtime", onGlobalPause);
     return () => window.removeEventListener("openforum:pause-runtime", onGlobalPause);
@@ -311,15 +564,18 @@ export function WorkDetailPanel({
   const versionIsApproved =
     activeVersion.reviewState === "approved" && !activeVersion.revokedAt;
   const moduleDisabled = Boolean(work.moduleControl?.disabled);
+  const isExternalWeb = activeVersion.delivery === "external_web";
   const serverAllowsRun = work.allowedActions?.canRun !== false;
-  const workIsRunnable =
-    workRuntimeEnabled &&
-    work.displayStatus === "published" &&
-    versionIsApproved &&
-    !moduleDisabled &&
-    serverAllowsRun &&
-    !runtimeHaltedReason;
-  const isLaunched = launchedVersionId === activeVersion.id && workIsRunnable;
+  const baseRunnableEligible = isExternalWeb
+    ? work.displayStatus === "published" && versionIsApproved && !moduleDisabled
+    : workRuntimeEnabled &&
+      work.displayStatus === "published" &&
+      versionIsApproved &&
+      !moduleDisabled &&
+      serverAllowsRun;
+  const workIsRunnable = baseRunnableEligible && !runtimeHaltedReason;
+  const isLaunched =
+    launchedVersionId === activeVersion.id && workIsRunnable && !suspendedForResume;
 
   const canLaunchInteractive =
     workIsRunnable &&
@@ -339,22 +595,55 @@ export function WorkDetailPanel({
     (activeVersion.coverAssetId
       ? `/api/work-media/${encodeURIComponent(activeVersion.coverAssetId)}`
       : null);
+
+  // 离站严格绑定版本 externalJumpRef，禁止回退通用 /jump?to=
   const externalGuardAllowed =
     activeVersion.externalGuard?.allowed !== false &&
     work.allowedActions?.canOpenExternal !== false;
   const externalReputationFlagged = activeVersion.externalReputationStatus === "flagged";
   const externalJumpHref =
     externalGuardAllowed && !externalReputationFlagged
-      ? buildSafeJumpHref(activeVersion.externalUrl)
+      ? buildVersionBoundJumpHref(activeVersion.externalJumpRef)
       : null;
   const externalHost = getSafeExternalHost(activeVersion);
-  const effectiveRuntimePollUrl =
-    runtimeStatusUrl ||
-    `/api/work-versions/${encodeURIComponent(activeVersion.id)}/runtime-status`;
+
+  const canAuthorCreateVersion = Boolean(work.allowedActions?.canCreateVersion);
+  const canAuthorSubmitDraft =
+    Boolean(work.allowedActions?.canSubmitVersion) && activeVersion.reviewState === "draft";
+
+  const verifyAndLaunchVersion = async (targetVersionId: string): Promise<boolean> => {
+    const seq = ++runtimeCheckSeqRef.current;
+    setCheckingRuntime(true);
+    setRuntimeHaltedReason(null);
+    const pollUrl =
+      runtimeStatusUrl ||
+      `/api/work-versions/${encodeURIComponent(targetVersionId)}/runtime-status`;
+    const result = await fetchRuntimeAllowance(pollUrl);
+    if (seq !== runtimeCheckSeqRef.current) return false;
+    setCheckingRuntime(false);
+
+    if (!result.ok) {
+      setLaunchedVersionId(null);
+      setSuspendedForResume(false);
+      setRuntimeHaltedReason(result.reason);
+      return false;
+    }
+
+    lastVerifiedAtRef.current = nowMs();
+    consecutiveNetErrorsRef.current = 0;
+    setSuspendedForResume(false);
+    setRuntimeHaltedReason(null);
+    setLaunchedVersionId(targetVersionId);
+    return true;
+  };
 
   const handleVersionSwitch = (nextVer: WorkVersionDetailItem) => {
+    runtimeCheckSeqRef.current += 1;
     setSelectedVersionId(nextVer.id);
     setLaunchedVersionId(null);
+    setSuspendedForResume(false);
+    setCheckingRuntime(false);
+    setRuntimeHaltedReason(null);
     setRestoreNotice(null);
     // 同步地址栏 ?version= 参数，保留其他 query 与评论锚点
     if (typeof window !== "undefined") {
@@ -377,7 +666,7 @@ export function WorkDetailPanel({
     } as CommentExperienceInput;
 
     const snapshot: ExperienceSnapshot = {
-      id: `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      id: `exp_${nowMs()}_${Math.random().toString(36).slice(2, 7)}`,
       workId: work.id,
       versionId: activeVersion.id,
       versionLabel: activeVersion.label,
@@ -397,6 +686,21 @@ export function WorkDetailPanel({
         [work.id]: [snapshot, ...existing].slice(0, MAX_LOCAL_RECORDS),
       };
     });
+  };
+
+  const handleClearRecords = () => {
+    setRecordsByWork((prev) => ({
+      ...prev,
+      [work.id]: [],
+    }));
+    setRestoreNotice(null);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("openforum:clear-experience", {
+          detail: { topicId: work.topicId, workId: work.id },
+        }),
+      );
+    }
   };
 
   const handleCite = (record: ExperienceSnapshot) => {
@@ -427,19 +731,23 @@ export function WorkDetailPanel({
     }
   };
 
-  const handleRestore = (record: ExperienceSnapshot) => {
+  const handleRestore = async (record: ExperienceSnapshot) => {
+    if (launchedVersionId !== activeVersion.id) {
+      const allowed = await verifyAndLaunchVersion(activeVersion.id);
+      if (!allowed) return;
+    }
     if (record.input.kind === "wave") {
       restoreNonceRef.current += 1;
-      setLaunchedVersionId(activeVersion.id);
       setWaveRestore({
         nonce: restoreNonceRef.current,
         frequency: record.input.values.frequency,
         phaseDegrees: record.input.values.phaseDegrees,
       });
-      setRestoreNotice(`已准备还原至频率 ${record.input.values.frequency} · 相位 ${record.input.values.phaseDegrees}°`);
+      setRestoreNotice(
+        `已准备还原至频率 ${record.input.values.frequency} · 相位 ${record.input.values.phaseDegrees}°`,
+      );
     } else if (record.input.kind === "palette") {
       restoreNonceRef.current += 1;
-      setLaunchedVersionId(activeVersion.id);
       setPaletteRestore({
         nonce: restoreNonceRef.current,
         hue: record.input.values.hue,
@@ -450,6 +758,103 @@ export function WorkDetailPanel({
         `已准备还原至色相 ${record.input.values.hue}° · 跨度 ${record.input.values.spread}° · 亮度 ${record.input.values.lum}%`,
       );
     }
+  };
+
+  const handleReportButtonClick = () => {
+    if (onReportRisk) {
+      onReportRisk();
+      return;
+    }
+    const verLabel = activeVersionLabel ?? activeVersion.label;
+    const returnTo = `/t/${work.topicId}?version=${encodeURIComponent(verLabel)}&reportWork=1`;
+    if (!resolvedAuthenticated) {
+      router.push(`/login?returnTo=${encodeURIComponent(returnTo)}`);
+      return;
+    }
+    setReportError(null);
+    setReportReceipt(null);
+    setReportDialogOpen(true);
+  };
+
+  const handleSubmitWorkReport = async () => {
+    if (reportBusy) return;
+    setReportBusy(true);
+    setReportError(null);
+    const res = await apiRequest<{ caseId: string; reportId?: string; duplicate?: boolean }>(
+      "/api/reports",
+      {
+        method: "POST",
+        body: {
+          targetType: "work_version",
+          targetId: activeVersion.id,
+          reason: reportReason,
+          ...(reportDetail.trim() ? { detail: reportDetail.trim() } : {}),
+        },
+      },
+    );
+    setReportBusy(false);
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        const returnTo = `/t/${work.topicId}?version=${encodeURIComponent(activeVersion.label)}&reportWork=1`;
+        setReportDialogOpen(false);
+        router.push(`/login?returnTo=${encodeURIComponent(returnTo)}`);
+        return;
+      }
+      setReportError(res.message || "提交举报失败，请稍后重试。");
+      push({ tone: "danger", title: "举报提交失败", description: res.message });
+      return;
+    }
+
+    const receipt = {
+      caseId: res.data.caseId,
+      duplicate: Boolean(res.data.duplicate),
+      versionLabel: activeVersion.label,
+    };
+    setReportReceipt(receipt);
+    setReportDetail("");
+    push({
+      tone: receipt.duplicate ? "info" : "success",
+      title: receipt.duplicate ? "你已举报过该作品版本" : "作品风险举报已提交",
+      description: `回执号：案件 #${receipt.caseId}`,
+    });
+  };
+
+  const handleSubmitActiveDraft = async () => {
+    if (submitDraftBusy) return;
+    if (!submitRightsConfirmed) {
+      push({
+        tone: "danger",
+        title: "请先确认提交声明",
+        description: "提交审核前须勾选确认内容归属与说明合规。",
+      });
+      return;
+    }
+    setSubmitDraftBusy(true);
+    const res = await apiRequest<{ id: string; reviewState?: string; version?: number }>(
+      `/api/work-versions/${encodeURIComponent(activeVersion.id)}/submit`,
+      {
+        method: "POST",
+        idempotencyKey: makeIdempotencyKey("wver_sub_detail"),
+        body: {
+          ...(typeof activeVersion.version === "number" ? { version: activeVersion.version } : {}),
+          rightsConfirmed: true,
+        },
+      },
+    );
+    setSubmitDraftBusy(false);
+    if (!res.ok) {
+      push({ tone: "danger", title: "提交审核失败", description: res.message });
+      return;
+    }
+    setSubmitDraftOpen(false);
+    setSubmitRightsConfirmed(false);
+    push({
+      tone: "success",
+      title: `版本 ${activeVersion.label} 已提交审核`,
+      description: "版本快照已锁定，审核员将按流程核查。",
+    });
+    router.refresh();
   };
 
   const renderInteractiveModule = () => {
@@ -477,7 +882,6 @@ export function WorkDetailPanel({
           manifest={activeVersion.manifest as PaperWingManifestProps}
           versionId={activeVersion.id}
           versionLabel={activeVersion.label}
-          runtimeStatusUrl={effectiveRuntimePollUrl}
           onRecordExperience={handleRecordExperience}
         />
       );
@@ -528,7 +932,7 @@ export function WorkDetailPanel({
       data-testid="work-detail-panel"
       className={cn("of-panel space-y-4 p-4 sm:p-5", className)}
     >
-      {/* 头部：类型、准确范围标识、版本切换、举报风险 */}
+      {/* 头部：类型、准确范围标识、版本切换、作者版本操作、举报风险 */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -588,25 +992,87 @@ export function WorkDetailPanel({
             </Badge>
           )}
 
-          {onReportRisk ? (
-            <Button variant="ghost" size="sm" touch onClick={onReportRisk}>
-              <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>举报风险</span>
-            </Button>
-          ) : (
-            <Link
-              href={`/t/${encodeURIComponent(work.topicId)}#report`}
-              className="of-hover-surface inline-flex min-h-[40px] items-center gap-1 rounded-[var(--radius-control)] px-2.5 text-[13px] text-[var(--muted)] sm:min-h-[32px]"
+          {canAuthorSubmitDraft ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              touch
+              onClick={() => {
+                setSubmitRightsConfirmed(false);
+                setSubmitDraftOpen(true);
+              }}
             >
-              <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>举报风险</span>
-            </Link>
-          )}
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>提交审核</span>
+            </Button>
+          ) : null}
+
+          {canAuthorCreateVersion ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              touch
+              onClick={() => setVersionDialogOpen(true)}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{activeVersion.reviewState === "rejected" ? "修订重提" : "新建版本"}</span>
+            </Button>
+          ) : null}
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            touch
+            onClick={handleReportButtonClick}
+          >
+            <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>举报风险</span>
+          </Button>
         </div>
       </div>
 
-      {/* 体验区：严格封面先行 + 点击才加载 */}
-      {!workRuntimeEnabled ? (
+      {/* 已提审锁定提示或举报回执条 */}
+      {activeVersion.reviewState === "submitted" && canAuthorCreateVersion ? (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2 text-[12px] leading-5 text-[var(--muted)]"
+        >
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            当前所选版本（{activeVersion.label}）正处于待审状态，快照已锁定不可原地编辑；如需修改请点击「新建版本」。
+          </span>
+        </div>
+      ) : null}
+
+      {reportReceipt && !reportDialogOpen ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--op-border)] bg-[var(--op-bg)] px-3.5 py-2 text-[12.5px] text-[var(--op-text)]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {reportReceipt.duplicate
+                ? `你已举报过 ${reportReceipt.versionLabel} 版本，我们将继续跟进`
+                : `已提交 ${reportReceipt.versionLabel} 版本风险举报`}
+              （<strong className="of-num">案件 #{reportReceipt.caseId}</strong>）
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setReportReceipt(null)}
+            className="text-[12px] text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+          >
+            知道了
+          </button>
+        </div>
+      ) : null}
+
+      {/* 体验区：严格封面先行 + 点击前 fail-closed 许可校验 + 切回前台前重新校验 */}
+      {!workRuntimeEnabled && !isExternalWeb ? (
         <div
           role="note"
           className="flex items-start gap-2 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3.5 text-[13px] leading-6 text-[var(--warn-text)]"
@@ -614,23 +1080,40 @@ export function WorkDetailPanel({
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>站内体验运行已全局暂停，下方作品说明与社区讨论仍可正常浏览。</span>
         </div>
-      ) : work.displayStatus !== "published" || !versionIsApproved || moduleDisabled || !serverAllowsRun || runtimeHaltedReason ? (
+      ) : !baseRunnableEligible || runtimeHaltedReason ? (
         <div
           role="note"
-          className="flex items-start gap-2 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3.5 text-[13px] leading-6 text-[var(--warn-text)]"
+          className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3.5 text-[13px] leading-6 text-[var(--warn-text)] sm:flex-row sm:items-center sm:justify-between"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            {runtimeHaltedReason
-              ? runtimeHaltedReason
-              : moduleDisabled
-                ? `该受控模块当前已停用${work.moduleControl?.reason ? `：${work.moduleControl.reason}` : ""}，下方讨论仍保持可读。`
-                : activeVersion.revokedAt
-                  ? `该版本（${activeVersion.label}）已被撤销运行入口${activeVersion.revokedReason ? `：${activeVersion.revokedReason}` : ""}。文字记录与历史讨论保持可读。`
-                  : work.displayStatus === "paused" || work.displayStatus === "disabled"
-                    ? `该作品运行入口当前已暂停${work.disabledReason ? `：${work.disabledReason}` : ""}，讨论区保持正常开放。`
-                    : `该版本（${activeVersion.label}）尚未通过公开运行审核，当前仅展示文字信息。`}
-          </span>
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {runtimeHaltedReason
+                ? runtimeHaltedReason
+                : moduleDisabled
+                  ? `该受控模块当前已停用${work.moduleControl?.reason ? `：${work.moduleControl.reason}` : ""}，下方讨论仍保持可读。`
+                  : activeVersion.revokedAt
+                    ? `该版本（${activeVersion.label}）已被撤销运行入口${activeVersion.revokedReason ? `：${activeVersion.revokedReason}` : ""}。文字记录与历史讨论保持可读。`
+                    : work.displayStatus === "paused" || work.displayStatus === "disabled"
+                      ? `该作品运行入口当前已暂停${work.disabledReason ? `：${work.disabledReason}` : ""}，讨论区保持正常开放。`
+                      : `该版本（${activeVersion.label}）尚未通过公开运行审核，当前仅展示文字信息。`}
+            </span>
+          </div>
+          {runtimeHaltedReason && baseRunnableEligible ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              touch
+              loading={checkingRuntime}
+              loadingLabel="正在校验…"
+              onClick={() => void verifyAndLaunchVersion(activeVersion.id)}
+              className="shrink-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>重新校验并恢复</span>
+            </Button>
+          ) : null}
         </div>
       ) : activeVersion.delivery === "external_web" ? (
         <div className="space-y-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] p-4">
@@ -669,11 +1152,21 @@ export function WorkDetailPanel({
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
             </Link>
           ) : (
-            <p className="m-0 text-[13px] text-[var(--muted)]">该外部链接当前暂不可用。</p>
+            <p className="m-0 text-[13px] text-[var(--muted)]">
+              外部入口当前暂不可用，请刷新重试或查看停用说明。
+            </p>
           )}
         </div>
       ) : canLaunchInteractive ? (
-        isLaunched ? (
+        suspendedForResume && launchedVersionId === activeVersion.id ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="of-panel px-4 py-6 text-center text-[13px] text-[var(--muted)]"
+          >
+            正在重新校验运行许可，确认有效后恢复体验模块…
+          </div>
+        ) : isLaunched ? (
           renderInteractiveModule()
         ) : (
           <div className="flex flex-col gap-4 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -693,14 +1186,17 @@ export function WorkDetailPanel({
                   {activeVersion.moduleKey ? ` · ${MODULE_KEY_LABELS[activeVersion.moduleKey]}` : ""}
                 </p>
                 <p className="m-0 text-[13px] leading-5 text-[var(--muted)]">
-                  为节省首屏带宽，体验模块不会在进入页面时自动加载或运行。点击「启动体验」后再按需载入。
+                  为节省首屏带宽，体验模块不会在进入页面时自动加载或运行。点击「启动体验」核验运行许可后按需载入。
                 </p>
               </div>
             </div>
             <Button
               variant="primary"
               touch
-              onClick={() => setLaunchedVersionId(activeVersion.id)}
+              loading={checkingRuntime}
+              loadingLabel="正在校验许可…"
+              disabled={checkingRuntime}
+              onClick={() => void verifyAndLaunchVersion(activeVersion.id)}
               className="shrink-0 sm:min-w-[128px]"
             >
               <Play className="h-4 w-4" aria-hidden="true" />
@@ -779,12 +1275,7 @@ export function WorkDetailPanel({
               variant="ghost"
               size="sm"
               touch
-              onClick={() =>
-                setRecordsByWork((prev) => ({
-                  ...prev,
-                  [work.id]: [],
-                }))
-              }
+              onClick={handleClearRecords}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>清空记录</span>
@@ -818,7 +1309,8 @@ export function WorkDetailPanel({
                         variant="secondary"
                         size="sm"
                         touch
-                        onClick={() => handleRestore(rec)}
+                        disabled={checkingRuntime}
+                        onClick={() => void handleRestore(rec)}
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>还原参数</span>
@@ -844,6 +1336,198 @@ export function WorkDetailPanel({
             </p>
           ) : null}
         </div>
+      ) : null}
+
+      {/* 作品版本风险举报弹窗（绑定当前所选版本） */}
+      <Dialog
+        open={reportDialogOpen}
+        onOpenChange={(next) => {
+          if (reportBusy) return;
+          setReportDialogOpen(next);
+        }}
+        title="举报作品风险"
+        description="举报将精确关联当前所选版本快照，仅治理团队可见，不会向被举报方公开你的身份。"
+        footer={
+          reportReceipt ? (
+            <Button variant="primary" onClick={() => setReportDialogOpen(false)}>
+              关闭
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                disabled={reportBusy}
+                onClick={() => setReportDialogOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                loading={reportBusy}
+                loadingLabel="正在提交…"
+                onClick={() => void handleSubmitWorkReport()}
+              >
+                提交举报
+              </Button>
+            </>
+          )
+        }
+      >
+        {reportReceipt ? (
+          <div className="space-y-3 text-[14px] text-[var(--text)]">
+            <div className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--op-border)] bg-[var(--op-bg)] p-3.5 text-[var(--op-text)]">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <div className="font-semibold">
+                  {reportReceipt.duplicate ? "你已举报过该版本" : "举报已提交"}
+                </div>
+                <p className="m-0 text-[13px] leading-5">
+                  举报对象：{reportReceipt.versionLabel} 版本
+                </p>
+                <p className="of-num m-0 text-[13px] leading-5 font-medium">
+                  回执号：案件 #{reportReceipt.caseId}
+                </p>
+                <p className="m-0 text-[12px] text-[var(--muted)]">
+                  {reportReceipt.duplicate
+                    ? "系统已关联同一未结案件，无需重复提交，治理团队将继续跟进处理。"
+                    : "感谢协助维护社区安全，版主或管理员将尽快核查该版本。"}
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-[13px] text-[var(--text)]">
+              <div className="font-medium">
+                举报对象：{activeVersion.label} 版本
+              </div>
+              {workTitle ? (
+                <div className="mt-0.5 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                  所属作品：{workTitle}
+                </div>
+              ) : null}
+            </div>
+
+            <Field label="举报原因" required id={`work-report-reason-${activeVersion.id}`}>
+              {(controlProps) => (
+                <Select
+                  {...controlProps}
+                  value={reportReason}
+                  disabled={reportBusy}
+                  onChange={(e) => setReportReason(e.target.value as WorkReportReason)}
+                >
+                  <option value="sensitive">安全风险 / 恶意诱导 / 违规内容</option>
+                  <option value="copyright">抄袭 / 侵权 / 盗用作品</option>
+                  <option value="spam">垃圾广告 / 虚假宣传</option>
+                  <option value="harassment">人身攻击 / 骚扰</option>
+                  <option value="off_topic">与作品描述严重不符</option>
+                  <option value="cheating">作弊 / 刷数据 / 诱导裂变</option>
+                  <option value="other">其他风险原因</option>
+                </Select>
+              )}
+            </Field>
+
+            <Field
+              label="补充说明（可选）"
+              hint="最多 500 字，建议说明具体复现步骤或风险位置"
+              id={`work-report-detail-${activeVersion.id}`}
+            >
+              {(controlProps) => (
+                <Textarea
+                  {...controlProps}
+                  rows={3}
+                  maxLength={500}
+                  disabled={reportBusy}
+                  value={reportDetail}
+                  onChange={(e) => setReportDetail(e.target.value)}
+                  placeholder="请描述你在该版本中发现的风险线索、异常跳转或违规内容…"
+                />
+              )}
+            </Field>
+
+            {reportError ? (
+              <p role="alert" className="m-0 text-[12.5px] text-[var(--danger)]">
+                {reportError}
+              </p>
+            ) : null}
+          </div>
+        )}
+      </Dialog>
+
+      {/* 作者新建版本 / 修订重提弹窗 */}
+      {canAuthorCreateVersion ? (
+        <WorkVersionDialog
+          open={versionDialogOpen}
+          onOpenChange={setVersionDialogOpen}
+          workId={work.id}
+          workKind={work.kind}
+          workTitle={workTitle || activeVersion.tagline || "当前作品"}
+          baseVersion={activeVersion}
+          existingLabels={work.versions.map((v) => v.label)}
+          adoptedFeedbacks={adoptedFeedbacks}
+          rejectionReason={
+            activeVersion.reviewState === "rejected" ? activeVersion.reviewReason : null
+          }
+          imageUploadEnabled={workImageUploadEnabled}
+          mode={activeVersion.reviewState === "rejected" ? "revise_rejected" : "create"}
+        />
+      ) : null}
+
+      {/* 作者提交当前草稿版本审核弹窗 */}
+      {canAuthorSubmitDraft ? (
+        <Dialog
+          open={submitDraftOpen}
+          onOpenChange={(next) => {
+            if (submitDraftBusy) return;
+            setSubmitDraftOpen(next);
+          }}
+          title={`提交 ${activeVersion.label} 版本审核`}
+          description="提交后该版本快照将锁定为待审状态，审核通过后才会替换作品公开版本。"
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                disabled={submitDraftBusy}
+                onClick={() => setSubmitDraftOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                loading={submitDraftBusy}
+                loadingLabel="正在提交…"
+                disabled={!submitRightsConfirmed}
+                onClick={() => void handleSubmitActiveDraft()}
+              >
+                确认提交审核
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-[13px] text-[var(--text)]">
+            <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] p-3 space-y-1">
+              <div className="font-medium">
+                {workTitle || activeVersion.tagline} · {activeVersion.label}
+              </div>
+              <div className="text-[var(--muted)]">
+                体验方式：{WORK_DELIVERY_LABELS[activeVersion.delivery]}
+                {activeVersion.moduleKey ? `（${MODULE_KEY_LABELS[activeVersion.moduleKey]}）` : ""}
+              </div>
+            </div>
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 leading-5">
+              <input
+                type="checkbox"
+                checked={submitRightsConfirmed}
+                disabled={submitDraftBusy}
+                onChange={(e) => setSubmitRightsConfirmed(e.target.checked)}
+                className="mt-1 h-4 w-4 shrink-0 accent-[var(--accent)]"
+              />
+              <span>
+                我确认有权展示本版本介绍、图片素材与外部链接，并已如实说明数据去向与运行限制。
+              </span>
+            </label>
+          </div>
+        </Dialog>
       ) : null}
     </section>
   );

@@ -26,6 +26,7 @@ import {
   User,
 } from "lucide-react";
 import { SiteBrand, type SiteBrandProps } from "@/ui/brand/SiteBrand";
+import { clearCsrfCache } from "@/ui/forum/api-client";
 import { buttonClasses, Dropdown, LevelBadge, type DropdownItem } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
 import { useAppearance } from "./AppearanceProvider";
@@ -342,6 +343,7 @@ export function SiteHeader({
         body: "{}",
       });
       if (res.ok) {
+        clearCsrfCache();
         router.push("/");
         router.refresh();
       }

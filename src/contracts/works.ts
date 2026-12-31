@@ -150,7 +150,7 @@ export const CommentExperienceSchema = z.discriminatedUnion("kind", [
 ]);
 export type CommentExperienceInput = z.infer<typeof CommentExperienceSchema>;
 
-/** 主题内可选作品草稿（附在 POST /api/topics） */
+/** 主题内可选作品草稿（附在 POST /api/topics，提交态严格校验） */
 export const TopicWorkDraftInputSchema = z.strictObject({
   kind: WorkKindSchema,
   label: z.string().trim().min(1).max(32),
@@ -170,6 +170,27 @@ export const TopicWorkDraftInputSchema = z.strictObject({
   rightsConfirmed: z.boolean().optional(),
 });
 export type TopicWorkDraftInput = z.infer<typeof TopicWorkDraftInputSchema>;
+
+/** 主题草稿保存态宽松 schema（允许 label/tagline 暂空，刷新恢复不丢表单配置） */
+export const TopicWorkDraftPartialSchema = z.strictObject({
+  kind: WorkKindSchema,
+  label: z.string().max(32).optional(),
+  tagline: z.string().max(120).optional(),
+  ask: z.string().max(200).optional(),
+  changeNote: z.string().max(400).optional(),
+  privacyNote: z.string().max(300).optional(),
+  runtimeNote: z.string().max(300).optional(),
+  delivery: WorkDeliverySchema,
+  moduleKey: ControlledModuleKeySchema.nullable().optional(),
+  externalUrl: z.string().max(2048).nullable().optional(),
+  externalRequiresLogin: z.boolean().optional(),
+  manifest: WorkManifestSchema.optional(),
+  coverAssetId: DecimalIdSchema.nullable().optional(),
+  coverAlt: z.string().max(120).optional(),
+  mediaAssetIds: z.array(DecimalIdSchema).max(9).optional(),
+  rightsConfirmed: z.boolean().optional(),
+});
+export type TopicWorkDraftPartial = z.infer<typeof TopicWorkDraftPartialSchema>;
 
 export const CreateWorkVersionRequestSchema = z.strictObject({
   label: z.string().trim().min(1).max(32),

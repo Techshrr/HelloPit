@@ -107,7 +107,8 @@ export function proxy(request: NextRequest): NextResponse {
   }
   if (exitNonce) {
     response.headers.set("Cache-Control", "private, no-store");
-    response.headers.set("Referrer-Policy", "no-referrer");
+    // 确认页须用 same-origin 以便同源表单 POST /continue 与举报请求携带真实 Origin（/continue 303 响应仍保持 no-referrer）
+    response.headers.set("Referrer-Policy", "same-origin");
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     response.headers.set("X-Content-Type-Options", "nosniff");
     response.headers.set(

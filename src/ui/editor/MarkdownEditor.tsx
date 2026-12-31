@@ -35,6 +35,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
+import type { TopicWorkDraftPartial } from "@/contracts/works";
 import {
   apiRequest,
   clearCsrfCache,
@@ -69,6 +70,11 @@ export interface MarkdownEditorProps {
   draftTitle?: string;
   draftCategoryId?: string;
   draftTagIds?: string[];
+  /** 可选扩展草稿载荷（发帖模式与作品草稿配置） */
+  extraDraftPayload?: {
+    publishMode?: "discussion" | "work";
+    workDraft?: TopicWorkDraftPartial | null;
+  };
   minLength?: number;
   maxLength?: number;
   placeholder?: string;
@@ -231,6 +237,7 @@ export function MarkdownEditor({
   draftTitle,
   draftCategoryId,
   draftTagIds,
+  extraDraftPayload,
   minLength = 1,
   maxLength = 50_000,
   placeholder = "支持 Markdown 排版、代码块、数学公式、Mermaid 图表与图片粘贴上传…",
@@ -284,6 +291,11 @@ export function MarkdownEditor({
   const previewSeqRef = React.useRef(0);
   const previewAbortRef = React.useRef<AbortController | null>(null);
   const lastSavedJsonRef = React.useRef<string>("");
+  const extraDraftPayloadJson = React.useMemo(
+    () => (extraDraftPayload ? JSON.stringify(extraDraftPayload) : ""),
+    [extraDraftPayload],
+  );
+  const initialExtraDraftJsonRef = React.useRef<string>(extraDraftPayloadJson);
   const savedSelectionRef = React.useRef<{ start: number; end: number; scrollTop: number } | null>(
     null,
   );
@@ -455,13 +467,30 @@ export function MarkdownEditor({
           ...(draftTagIds && draftTagIds.length > 0 ? { tagIds: draftTagIds.slice(0, 3) } : {}),
           ...(assetIds.length > 0 ? { assetIds } : {}),
           aiAssisted,
+          ...(extraDraftPayload?.publishMode !== undefined
+            ? { publishMode: extraDraftPayload.publishMode }
+            : {}),
+          ...(extraDraftPayload?.workDraft !== undefined
+            ? { workDraft: extraDraftPayload.workDraft }
+            : {}),
           baseVersion: versionToUse,
         },
       };
 
       const encoded = JSON.stringify(snapshotPayload);
       if (overrideVersion === undefined && encoded === lastSavedJsonRef.current) return;
-      if (body.length === 0 && !(draftTitle && draftTitle.trim())) return;
+      const hasWorkDraftContent =
+        extraDraftPayload?.publishMode === "work" || Boolean(extraDraftPayload?.workDraft);
+      const isModeSwitchOnExistingDraft =
+        versionToUse > 0 && extraDraftPayload?.publishMode !== undefined;
+      if (
+        body.length === 0 &&
+        !(draftTitle && draftTitle.trim()) &&
+        !hasWorkDraftContent &&
+        !isModeSwitchOnExistingDraft
+      ) {
+        return;
+      }
 
       setSaveState({ status: "saving" });
       const res = await apiRequest<{ id: string; version: number; status: string }>(
@@ -519,12 +548,14 @@ export function MarkdownEditor({
       draftTitle,
       draftVersion,
       enableAutosave,
+      extraDraftPayload,
     ],
   );
 
   React.useEffect(() => {
-    if (!enableAutosave) return;
-    if (!dirty && !body) return;
+    if (!enableAutosave || submitting) return;
+    const extraChanged = extraDraftPayloadJson !== initialExtraDraftJsonRef.current;
+    if (!dirty && !extraChanged) return;
     if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = window.setTimeout(() => {
       void saveDraftNow();
@@ -539,7 +570,9 @@ export function MarkdownEditor({
     draftTitle,
     draftCategoryId,
     draftTagIds,
+    extraDraftPayloadJson,
     dirty,
+    submitting,
     enableAutosave,
     saveDraftNow,
   ]);

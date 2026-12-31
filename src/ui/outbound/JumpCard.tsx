@@ -61,6 +61,7 @@ export interface JumpCardProps {
   csrfToken?: string;
   challenge?: string;
   sourceUnavailableMessage?: string;
+  workNotice?: string;
   isLoggedIn?: boolean;
   contactEmail?: string;
 }
@@ -75,6 +76,7 @@ export function JumpCard({
   csrfToken,
   challenge,
   sourceUnavailableMessage,
+  workNotice,
   isLoggedIn = false,
   contactEmail,
 }: JumpCardProps) {
@@ -175,6 +177,17 @@ export function JumpCard({
               限制原因：{classification.reason}
             </div>
           )}
+
+          {/* 作品版本离站风险提醒（仅 ready 状态展示，无 JS 可用，不泄旧目标） */}
+          {isReady && workNotice ? (
+            <div
+              role="note"
+              className="flex items-start gap-2 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-2.5 text-[13px] leading-5 text-[var(--warn-text)]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+              <span>{workNotice}</span>
+            </div>
+          ) : null}
 
           {/* 警告原因列表（HTTP 明文 / IDN / 短链 / 规则警示，可同时展示多项） */}
           {isWarn && classification.reasons.length > 0 ? (

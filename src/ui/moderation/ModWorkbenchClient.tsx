@@ -150,6 +150,7 @@ const CASE_KIND_ZH: Record<string, string> = {
   report_comment: "评论举报",
   report_user: "用户举报",
   report_giveaway: "抽奖举报",
+  report_work_version: "作品版本风险",
   invite_review: "候补邀请审核",
   topic_request: "楼主管理申请",
 };
@@ -182,10 +183,13 @@ function labelStatus(status: string, fallback?: string): string {
 interface CaseDetailView {
   id: string;
   kind: string;
+  resourceId?: string;
   targetType: string;
   topicId: string | null;
   topicTitle: string | null;
   commentFloor: number | null;
+  workId?: string | null;
+  workVersionLabel?: string | null;
   categoryId: string | null;
   assigneeId: string | null;
   leaseUntil: string | null;
@@ -647,6 +651,7 @@ export function ModWorkbenchClient({
                       <Badge tone={item.kind?.startsWith("report_") ? "danger" : "link"}>
                         {labelKind(item.kind, item.kindLabel)}
                       </Badge>
+                      {item.workVersionLabel ? <Badge tone="neutral">{item.workVersionLabel}</Badge> : null}
                       {item.categoryName ? <Badge tone="neutral">{item.categoryName}</Badge> : null}
                       <Badge tone={item.status === "claimed" ? "warn" : item.status === "appealed" ? "danger" : "neutral"}>
                         {labelStatus(item.status, item.statusLabel)}
@@ -837,20 +842,38 @@ export function ModWorkbenchClient({
                   {" · 范围："}
                   {activeScope?.categoryName ?? "所属辖区"}
                   {" · 影响对象："}
-                  {selectedCase.commentFloor
-                    ? `回复 #${selectedCase.commentFloor} 楼`
-                    : selectedCase.topicTitle
-                      ? `主题《${selectedCase.topicTitle}》`
-                      : `案件 #${selectedCase.id}`}
+                  {selectedCase.kind === "report_work_version"
+                    ? `作品版本 ${selectedCase.workVersionLabel ?? (selectedCase.resourceId ? `#${selectedCase.resourceId}` : `#${selectedCase.id}`)}`
+                    : selectedCase.commentFloor
+                      ? `回复 #${selectedCase.commentFloor} 楼`
+                      : selectedCase.topicTitle
+                        ? `主题《${selectedCase.topicTitle}》`
+                        : `案件 #${selectedCase.id}`}
                 </div>
-                {selectedCase.topicId ? (
-                  <Link
-                    href={`/t/${selectedCase.topicId}${selectedCase.commentFloor ? `#floor-${selectedCase.commentFloor}` : ""}`}
-                    className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"
-                  >
-                    查看原帖{selectedCase.commentFloor ? ` #${selectedCase.commentFloor} 楼` : ""}
-                  </Link>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-3">
+                  {selectedCase.topicId ? (
+                    <Link
+                      href={
+                        selectedCase.kind === "report_work_version" && selectedCase.workVersionLabel
+                          ? `/t/${selectedCase.topicId}?version=${encodeURIComponent(selectedCase.workVersionLabel)}`
+                          : `/t/${selectedCase.topicId}${selectedCase.commentFloor ? `#floor-${selectedCase.commentFloor}` : ""}`
+                      }
+                      className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"
+                    >
+                      {selectedCase.kind === "report_work_version" && selectedCase.workVersionLabel
+                        ? `查看对应作品版本（${selectedCase.workVersionLabel}）`
+                        : `查看原帖${selectedCase.commentFloor ? ` #${selectedCase.commentFloor} 楼` : ""}`}
+                    </Link>
+                  ) : null}
+                  {selectedCase.kind === "report_work_version" ? (
+                    <Link
+                      href="/admin/works"
+                      className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"
+                    >
+                      前往作品管理停用控制 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                </div>
               </div>
 
               {selectedCase.needsRecusal ? (

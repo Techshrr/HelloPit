@@ -182,6 +182,9 @@ export default async function WorksPage({
   }
 
   const pagination = resolvePaginationState({ page, pageSize: PAGE_SIZE, total });
+  const isUnfilteredEmpty =
+    !dbUnavailable && !pagination.isOutOfRange && !hasFilters && rows.length === 0;
+  const showHeaderSamplesLink = samplesEnabled && !isUnfilteredEmpty;
 
   return (
     <AppFrame
@@ -223,7 +226,7 @@ export default async function WorksPage({
                   <Compass className="h-4 w-4" aria-hidden="true" />
                   <span>发现</span>
                 </Link>
-                {samplesEnabled ? (
+                {showHeaderSamplesLink ? (
                   <Link
                     href="/samples"
                     className={buttonClasses({ variant: "secondary", size: "sm", touch: true })}

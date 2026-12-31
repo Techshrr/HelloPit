@@ -26,6 +26,7 @@ export {
   getTopicForEdit,
   listMyDrafts,
   listTopicsForBoard,
+  locateCommentPage,
 } from "./topics";
 
 export type {
@@ -37,6 +38,7 @@ export type {
   FloorEntry,
   FloorPlaceholderItem,
   FloorSummaryCard,
+  LocateCommentPageResult,
   ModeratorDirectoryEntry,
   PageParseResult,
   TagItem,

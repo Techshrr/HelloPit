@@ -145,7 +145,7 @@ export function TopicListView({
     <div className="of-panel overflow-hidden">
       {headerSlot}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3.5 sm:px-5">
-        <nav aria-label="主题排序" className="flex min-w-0 items-center gap-3.5 overflow-x-auto sm:gap-6">
+        <nav aria-label="主题排序" className="flex min-w-0 items-center gap-3.5 overflow-x-auto overflow-y-hidden sm:gap-6">
           {BOARD_SORT_OPTIONS.map((opt) => {
             const isCurrent = sort === opt.key;
             const sp = new URLSearchParams();
@@ -163,7 +163,7 @@ export function TopicListView({
                 href={href}
                 aria-current={isCurrent ? "page" : undefined}
                 className={cn(
-                  "-mb-px inline-flex min-h-[40px] items-center border-b-2 py-2 text-[14px] whitespace-nowrap sm:min-h-0 sm:py-2.5",
+                  "inline-flex min-h-[40px] items-center border-b-2 py-2 text-[14px] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--focus)] focus-visible:outline-offset-[-2px] sm:min-h-0 sm:py-2.5",
                   isCurrent
                     ? "border-[var(--accent)] font-semibold text-[var(--text)]"
                     : "border-transparent text-[var(--muted)] of-hover-link",

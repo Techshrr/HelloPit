@@ -12,7 +12,11 @@ import {
   Pin,
   Sparkles,
 } from "lucide-react";
-import { getTopicDetailView, parseStrictPageParam } from "@/modules/community-read";
+import { getAppPool } from "@/db/client";
+import { redirect } from "next/navigation";
+import { parseCodeCiteToken } from "@/lib/code-cite";
+import { ensureHtmlAnchorScope } from "@/modules/community/render";
+import { getTopicDetailView, locateCommentPage, parseStrictPageParam } from "@/modules/community-read";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { AppFrame } from "@/ui/layout/AppFrame";
 import { DetailShell } from "@/ui/layout/DetailShell";
@@ -128,6 +132,33 @@ export default async function TopicDetailPage({
   const pageParsed = parseStrictPageParam(sp.page);
   const onlyOpRaw = Array.isArray(sp.only_op) ? sp.only_op[0] : sp.only_op;
   const onlyOp = onlyOpRaw === "1";
+  const citeRaw = Array.isArray(sp.cite) ? sp.cite[0] : sp.cite;
+  const citeParam = typeof citeRaw === "string" && citeRaw.trim() ? citeRaw.trim().slice(0, 160) : null;
+  const parsedCite = parseCodeCiteToken(citeParam);
+  let citeUnavailableNotice: string | null = null;
+
+  if (parsedCite && parsedCite.kind === "c") {
+    const located = await locateCommentPage({
+      topicId: id,
+      commentId: parsedCite.contentId,
+      onlyOp,
+      viewerId: auth?.user.id ?? null,
+      viewerRole: auth?.user.role ?? null,
+    });
+    if (located.status === "unavailable") {
+      citeUnavailableNotice = "所引用的回复已删除、隐藏、被屏蔽或你无权查看，无法定位或展示原文。";
+    } else if (pageParsed.ok && located.page !== pageParsed.page) {
+      const targetSp = new URLSearchParams();
+      if (located.page > 1) targetSp.set("page", String(located.page));
+      if (onlyOp) targetSp.set("only_op", "1");
+      if (citeParam) targetSp.set("cite", citeParam);
+      redirect(`/t/${encodeURIComponent(id)}?${targetSp.toString()}#code-${citeParam}`);
+    }
+  } else if (parsedCite && parsedCite.kind === "t" && parsedCite.contentId !== id) {
+    citeUnavailableNotice = "该代码引用指向其他主题，未在当前页面自动定位。";
+  } else if (citeParam && !parsedCite) {
+    citeUnavailableNotice = "该代码引用链接格式无效或缺少来源标识，无法可靠确认归属原楼。";
+  }
 
   if (!pageParsed.ok) {
     return (
@@ -244,6 +275,10 @@ export default async function TopicDetailPage({
       listExperiencesForComments(visibleCommentIds).catch(() => new Map()),
     ]);
 
+  if (parsedCite && parsedCite.kind === "u" && !topicUpdates.some((u) => u.id === parsedCite.contentId)) {
+    citeUnavailableNotice = "所引用的楼主追加说明不存在、已删除或不可见，无法定位原文。";
+  }
+
   const feedbackByCommentId = new Map<string, CommentFeedbackData>();
   if (workDetailRaw) {
     const versionLabelMap = new Map(workDetailRaw.versions.map((v) => [v.id, v.label]));
@@ -284,6 +319,8 @@ export default async function TopicDetailPage({
         allowedActions: {
           canRun: workDetailRaw.allowedActions.canRun,
           canOpenExternal: workDetailRaw.allowedActions.canOpenExternal,
+          canCreateVersion: workDetailRaw.allowedActions.canCreateVersion,
+          canSubmitVersion: workDetailRaw.allowedActions.canSubmitVersion,
         },
         moduleControl: workDetailRaw.moduleControl,
         badges: workDetailRaw.badges,
@@ -298,6 +335,7 @@ export default async function TopicDetailPage({
           delivery: v.delivery,
           moduleKey: v.moduleKey,
           externalUrl: v.externalUrl,
+          externalJumpRef: v.externalJumpRef ?? null,
           externalHostAscii: v.externalHostAscii,
           externalRequiresLogin: v.externalRequiresLogin,
           externalVerifiedAt: v.externalVerifiedAt,
@@ -316,12 +354,77 @@ export default async function TopicDetailPage({
           coverAlt: v.coverAlt,
           mediaAssetIds: v.mediaAssetIds,
           reviewState: v.reviewState,
+          reviewReason: v.reviewReason ?? null,
+          version: v.version ?? 1,
           revokedAt: v.revokedAt,
           revokedReason: v.revokedReason,
           publishedAt: v.publishedAt,
         })),
       }
     : null;
+
+  let adoptedFeedbackOptions: Array<{
+    id: string;
+    commentId: string;
+    authorState: "adopted" | "planned" | "deferred";
+    authorNote?: string;
+    excerpt: string;
+    authorName?: string;
+    floor?: number | null;
+    originVersionLabel?: string | null;
+  }> = [];
+  if (workDetailRaw && feedbackByCommentId.size > 0) {
+    const fbEntries = [...feedbackByCommentId.values()].filter(
+      (fb) => fb.authorState === "adopted" || fb.authorState === "planned",
+    );
+    const fbCommentIds = fbEntries.map((fb) => fb.commentId);
+    const fbMetaByComment = new Map<string, { floor: number | null; authorName: string; excerpt: string }>();
+    if (fbCommentIds.length > 0 && process.env.DATABASE_URL?.trim()) {
+      try {
+        const cmRes = await getAppPool().query<{
+          id: string;
+          floor: string | null;
+          author_name: string;
+          body_md: string;
+        }>(
+          `SELECT c."id"::text, c."floor"::text, u."display_name" AS author_name, c."body_md"
+           FROM "comments" c
+           INNER JOIN "users" u ON u."id" = c."author_id"
+           WHERE c."id" = ANY($1::bigint[]) AND c."status" = 'published'`,
+          [fbCommentIds],
+        );
+        for (const r of cmRes.rows) {
+          fbMetaByComment.set(r.id, {
+            floor: r.floor ? Number(r.floor) : null,
+            authorName: r.author_name,
+            excerpt: r.body_md.replace(/\s+/g, " ").trim().slice(0, 96),
+          });
+        }
+      } catch {
+        // 回退使用本页可见楼层摘要
+      }
+    }
+    adoptedFeedbackOptions = fbEntries.map((fb) => {
+      const meta = fbMetaByComment.get(fb.commentId);
+      const matchedFloor = topic.floors.find((f) => f.available && f.id === fb.commentId);
+      return {
+        id: fb.id,
+        commentId: fb.commentId,
+        floor: meta?.floor ?? (matchedFloor?.available ? matchedFloor.floor : null),
+        authorName: meta?.authorName ?? (matchedFloor?.available ? matchedFloor.author.displayName : undefined),
+        authorState: fb.authorState,
+        authorNote: fb.authorNote || undefined,
+        originVersionLabel: fb.originVersionLabel,
+        excerpt:
+          meta?.excerpt ||
+          (matchedFloor?.available ? matchedFloor.bodyMd.replace(/\s+/g, " ").trim().slice(0, 96) : "") ||
+          fb.authorNote ||
+          `反馈 #${fb.id}`,
+      };
+    });
+  }
+  const workImageUploadEnabled =
+    worksEnabled && Boolean(brand.config.features.workSubmissions) && Boolean(brand.config.features.workImageUpload);
 
   const myParticipation =
     activeGiveaway && actorForRoles
@@ -402,6 +505,31 @@ export default async function TopicDetailPage({
         {topic.status === "pending_review" ? (
           <div className="rounded-[var(--radius-panel)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[14px] text-[var(--warn-text)]">
             当前主题处于审核中，仅你本人可见，审核通过后将对全站公开。
+          </div>
+        ) : null}
+
+        {citeUnavailableNotice ? (
+          <div
+            role="status"
+            className="rounded-[var(--radius-panel)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[14px] text-[var(--warn-text)]"
+          >
+            {citeUnavailableNotice}
+          </div>
+        ) : null}
+
+        {auth &&
+        typeof topic.viewerLastReadFloor === "number" &&
+        topic.viewerLastReadFloor > 0 &&
+        topic.floors.length > 0 &&
+        topic.viewerLastReadFloor > (topic.floors[topic.floors.length - 1]?.floor ?? 0) ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--op-border)] bg-[var(--op-bg)] px-4 py-2.5 text-[13px] text-[var(--op-text)]">
+            <span>上次看到 #{topic.viewerLastReadFloor} 楼</span>
+            <Link
+              href={`${basePath}${Math.max(1, Math.ceil(topic.viewerLastReadFloor / topic.pageSize)) > 1 ? `?page=${Math.max(1, Math.ceil(topic.viewerLastReadFloor / topic.pageSize))}` : ""}#floor-${topic.viewerLastReadFloor}`}
+              className="font-medium text-[var(--link)] hover:underline"
+            >
+              继续阅读 →
+            </Link>
           </div>
         ) : null}
 
@@ -511,6 +639,7 @@ export default async function TopicDetailPage({
               revision={topic.version}
               html={topic.bodyHtml}
               markdown={topic.bodyMd}
+              citeParam={citeParam}
             />
           </div>
 
@@ -531,9 +660,13 @@ export default async function TopicDetailPage({
                     追加于 <time dateTime={upd.createdAt}>{upd.createdAt.slice(0, 16).replace("T", " ")}</time>
                   </div>
                   <ProseWithCopy
-                    html={upd.bodyHtml}
+                    html={ensureHtmlAnchorScope(upd.bodyHtml, `u-${upd.id}`)}
                     topicId={topic.id}
-                    revision={topic.version}
+                    sourceKind="u"
+                    sourceId={upd.id}
+                    revision={upd.version}
+                    enableLineCite
+                    citeParam={citeParam}
                   />
                 </div>
               ))}
@@ -586,6 +719,11 @@ export default async function TopicDetailPage({
                 typeof requestedVersionLabel === "string" ? requestedVersionLabel : null
               }
               workRuntimeEnabled={workRuntimeEnabled}
+              viewerId={auth?.user.id ?? null}
+              isAuthenticated={Boolean(auth)}
+              workTitle={topic.title}
+              adoptedFeedbacks={adoptedFeedbackOptions}
+              workImageUploadEnabled={workImageUploadEnabled}
             />
           ) : (
             <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--soft)] px-4 py-3 text-[13px] text-[var(--muted)]">
@@ -819,9 +957,14 @@ export default async function TopicDetailPage({
                     })()}
 
                     <ProseWithCopy
-                      html={entry.bodyHtml}
+                      html={ensureHtmlAnchorScope(entry.bodyHtml, `c-${entry.id}`)}
                       topicId={topic.id}
-                      revision={topic.version}
+                      sourceKind="c"
+                      sourceId={entry.id}
+                      floor={entry.floor}
+                      revision={entry.version}
+                      enableLineCite
+                      citeParam={citeParam}
                     />
 
                     {workPanelData && worksEnabled ? (
@@ -890,12 +1033,13 @@ export default async function TopicDetailPage({
         <ReplyComposerClient
           topicId={topic.id}
           isAuthenticated={Boolean(auth)}
+          viewerId={auth?.user.id ?? null}
           locked={topic.locked}
           registrationAvailable={brand.registrationAvailable}
         />
 
         {/* 返回原阅读位置 + 跨设备阅读进度追踪 */}
-        <ReadingReturnBar currentRevision={topic.version} />
+        <ReadingReturnBar currentRevision={topic.version} topicId={topic.id} />
         <TopicReadTracker
           topicId={topic.id}
           isAuthenticated={Boolean(auth)}

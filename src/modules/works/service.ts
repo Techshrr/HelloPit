@@ -18,6 +18,7 @@ import {
 } from "@/modules/community/runtime-settings";
 import type { AuthActor } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
+import { ensureWorkVersionOutboundRef } from "@/modules/outbound/service";
 import {
   EXTERNAL_SITE_WARNING_LABEL,
   UNVERIFIED_REPUTATION_LABEL,
@@ -690,6 +691,7 @@ export interface WorkVersionDetailDto {
   externalVerifiedAt: string | null;
   externalReputationStatus: string;
   externalGuard: WorkExternalGuardEvaluation | null;
+  externalJumpRef: string | null;
   version: number;
   createdAt: string;
 }
@@ -925,6 +927,36 @@ export async function getWorkDetail(params: {
       });
     }
 
+    let externalJumpRef: string | null = null;
+    if (
+      v.delivery === "external_web" &&
+      v.external_url &&
+      externalGuard?.allowed &&
+      work.display_status === "published" &&
+      v.review_state === "approved" &&
+      !v.revoked_at
+    ) {
+      try {
+        const rawAppUrl = params.appUrl ?? process.env.APP_URL ?? "http://127.0.0.1:3000";
+        let resolvedOrigin = "http://127.0.0.1:3000";
+        try {
+          resolvedOrigin = new URL(rawAppUrl).origin;
+        } catch {
+          resolvedOrigin = "http://127.0.0.1:3000";
+        }
+        const ensured = await ensureWorkVersionOutboundRef({
+          versionId: v.id,
+          rawUrl: v.external_url,
+          origin: resolvedOrigin,
+          now,
+        });
+        externalJumpRef = ensured.ref;
+      } catch {
+        // 严格 fail-closed：生成或查询绑定 ref 失败时返回 null，绝不回退通用 /jump?to=
+        externalJumpRef = null;
+      }
+    }
+
     const coverMeta = v.cover_asset_id ? mediaStatusMap.get(v.cover_asset_id) : undefined;
     const coverAccessible =
       coverMeta !== undefined &&
@@ -964,6 +996,7 @@ export async function getWorkDetail(params: {
       externalVerifiedAt: v.external_verified_at ? v.external_verified_at.toISOString() : null,
       externalReputationStatus: v.external_reputation_status,
       externalGuard,
+      externalJumpRef,
       version: Number(v.version),
       createdAt: v.created_at.toISOString(),
     });

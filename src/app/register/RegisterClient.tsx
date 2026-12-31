@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { GoogleOneTap, OAuthButtons, TurnstileWidget } from "@/ui/auth";
+import { clearCsrfCache } from "@/ui/forum/api-client";
 import { Button, buttonClasses, Field, Input } from "@/ui/primitives";
 
 export function RegisterClient({
@@ -230,6 +231,7 @@ export function RegisterClient({
         csrfToken={csrf}
         isAuthenticated={false}
         onRedirect={(target) => {
+          clearCsrfCache();
           router.push(target);
           router.refresh();
         }}

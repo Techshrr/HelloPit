@@ -36,6 +36,7 @@ export const POST = withApiHandler(
         const rendered = await renderMarkdown(parsed.body, {
           appUrl,
           isPreview: true,
+          scopePrefix: "preview",
         });
         return {
           html: rendered.html,

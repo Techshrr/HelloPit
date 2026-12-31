@@ -10,7 +10,7 @@ import {
   TrustedIconSchema,
   UsernameSchema,
 } from "./common";
-import { CommentExperienceSchema, TopicWorkDraftInputSchema } from "./works";
+import { CommentExperienceSchema, TopicWorkDraftInputSchema, TopicWorkDraftPartialSchema } from "./works";
 import { ParticipationSchema, JoinByReplySchema } from "./roles";
 
 export const ContentStatusSchema = z.enum([
@@ -35,6 +35,7 @@ export const ReportTargetTypeSchema = z.enum([
   "comment",
   "user",
   "giveaway",
+  "work_version",
 ]);
 export const ReportReasonSchema = z.enum([
   "spam",
@@ -54,7 +55,7 @@ export const EditorSignalsSchema = z.strictObject({
 });
 export type EditorSignals = z.infer<typeof EditorSignalsSchema>;
 
-/** 草稿内容（docs/13：baseVersion=0 为新增）。 */
+/** 草稿内容（docs/13：baseVersion=0 为新增；R5.1 增 publishMode/workDraft 持久化）。 */
 export const DraftContentSchema = z.strictObject({
   title: z.string().max(160).optional(),
   body: z.string().max(50_000).optional(),
@@ -62,6 +63,8 @@ export const DraftContentSchema = z.strictObject({
   tagIds: z.array(DecimalIdSchema).max(3).optional(),
   assetIds: z.array(DecimalIdSchema).max(20).optional(),
   aiAssisted: z.boolean().optional(),
+  publishMode: z.enum(["discussion", "work"]).optional(),
+  workDraft: TopicWorkDraftPartialSchema.nullable().optional(),
   baseVersion: z.number().int().min(0),
 });
 export type DraftContent = z.infer<typeof DraftContentSchema>;

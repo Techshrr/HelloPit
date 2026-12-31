@@ -6,10 +6,14 @@ import { useRouter } from "next/navigation";
 import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
 import { buttonClasses, useToast } from "@/ui/primitives";
+import { buildCodeCiteHref, codeCiteKindLabel, type CodeCiteKind } from "@/lib/code-cite";
 import { ExperienceCitationBar, type ExperienceSnapshot } from "@/ui/works";
 
 export interface CiteCodeEventDetail {
   topicId: string;
+  sourceKind?: CodeCiteKind;
+  sourceId?: string;
+  floor?: number | null;
   revision: number;
   blockIndex: number;
   startLine: number;
@@ -47,6 +51,7 @@ export function ReplyFloorButton({
 export function ReplyComposerClient({
   topicId,
   isAuthenticated,
+  viewerId = null,
   locked,
   registrationAvailable = false,
   parentId,
@@ -55,6 +60,7 @@ export function ReplyComposerClient({
 }: {
   topicId: string;
   isAuthenticated: boolean;
+  viewerId?: string | null;
   locked: boolean;
   registrationAvailable?: boolean;
   parentId?: string;
@@ -74,6 +80,15 @@ export function ReplyComposerClient({
   );
   const [citedExperience, setCitedExperience] = React.useState<ExperienceSnapshot | null>(null);
   const insertSeqRef = React.useRef(0);
+  const prevViewerIdRef = React.useRef<string | null>(viewerId);
+
+  // 切换登录账号时清空待发体验引用，避免跨账号串显
+  React.useEffect(() => {
+    if (prevViewerIdRef.current !== viewerId) {
+      prevViewerIdRef.current = viewerId;
+      setCitedExperience(null);
+    }
+  }, [viewerId]);
 
   // 监听楼层卡片触发的「回复 #N」自定义事件，避免将整页改为 Client Component
   React.useEffect(() => {
@@ -106,7 +121,21 @@ export function ReplyComposerClient({
         detail.startLine === detail.endLine
           ? `L${detail.startLine}`
           : `L${detail.startLine}-L${detail.endLine}`;
-      const anchor = `#code-r${detail.revision}-b${detail.blockIndex}-L${detail.startLine}-L${detail.endLine}`;
+      const sourceKind: CodeCiteKind = detail.sourceKind ?? "t";
+      const sourceId = detail.sourceId ?? topicId;
+      const sourceLabel =
+        sourceKind === "c" && detail.floor
+          ? `#${detail.floor} 楼`
+          : codeCiteKindLabel(sourceKind);
+      const citeHref = buildCodeCiteHref({
+        topicId,
+        kind: sourceKind,
+        contentId: sourceId,
+        revision: detail.revision,
+        blockIndex: detail.blockIndex,
+        startLine: detail.startLine,
+        endLine: detail.endLine,
+      });
       const snippetPreview = detail.snippet
         ? detail.snippet
             .split("\n")
@@ -115,7 +144,7 @@ export function ReplyComposerClient({
             .join("\n")
         : "";
       const citationText = [
-        `> [引用代码 r${detail.revision} · 块 ${detail.blockIndex} · ${lineRangeLabel}](${anchor})`,
+        `> [引用${sourceLabel}代码 r${detail.revision} · 块 ${detail.blockIndex} · ${lineRangeLabel}](${citeHref})`,
         ...(snippetPreview ? [snippetPreview] : []),
       ].join("\n");
 
@@ -145,13 +174,26 @@ export function ReplyComposerClient({
       push({ tone: "success", title: "已附加体验参数快照，回复正文不会被覆盖" });
     };
 
+    // 清空该作品本地体验记录时同步撤销待发体验引用（保留回复正文与已发回复）
+    const onClearExperience = (event: Event) => {
+      const custom = event as CustomEvent<{ topicId?: string; workId?: string }>;
+      if (!custom.detail || custom.detail.topicId !== topicId) return;
+      setCitedExperience((prev) => {
+        if (!prev) return null;
+        if (custom.detail.workId && prev.workId !== custom.detail.workId) return prev;
+        return null;
+      });
+    };
+
     window.addEventListener("openforum:reply-to", onSelectParent);
     window.addEventListener("openforum:cite-code", onCiteCode);
     window.addEventListener("openforum:cite-experience", onCiteExperience);
+    window.addEventListener("openforum:clear-experience", onClearExperience);
     return () => {
       window.removeEventListener("openforum:reply-to", onSelectParent);
       window.removeEventListener("openforum:cite-code", onCiteCode);
       window.removeEventListener("openforum:cite-experience", onCiteExperience);
+      window.removeEventListener("openforum:clear-experience", onClearExperience);
     };
   }, [topicId, isAuthenticated, locked, push]);
 

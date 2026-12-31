@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import MarkdownItCtor, { type MarkdownIt } from "markdown-it";
 import sanitizeHtml from "sanitize-html";
+import { isSafeCodeCiteHref } from "@/lib/code-cite";
 import { encryptEnvelope } from "@/lib/crypto";
 import type { DbQueryable } from "@/modules/identity/session";
 import { parse as parseDomain } from "tldts";
@@ -104,7 +105,18 @@ const ALLOWED_CALLOUT_CLASSES = Object.keys(CALLOUT_LABELS).map((k) => `of-callo
 
 const MERMAID_DATA_URI_RE = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
 const SAFE_FRAGMENT_RE = /^#[\p{L}\p{N}_-]+$/u;
-const SAFE_SCOPE_PREFIX_RE = /^[a-z0-9_-]{1,24}$/i;
+const SAFE_SCOPE_PREFIX_RE = /^[a-z0-9_-]{1,32}$/i;
+const SAFE_FN_ID_RE = /^fn-[\p{L}\p{N}_-]{1,120}$/u;
+const SAFE_FNREF_ID_RE = /^fnref-[\p{L}\p{N}_-]{1,120}$/u;
+const SAFE_HEADING_ID_RE = /^[\p{L}\p{N}_-]{1,140}$/u;
+const SUPERSCRIPT_DIGITS = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"] as const;
+
+function toSuperscriptDigits(num: number): string {
+  return String(Math.max(1, Math.trunc(num)))
+    .split("")
+    .map((ch) => SUPERSCRIPT_DIGITS[Number(ch)] ?? ch)
+    .join("");
+}
 const MENTION_RE = /(?:^|[^\p{L}\p{N}_])@([a-zA-Z0-9][a-zA-Z0-9_-]{2,29})/gu;
 const KATEX_SPAN_CLASS_RE =
   /^(?:katex(?:-[a-z0-9-]+)?|mord|mathnormal|mathit|mathrm|mathbf|mathbb|mathcal|mathsf|mathtt|msupsub|vlist(?:-t|-t2|-r|-s)?|pstrut|sizing|reset-size\d+|size\d+|mtight|mrel|mbin|mopen|mclose|mpunct|minner|mfrac|frac-line|mspace|mop|accent|accent-body|nulldelimiter|delimcenter|op-symbol|op-limits|small-op|large-op|overline|underline|overline-line|underline-line|cramped|boxpad|rlap|llap|clap|smash|hide-tail|halfarrow-left|halfarrow-right|brace-left|brace-center|brace-right|x-arrow|col-align-[lcr]|arraycolsep|mult-align|stretchy|svg-align|delimsizing|mult|text|textbf|textit|textrm|textsf|texttt|base|strut|cjk_fallback|enclosing|rule|hbox|vbox|fbox|vcenter|msupsub|sqrt|root|mathbold|mathdefault)$/;
@@ -220,9 +232,12 @@ export function normalizeOutboundUrl(
     return { kind: "rejected", reason: "backslash" };
   }
 
-  // 安全纯页内锚点
+  // 安全纯页内锚点与代码引用锚点
   if (trimmed.startsWith("#")) {
-    if (SAFE_FRAGMENT_RE.test(trimmed) && trimmed.length <= 96) {
+    if (
+      isSafeCodeCiteHref(trimmed) ||
+      (SAFE_FRAGMENT_RE.test(trimmed) && trimmed.length <= 140)
+    ) {
       return { kind: "internal", href: trimmed };
     }
     return { kind: "rejected", reason: "invalid_fragment" };
@@ -692,7 +707,27 @@ function sanitizeRenderedHtml(rawHtml: string): string {
     allowProtocolRelative: false,
     disallowedTagsMode: "discard",
     transformTags: {
-      h1: "h2",
+      h1: (tagName, attribs): sanitizeHtml.Tag => {
+        const out: sanitizeHtml.Attributes = {};
+        if (attribs.id && SAFE_HEADING_ID_RE.test(attribs.id)) {
+          out.id = attribs.id;
+        }
+        return { tagName: "h2", attribs: out };
+      },
+      h2: (tagName, attribs): sanitizeHtml.Tag => {
+        const out: sanitizeHtml.Attributes = {};
+        if (attribs.id && SAFE_HEADING_ID_RE.test(attribs.id)) {
+          out.id = attribs.id;
+        }
+        return { tagName, attribs: out };
+      },
+      h3: (tagName, attribs): sanitizeHtml.Tag => {
+        const out: sanitizeHtml.Attributes = {};
+        if (attribs.id && SAFE_HEADING_ID_RE.test(attribs.id)) {
+          out.id = attribs.id;
+        }
+        return { tagName, attribs: out };
+      },
       ol: (tagName, attribs): sanitizeHtml.Tag => {
         const out: sanitizeHtml.Attributes = {};
         if (attribs.start && /^\d+$/.test(attribs.start)) {
@@ -714,7 +749,7 @@ function sanitizeRenderedHtml(rawHtml: string): string {
             out["data-task"] = attribs["data-task"];
           }
         }
-        if (attribs.id && /^fn-[a-z0-9_-]{1,96}$/i.test(attribs.id)) {
+        if (attribs.id && SAFE_FN_ID_RE.test(attribs.id)) {
           out.id = attribs.id;
         }
         return { tagName, attribs: out };
@@ -877,10 +912,14 @@ function sanitizeRenderedHtml(rawHtml: string): string {
       },
       a: (tagName, attribs) => {
         const href = attribs.href ?? "";
+        // 合法站内代码引用链接（#code-... 或 /t/{id}?cite=...#code-...）
+        if (isSafeCodeCiteHref(href)) {
+          return { tagName, attribs: { href } };
+        }
         // 脚注往返链接与纯页内锚点
-        if (href.startsWith("#") && SAFE_FRAGMENT_RE.test(href)) {
+        if (href.startsWith("#") && SAFE_FRAGMENT_RE.test(href) && href.length <= 140) {
           const outAttribs: sanitizeHtml.Attributes = { href };
-          if (attribs.id && /^fnref-[a-z0-9_-]{1,96}$/i.test(attribs.id)) {
+          if (attribs.id && SAFE_FNREF_ID_RE.test(attribs.id)) {
             outAttribs.id = attribs.id;
           }
           if (attribs.class === "fn-backref") {
@@ -1054,17 +1093,19 @@ interface FootnoteState {
   defs: Map<string, string>;
   order: string[];
   labelToIndex: Map<string, number>;
+  refCounts: Map<string, number>;
 }
 
 /**
  * 原生脚注插件：支持 `[^id]: 定义`（含缩进续行）和行内 `[^id]` 引用及往返链接。
+ * 同一 label 多次引用时分配唯一 `fnref-{mid}`、`fnref-{mid}-2`... 并生成独立往返链接（`↩` / `↩¹` `↩²`）。
  * 通过 markdown-it block/inline/core 规则运行，天然避开代码块、行内代码与数学公式。
  */
 function applyFootnotePlugin(md: MarkdownIt, scopePrefix: string): void {
   const getState = (env: Record<string, unknown>): FootnoteState => {
     let fn = env.__ofFootnotes as FootnoteState | undefined;
     if (!fn) {
-      fn = { defs: new Map(), order: [], labelToIndex: new Map() };
+      fn = { defs: new Map(), order: [], labelToIndex: new Map(), refCounts: new Map() };
       env.__ofFootnotes = fn;
     }
     return fn;
@@ -1125,26 +1166,28 @@ function applyFootnotePlugin(md: MarkdownIt, scopePrefix: string): void {
         num = fn.order.length;
         fn.labelToIndex.set(label, num);
       }
+      const occ = (fn.refCounts.get(label) ?? 0) + 1;
+      fn.refCounts.set(label, occ);
       const token = state.push("of_footnote_ref", "sup", 0);
-      token.meta = { label, num };
+      token.meta = { label, num, occ };
     }
     state.pos = closeIdx + 1;
     return true;
   });
 
-  const makeIds = (label: string, num: number) => {
+  const makeIds = (label: string, num: number, occ = 1) => {
     const slug = `${normalizeAnchorSlug(label)}-${num}`;
     const mid = scopePrefix ? `${scopePrefix}-${slug}` : slug;
     return {
-      refId: `fnref-${mid}`,
+      refId: occ <= 1 ? `fnref-${mid}` : `fnref-${mid}-${occ}`,
       fnId: `fn-${mid}`,
     };
   };
 
   md.renderer.rules.of_footnote_ref = (tokens, idx) => {
-    const meta = tokens[idx]?.meta as { label: string; num: number } | undefined;
+    const meta = tokens[idx]?.meta as { label: string; num: number; occ?: number } | undefined;
     if (!meta) return "";
-    const { refId, fnId } = makeIds(meta.label, meta.num);
+    const { refId, fnId } = makeIds(meta.label, meta.num, meta.occ ?? 1);
     return `<sup class="fn-ref"><a id="${escapeHtmlAttr(refId)}" href="#${escapeHtmlAttr(fnId)}">[${meta.num}]</a></sup>`;
   };
 
@@ -1160,7 +1203,8 @@ function applyFootnotePlugin(md: MarkdownIt, scopePrefix: string): void {
     for (const label of fn.order) {
       const num = fn.labelToIndex.get(label)!;
       const body = fn.defs.get(label) ?? "";
-      const { refId, fnId } = makeIds(label, num);
+      const totalOcc = Math.max(1, fn.refCounts.get(label) ?? 1);
+      const { fnId } = makeIds(label, num, 1);
 
       const liOpen = new state.Token("of_footnote_item_open", "li", 1);
       liOpen.meta = { fnId };
@@ -1169,12 +1213,19 @@ function applyFootnotePlugin(md: MarkdownIt, scopePrefix: string): void {
       inline.content = body;
       inline.children = [];
       state.md.inline.parse(body, state.md, state.env, inline.children);
-      const backref = new state.Token("of_footnote_backref", "a", 0);
-      backref.meta = { refId };
+
+      const backrefs: InstanceType<typeof state.Token>[] = [];
+      for (let occ = 1; occ <= totalOcc; occ += 1) {
+        const { refId } = makeIds(label, num, occ);
+        const backref = new state.Token("of_footnote_backref", "a", 0);
+        backref.meta = { refId, occ, totalOcc };
+        backrefs.push(backref);
+      }
+
       const pClose = new state.Token("paragraph_close", "p", -1);
       const liClose = new state.Token("of_footnote_item_close", "li", -1);
 
-      state.tokens.push(liOpen, pOpen, inline, backref, pClose, liClose);
+      state.tokens.push(liOpen, pOpen, inline, ...backrefs, pClose, liClose);
     }
 
     state.tokens.push(
@@ -1193,9 +1244,121 @@ function applyFootnotePlugin(md: MarkdownIt, scopePrefix: string): void {
   };
   md.renderer.rules.of_footnote_item_close = () => `</li>\n`;
   md.renderer.rules.of_footnote_backref = (tokens, idx) => {
-    const refId = String((tokens[idx]?.meta as { refId?: string } | undefined)?.refId ?? "fnref-note");
-    return ` <a class="fn-backref" href="#${escapeHtmlAttr(refId)}" aria-label="返回引用位置">↩</a>`;
+    const meta = tokens[idx]?.meta as
+      | { refId?: string; occ?: number; totalOcc?: number }
+      | undefined;
+    const refId = String(meta?.refId ?? "fnref-note");
+    const occ = meta?.occ ?? 1;
+    const totalOcc = meta?.totalOcc ?? 1;
+    if (totalOcc <= 1) {
+      return ` <a class="fn-backref" href="#${escapeHtmlAttr(refId)}" aria-label="返回引用位置">↩</a>`;
+    }
+    return ` <a class="fn-backref" href="#${escapeHtmlAttr(refId)}" aria-label="返回第 ${occ} 处引用位置">↩${toSuperscriptDigits(occ)}</a>`;
   };
+}
+
+/**
+ * 幂等纯函数：为已渲染 HTML 中的标题锚点、脚注 ID/往返链接及同篇旧标题内部链接补全楼层作用域前缀。
+ * - 统一改写：h2[id]/h3[id]、li[id="fn-..."]、a[id="fnref-..."]、a[href="#fn-..."]、a[href="#fnref-..."] 以及指向同篇旧标题的 a[href="#..."]
+ * - 绝不改写 #code-、#floor-、外部链接或非同篇锚点
+ * - 幂等：已带 scopePrefix 前缀的锚点不会重复加前缀
+ */
+export function ensureHtmlAnchorScope(html: string, scopePrefix: string): string {
+  const prefix = normalizeScopePrefix(scopePrefix);
+  if (!html || !prefix) return html;
+
+  const headingIdMap = new Map<string, string>();
+  const prefixDash = `${prefix}-`;
+  const hPrefixDash = `h-${prefix}-`;
+  const fnPrefixDash = `fn-${prefix}-`;
+  const fnrefPrefixDash = `fnref-${prefix}-`;
+
+  const scopeHeadingId = (oldId: string): string => {
+    if (oldId.startsWith(hPrefixDash) || oldId.startsWith(prefixDash)) {
+      return oldId;
+    }
+    if (oldId.startsWith("h-")) {
+      return `h-${prefix}-${oldId.slice(2)}`;
+    }
+    return `${prefix}-${oldId}`;
+  };
+
+  // 第 1 遍：处理 h2[id] / h3[id] 并收集旧标题 id 映射
+  let scoped = html.replace(
+    /<(h[23])(\b[^>]*)\bid="([^"]+)"([^>]*)>/gi,
+    (full, tag: string, before: string, oldId: string, after: string) => {
+      const nextId = scopeHeadingId(oldId);
+      if (nextId !== oldId) {
+        headingIdMap.set(oldId, nextId);
+      }
+      return `<${tag}${before}id="${nextId}"${after}>`;
+    },
+  );
+
+  // 第 2 遍：处理 li[id="fn-..."]
+  scoped = scoped.replace(
+    /<li(\b[^>]*)\bid="(fn-[^"]+)"([^>]*)>/gi,
+    (full, before: string, oldId: string, after: string) => {
+      if (oldId.startsWith(fnPrefixDash)) return full;
+      const nextId = `fn-${prefix}-${oldId.slice(3)}`;
+      return `<li${before}id="${nextId}"${after}>`;
+    },
+  );
+
+  // 第 3 遍：处理 a[id="fnref-..."] 与 a[href="#..."]（绝不触碰 #code- / #floor- / 外部链接）
+  scoped = scoped.replace(/<a\b([^>]*)>/gi, (full, attrs: string) => {
+    let nextAttrs = attrs;
+
+    // 重写 id="fnref-..."
+    nextAttrs = nextAttrs.replace(
+      /\bid="(fnref-[^"]+)"/i,
+      (idMatch, oldId: string) => {
+        if (oldId.startsWith(fnrefPrefixDash)) return idMatch;
+        return `id="fnref-${prefix}-${oldId.slice(6)}"`;
+      },
+    );
+
+    // 重写 href="#..."
+    nextAttrs = nextAttrs.replace(
+      /\bhref="(#[^"]*)"/i,
+      (hrefMatch, rawHref: string) => {
+        if (rawHref.startsWith("#code-") || rawHref.startsWith("#floor-")) {
+          return hrefMatch;
+        }
+        if (rawHref.startsWith("#fn-")) {
+          const idPart = rawHref.slice(1);
+          if (idPart.startsWith(fnPrefixDash)) return hrefMatch;
+          return `href="#fn-${prefix}-${idPart.slice(3)}"`;
+        }
+        if (rawHref.startsWith("#fnref-")) {
+          const idPart = rawHref.slice(1);
+          if (idPart.startsWith(fnrefPrefixDash)) return hrefMatch;
+          return `href="#fnref-${prefix}-${idPart.slice(6)}"`;
+        }
+        const rawTarget = rawHref.slice(1);
+        const directMapped = headingIdMap.get(rawTarget);
+        if (directMapped) {
+          return `href="#${directMapped}"`;
+        }
+        if (rawTarget.includes("%")) {
+          try {
+            const decoded = decodeURIComponent(rawTarget);
+            const decodedMapped = headingIdMap.get(decoded);
+            if (decodedMapped) {
+              return `href="#${encodeURIComponent(decodedMapped)}"`;
+            }
+          } catch {
+            // 忽略非法百分号编码
+          }
+        }
+        return hrefMatch;
+      },
+    );
+
+    return `<a${nextAttrs}>`;
+  });
+
+  return scoped;
 }
 
 function createBaseMarkdownIt(options?: {

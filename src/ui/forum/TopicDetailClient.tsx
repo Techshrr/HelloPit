@@ -21,6 +21,14 @@ import {
   ThumbsUp,
   X,
 } from "lucide-react";
+import {
+  buildCodeCiteHash,
+  codeCiteKindLabel,
+  parseCodeCiteHash,
+  parseCodeCiteToken,
+  type CodeCiteKind,
+  type ParsedCodeCite,
+} from "@/lib/code-cite";
 import { getCodeLangDisplayName } from "@/ui/editor/LanguagePicker";
 import { Button, Dialog, Field, Select, Textarea, useToast } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
@@ -28,7 +36,9 @@ import { apiRequest, makeIdempotencyKey } from "./api-client";
 
 const LINE_NUMBERS_STORAGE_KEY = "of_code_line_numbers";
 const CODE_FOLD_LINE_THRESHOLD = 24;
-const CODE_REF_HASH_RE = /^#code-r([1-9][0-9]*)-b([1-9][0-9]*)-L([1-9][0-9]*)(?:-L([1-9][0-9]*))?$/;
+const READING_RETURN_STORAGE_KEY = "of_reading_return";
+const READING_RETURN_RESTORE_KEY = "of_reading_return_restore";
+const DECIMAL_ID_RE = /^[1-9][0-9]{0,19}$/;
 
 const CODE_READER_CSS = `
 .of-code-block-header {
@@ -212,24 +222,9 @@ function resolveCodeLang(pre: HTMLPreElement, container: HTMLElement | null): st
   return match?.[1] ?? "plaintext";
 }
 
-function parseCodeRefHash(hash: string): {
-  revision: number;
-  blockIndex: number;
-  startLine: number;
-  endLine: number;
-} | null {
-  const match = CODE_REF_HASH_RE.exec(hash);
-  if (!match || !match[1] || !match[2] || !match[3]) return null;
-  const revision = Number.parseInt(match[1], 10);
-  const blockIndex = Number.parseInt(match[2], 10);
-  const l1 = Number.parseInt(match[3], 10);
-  const l2 = match[4] ? Number.parseInt(match[4], 10) : l1;
-  return {
-    revision,
-    blockIndex,
-    startLine: Math.min(l1, l2),
-    endLine: Math.max(l1, l2),
-  };
+function resolveTopicIdFromPath(pathname: string): string {
+  const m = /^\/t\/([1-9][0-9]{0,19})(?:\/|$)/.exec(pathname);
+  return m?.[1] ?? "";
 }
 
 function dispatchReadingJump(): void {
@@ -245,7 +240,7 @@ function dispatchReadingJump(): void {
  * - 语言标签（覆盖全部 R5 扩充语言中文友好显示）
  * - 复制（严格读 data-code，折叠态仍返回完整源文，剪贴板失败提供自动选中的手选文本框）
  * - 换行/横滚切换、行号显隐开关（localStorage 记忆）、>24 行自动折叠并可展开/收起
- * - 点击行号或 Shift+点击连选起止行，高亮并更新锚点 #code-r{rev}-b{blk}-L{s}-L{e}，支持「引用选中行到回复」
+ * - 点击行号或 Shift+点击连选起止行，高亮并更新锚点 #code-{kind}-{id}-r{rev}-b{blk}-L{s}-L{e}，支持「引用选中行到回复」
  * - Mermaid 源文折叠保护
  */
 export function ProseWithCopy({
@@ -253,6 +248,10 @@ export function ProseWithCopy({
   collapsible = false,
   className,
   topicId,
+  sourceKind = "t",
+  sourceId,
+  floor = null,
+  citeParam = null,
   revision = 1,
   enableLineCite = false,
 }: {
@@ -260,14 +259,23 @@ export function ProseWithCopy({
   collapsible?: boolean;
   className?: string;
   topicId?: string;
+  sourceKind?: CodeCiteKind;
+  sourceId?: string;
+  floor?: number | null;
+  citeParam?: string | null;
   revision?: number;
-  /** 仅主楼或指定作用域开启 hash 锚点自动高亮定位，避免同页回复块撞号 */
+  /** 开启该内容块的代码行引用与深链定位 */
   enableLineCite?: boolean;
 }) {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
   const [staleRefNotice, setStaleRefNotice] = React.useState<string | null>(null);
+
+  const effectiveSourceId = sourceId ?? topicId ?? "";
+  const citeScopeAttr = effectiveSourceId
+    ? `${sourceKind}-${effectiveSourceId}`
+    : `${sourceKind}-unknown`;
 
   React.useEffect(() => {
     const root = containerRef.current;
@@ -301,6 +309,7 @@ export function ProseWithCopy({
       number,
       {
         wrapper: HTMLElement;
+        totalLines: number;
         setExpanded: (expanded: boolean) => void;
         applySelection: (start: number, end: number, updateHash?: boolean) => void;
         scrollToLine: (line: number) => void;
@@ -395,9 +404,20 @@ export function ProseWithCopy({
           citeBtn.textContent = `引用 ${rangeText}`;
           citeBtn.hidden = false;
         }
-        if (updateHash && enableLineCite) {
-          const hash = `#code-r${revision}-b${blockIndex}-L${s}-L${e}`;
-          window.history.replaceState(null, "", hash);
+        if (updateHash && enableLineCite && DECIMAL_ID_RE.test(effectiveSourceId)) {
+          const hash = buildCodeCiteHash({
+            kind: sourceKind,
+            contentId: effectiveSourceId,
+            revision,
+            blockIndex,
+            startLine: s,
+            endLine: e,
+          });
+          // 同步清除旧 ?cite= 查询参数，避免刷新时跳回旧引用
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.delete("cite");
+          const qs = nextUrl.searchParams.toString();
+          window.history.replaceState(null, "", `${nextUrl.pathname}${qs ? `?${qs}` : ""}${hash}`);
         }
       };
 
@@ -497,6 +517,9 @@ export function ProseWithCopy({
             new CustomEvent("openforum:cite-code", {
               detail: {
                 topicId,
+                sourceKind,
+                sourceId: effectiveSourceId,
+                floor: floor ?? null,
                 revision,
                 blockIndex,
                 startLine: selStart,
@@ -635,6 +658,7 @@ export function ProseWithCopy({
 
       blockRegistry.set(blockIndex, {
         wrapper,
+        totalLines,
         setExpanded,
         applySelection,
         scrollToLine: (line: number) => {
@@ -644,37 +668,83 @@ export function ProseWithCopy({
       });
     }
 
-    // 处理深链锚点 #code-r{rev}-b{blk}-L{s}-L{e}
-    const applyHashRef = () => {
+    // 处理深链锚点（优先 ?cite= 新格式，再 window.location.hash；兼容历史旧格式且严禁猜测原楼）
+    const applyHashRef = (fromHashChange: boolean) => {
       if (!enableLineCite) return;
-      const parsed = parseCodeRefHash(window.location.hash);
+      const parsed: ParsedCodeCite | null = fromHashChange
+        ? parseCodeCiteHash(window.location.hash) ?? parseCodeCiteToken(citeParam)
+        : parseCodeCiteToken(citeParam) ?? parseCodeCiteHash(window.location.hash);
+
       if (!parsed) {
         setStaleRefNotice(null);
         return;
       }
-      if (parsed.revision !== revision) {
-        // 版本不一致：绝不误跳同号新代码
+
+      if (parsed.format === "scoped") {
+        if (parsed.kind !== sourceKind || parsed.contentId !== effectiveSourceId) {
+          setStaleRefNotice(null);
+          return;
+        }
+        if (parsed.revision !== revision) {
+          // 版本不一致：绝不误跳同号新代码
+          setStaleRefNotice(
+            `该${codeCiteKindLabel(sourceKind)}代码引用来自旧版内容（r${parsed.revision}），当前内容已修订为 r${revision}，未自动定位到新代码行。`,
+          );
+          return;
+        }
+        const target = blockRegistry.get(parsed.blockIndex);
+        if (
+          !target ||
+          parsed.startLine > target.totalLines ||
+          parsed.endLine > target.totalLines
+        ) {
+          setStaleRefNotice("该代码引用指向的代码块或行号已不存在，已取消自动定位。");
+          return;
+        }
+        setStaleRefNotice(null);
+        target.setExpanded(true);
+        target.applySelection(parsed.startLine, parsed.endLine, false);
+        target.scrollToLine(parsed.startLine);
+        return;
+      }
+
+      // 历史旧格式（format === "legacy"）：仅由主楼处理，严禁在存在歧义时猜测原楼
+      if (sourceKind !== "t") {
+        setStaleRefNotice(null);
+        return;
+      }
+      const hasNonTopicCode =
+        document.querySelectorAll(
+          '[data-cite-scope]:not([data-cite-scope^="t-"]) pre:not(.of-mermaid-source)',
+        ).length > 0;
+      const target = blockRegistry.get(parsed.blockIndex);
+      if (
+        hasNonTopicCode ||
+        parsed.revision !== revision ||
+        !target ||
+        parsed.startLine > target.totalLines ||
+        parsed.endLine > target.totalLines
+      ) {
         setStaleRefNotice(
-          `该代码引用来自旧版内容（r${parsed.revision}），当前正文已修订为 r${revision}，未自动定位到新代码行。`,
+          "该历史代码引用缺少来源标识，无法可靠确认归属原楼，已取消自动定位",
         );
         return;
       }
       setStaleRefNotice(null);
-      const target = blockRegistry.get(parsed.blockIndex);
-      if (!target) return;
       target.setExpanded(true);
       target.applySelection(parsed.startLine, parsed.endLine, false);
       target.scrollToLine(parsed.startLine);
     };
 
-    applyHashRef();
-    window.addEventListener("hashchange", applyHashRef);
+    const onHashChange = () => applyHashRef(true);
+    applyHashRef(false);
+    window.addEventListener("hashchange", onHashChange);
 
     return () => {
       window.removeEventListener("openforum:code-line-numbers-changed", onGlobalLineToggle);
-      window.removeEventListener("hashchange", applyHashRef);
+      window.removeEventListener("hashchange", onHashChange);
     };
-  }, [html, collapsible, topicId, revision, enableLineCite]);
+  }, [html, collapsible, topicId, sourceKind, effectiveSourceId, floor, citeParam, revision, enableLineCite]);
 
   return (
     <div className="min-w-0">
@@ -698,6 +768,8 @@ export function ProseWithCopy({
       <div className="relative">
         <div
           ref={containerRef}
+          data-cite-scope={citeScopeAttr}
+          data-cite-rev={String(revision)}
           className={cn(
             "of-prose text-[var(--base)] leading-[1.8] [overflow-wrap:anywhere]",
             collapsible && collapsed && "max-h-[420px] overflow-hidden",
@@ -745,11 +817,13 @@ export function TopicSourceToggle({
   revision,
   html,
   markdown,
+  citeParam = null,
 }: {
   topicId: string;
   revision: number;
   html: string;
   markdown: string;
+  citeParam?: string | null;
 }) {
   const { push } = useToast();
   const [showSource, setShowSource] = React.useState(false);
@@ -808,6 +882,9 @@ export function TopicSourceToggle({
           html={html}
           collapsible
           topicId={topicId}
+          sourceKind="t"
+          sourceId={topicId}
+          citeParam={citeParam}
           revision={revision}
           enableLineCite
         />
@@ -886,18 +963,138 @@ export function JumpToLatestReplyButton({ href }: { href: string }) {
   );
 }
 
+interface StoredReadingReturn {
+  topicId: string;
+  fromHref: string;
+  fromY: number;
+}
+
+interface StoredReadingRestore {
+  href: string;
+  y: number;
+}
+
+function readStoredReadingReturn(): StoredReadingReturn | null {
+  try {
+    const raw = window.sessionStorage.getItem(READING_RETURN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredReadingReturn>;
+    if (
+      typeof parsed.topicId === "string" &&
+      typeof parsed.fromHref === "string" &&
+      typeof parsed.fromY === "number" &&
+      Number.isFinite(parsed.fromY)
+    ) {
+      const safeHref = sanitizeStoredReadingReturnHref(parsed.fromHref);
+      if (!safeHref) return null;
+      return {
+        topicId: parsed.topicId,
+        fromHref: safeHref,
+        fromY: Math.max(0, parsed.fromY),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeStoredReadingReturnHref(rawHref: string): string | null {
+  try {
+    if (!rawHref.startsWith("/") || rawHref.startsWith("//") || rawHref.includes("\\")) {
+      return null;
+    }
+    const u = new URL(rawHref, window.location.origin);
+    if (u.origin !== window.location.origin) return null;
+    if (!/^\/t\/[1-9][0-9]{0,19}$/.test(u.pathname)) return null;
+    return `${u.pathname}${u.search}${u.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredReadingReturn(record: StoredReadingReturn): void {
+  const safeHref = sanitizeStoredReadingReturnHref(record.fromHref);
+  if (!safeHref) return;
+  try {
+    window.sessionStorage.setItem(
+      READING_RETURN_STORAGE_KEY,
+      JSON.stringify({ ...record, fromHref: safeHref }),
+    );
+  } catch {
+    // 忽略受限存储
+  }
+}
+
+function clearStoredReadingReturn(): void {
+  try {
+    window.sessionStorage.removeItem(READING_RETURN_STORAGE_KEY);
+  } catch {
+    // 忽略受限存储
+  }
+}
+
 /**
- * 返回原阅读位置轻量浮动按钮 + 全页旧版代码引用点击保护。
+ * 返回原阅读位置轻量浮动按钮（支持同页与跨页返回） + 全页旧版/歧义代码引用点击保护。
  */
-export function ReadingReturnBar({ currentRevision }: { currentRevision: number }) {
+export function ReadingReturnBar({
+  currentRevision,
+  topicId,
+}: {
+  currentRevision: number;
+  topicId?: string;
+}) {
+  const router = useRouter();
   const { push } = useToast();
-  const [returnY, setReturnY] = React.useState<number | null>(null);
+  const [returnTarget, setReturnTarget] = React.useState<{
+    fromHref: string;
+    fromY: number;
+  } | null>(null);
 
   React.useEffect(() => {
+    const currentTopicId = topicId ?? resolveTopicIdFromPath(window.location.pathname);
+
+    // 1. 若刚完成跨页返回跳转，恢复原阅读纵向位置
+    try {
+      const rawRestore = window.sessionStorage.getItem(READING_RETURN_RESTORE_KEY);
+      if (rawRestore) {
+        const parsed = JSON.parse(rawRestore) as Partial<StoredReadingRestore>;
+        if (
+          typeof parsed.href === "string" &&
+          typeof parsed.y === "number" &&
+          Number.isFinite(parsed.y)
+        ) {
+          const targetUrl = new URL(parsed.href, window.location.origin);
+          if (
+            targetUrl.pathname === window.location.pathname &&
+            targetUrl.search === window.location.search
+          ) {
+            window.sessionStorage.removeItem(READING_RETURN_RESTORE_KEY);
+            const restoreY = Math.max(0, parsed.y);
+            window.requestAnimationFrame(() => {
+              window.scrollTo({ top: restoreY, behavior: "smooth" });
+            });
+          }
+        }
+      }
+    } catch {
+      // 忽略受限存储
+    }
+
+    // 2. 目标页挂载时若存在匹配 topicId 的跨页返回记录，展示「返回原阅读位置」按钮
+    let rafId: number | null = null;
+    const stored = readStoredReadingReturn();
+    if (stored && currentTopicId && stored.topicId === currentTopicId) {
+      rafId = window.requestAnimationFrame(() => {
+        setReturnTarget({ fromHref: stored.fromHref, fromY: stored.fromY });
+      });
+    }
+
     const onJump = (event: Event) => {
       const custom = event as CustomEvent<{ fromY?: number }>;
       const y = typeof custom.detail?.fromY === "number" ? custom.detail.fromY : window.scrollY;
-      setReturnY(y);
+      const fromHref = window.location.pathname + window.location.search + window.location.hash;
+      setReturnTarget({ fromHref, fromY: y });
     };
 
     const onAnchorClick = (event: MouseEvent) => {
@@ -906,41 +1103,146 @@ export function ReadingReturnBar({ currentRevision }: { currentRevision: number 
       const anchor = target.closest("a");
       if (!anchor) return;
       const href = anchor.getAttribute("href") ?? "";
-      if (href.startsWith("#code-r")) {
-        const parsed = parseCodeRefHash(href);
-        if (parsed && parsed.revision !== currentRevision) {
-          event.preventDefault();
-          push({
-            tone: "info",
-            title: `引用自旧版内容（r${parsed.revision}）`,
-            description: `当前正文已修订为 r${currentRevision}，已阻止误跳至同号新代码行。`,
+      if (!href) return;
+
+      const fromHref = window.location.pathname + window.location.search + window.location.hash;
+      const fromY = window.scrollY;
+
+      // 情形 A：站内跨页/同页新格式代码引用链接 `/t/{id}?cite=...[#code-...]`
+      const citeLinkMatch = /^\/t\/([1-9][0-9]{0,19})\?([^#]*)(#.*)?$/.exec(href);
+      if (citeLinkMatch) {
+        const targetTopicId = citeLinkMatch[1]!;
+        const query = new URLSearchParams(citeLinkMatch[2] ?? "");
+        const citeRaw = query.get("cite");
+        const parsedToken = parseCodeCiteToken(citeRaw);
+        if (parsedToken) {
+          // 若引用指向当前页已渲染的内容块且版本不匹配，直接拦截防误跳
+          if (targetTopicId === currentTopicId) {
+            const scopeEl = document.querySelector<HTMLElement>(
+              `[data-cite-scope="${parsedToken.kind}-${parsedToken.contentId}"]`,
+            );
+            const scopeRevRaw = scopeEl?.getAttribute("data-cite-rev");
+            if (scopeRevRaw && Number(scopeRevRaw) !== parsedToken.revision) {
+              event.preventDefault();
+              push({
+                tone: "info",
+                title: `引用自旧版${codeCiteKindLabel(parsedToken.kind)}内容（r${parsedToken.revision}）`,
+                description: `当前内容已修订为 r${scopeRevRaw}，已阻止误跳至同号新代码行。`,
+              });
+              return;
+            }
+          }
+
+          saveStoredReadingReturn({
+            topicId: targetTopicId,
+            fromHref,
+            fromY,
           });
+          if (targetTopicId === currentTopicId) {
+            setReturnTarget({ fromHref, fromY });
+          }
           return;
         }
-        setReturnY(window.scrollY);
+      }
+
+      // 情形 B：纯 hash 代码引用 `#code-...`（同时兼容新格式与历史旧格式）
+      if (href.startsWith("#code-")) {
+        const parsed = parseCodeCiteHash(href);
+        if (parsed) {
+          if (parsed.format === "scoped") {
+            const scopeEl = document.querySelector<HTMLElement>(
+              `[data-cite-scope="${parsed.kind}-${parsed.contentId}"]`,
+            );
+            const scopeRevRaw = scopeEl?.getAttribute("data-cite-rev");
+            if (scopeRevRaw && Number(scopeRevRaw) !== parsed.revision) {
+              event.preventDefault();
+              push({
+                tone: "info",
+                title: `引用自旧版${codeCiteKindLabel(parsed.kind)}内容（r${parsed.revision}）`,
+                description: `当前内容已修订为 r${scopeRevRaw}，已阻止误跳至同号新代码行。`,
+              });
+              return;
+            }
+          } else {
+            const hasNonTopicCode =
+              document.querySelectorAll(
+                '[data-cite-scope]:not([data-cite-scope^="t-"]) pre:not(.of-mermaid-source)',
+              ).length > 0;
+            if (hasNonTopicCode) {
+              event.preventDefault();
+              push({
+                tone: "info",
+                title: "历史代码引用缺少来源标识",
+                description: "该历史代码引用缺少来源标识，无法可靠确认归属原楼，已取消自动定位。",
+              });
+              return;
+            }
+            if (parsed.revision !== currentRevision) {
+              event.preventDefault();
+              push({
+                tone: "info",
+                title: `引用自旧版内容（r${parsed.revision}）`,
+                description: `当前正文已修订为 r${currentRevision}，已阻止误跳至同号新代码行。`,
+              });
+              return;
+            }
+          }
+        }
+        if (currentTopicId) {
+          saveStoredReadingReturn({ topicId: currentTopicId, fromHref, fromY });
+        }
+        setReturnTarget({ fromHref, fromY });
       } else if (href.startsWith("#floor-") || href.startsWith("#h-")) {
-        setReturnY(window.scrollY);
+        setReturnTarget({ fromHref, fromY });
       }
     };
 
     window.addEventListener("openforum:reading-jump", onJump);
     document.addEventListener("click", onAnchorClick, true);
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.removeEventListener("openforum:reading-jump", onJump);
       document.removeEventListener("click", onAnchorClick, true);
     };
-  }, [currentRevision, push]);
+  }, [currentRevision, topicId, push]);
 
-  if (returnY === null) return null;
+  if (!returnTarget) return null;
+
+  const handleReturn = () => {
+    const target = returnTarget;
+    clearStoredReadingReturn();
+    setReturnTarget(null);
+
+    const safeFromHref = sanitizeStoredReadingReturnHref(target.fromHref);
+    if (!safeFromHref) {
+      window.scrollTo({ top: target.fromY, behavior: "smooth" });
+      return;
+    }
+
+    try {
+      const targetUrl = new URL(safeFromHref, window.location.origin);
+      const isSamePage =
+        targetUrl.pathname === window.location.pathname &&
+        targetUrl.search === window.location.search;
+      if (isSamePage) {
+        window.scrollTo({ top: target.fromY, behavior: "smooth" });
+        return;
+      }
+      window.sessionStorage.setItem(
+        READING_RETURN_RESTORE_KEY,
+        JSON.stringify({ href: safeFromHref, y: target.fromY }),
+      );
+      router.push(safeFromHref);
+    } catch {
+      window.scrollTo({ top: target.fromY, behavior: "smooth" });
+    }
+  };
 
   return (
     <div className="fixed right-4 bottom-5 z-30 flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 shadow-md">
       <button
         type="button"
-        onClick={() => {
-          window.scrollTo({ top: returnY, behavior: "smooth" });
-          setReturnY(null);
-        }}
+        onClick={handleReturn}
         className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--link)] cursor-pointer"
       >
         <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
@@ -949,7 +1251,10 @@ export function ReadingReturnBar({ currentRevision }: { currentRevision: number 
       <button
         type="button"
         aria-label="关闭返回按钮"
-        onClick={() => setReturnY(null)}
+        onClick={() => {
+          clearStoredReadingReturn();
+          setReturnTarget(null);
+        }}
         className="ml-1 text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
       >
         <X className="h-3.5 w-3.5" aria-hidden="true" />

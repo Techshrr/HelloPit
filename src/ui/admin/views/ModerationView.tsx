@@ -41,6 +41,7 @@ const TARGET_TYPE_LABELS: Record<string, string> = {
   user: "用户",
   giveaway: "抽奖活动",
   giveaway_entry: "抽奖参与",
+  work_version: "作品版本",
   outbound_link: "外链",
   link: "外链",
   invite: "邀请",
@@ -101,6 +102,9 @@ interface QueueRow {
   reportCount: number;
   createdAt: string;
   version: number;
+  workVersionLabel?: string | null;
+  workId?: string | null;
+  topicId?: string | null;
 }
 
 interface QueuePage {
@@ -119,6 +123,8 @@ interface CaseDetail {
   topicId: string | null;
   topicTitle: string | null;
   commentFloor: number | null;
+  workId?: string | null;
+  workVersionLabel?: string | null;
   categoryId: string | null;
   assigneeId: string | null;
   leaseUntil: string | null;
@@ -630,7 +636,23 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
                         >
                           #{row.id}
                         </button>
-                        <div className="text-[12px] text-[var(--muted)]">对象 #{row.resourceId}</div>
+                        <div className="text-[12px] text-[var(--muted)]">
+                          对象 #{row.resourceId}
+                          {row.workVersionLabel ? ` · 版本 ${row.workVersionLabel}` : ""}
+                        </div>
+                        {row.kind === "report_work_version" && row.topicId ? (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px]">
+                            <Link
+                              href={`/t/${row.topicId}${row.workVersionLabel ? `?version=${encodeURIComponent(row.workVersionLabel)}` : ""}`}
+                              className="text-[var(--link)] hover:underline"
+                            >
+                              定位版本
+                            </Link>
+                            <Link href="/admin/works" className="text-[var(--muted)] hover:text-[var(--link)] hover:underline">
+                              作品停用控制
+                            </Link>
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell className="whitespace-nowrap">{CASE_KIND_LABELS[row.kind] ?? row.kind}</TableCell>
                       <TableCell className="whitespace-nowrap">{row.categoryName ?? row.categorySlug ?? "全站"}</TableCell>
@@ -730,13 +752,28 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
                   <dt className="text-[var(--muted)]">关联主题</dt>
                   <dd className="m-0 min-w-0 truncate">
                     <Link
-                      href={`/t/${activeCase.topicId}`}
+                      href={
+                        activeCase.kind === "report_work_version" && activeCase.workVersionLabel
+                          ? `/t/${activeCase.topicId}?version=${encodeURIComponent(activeCase.workVersionLabel)}`
+                          : `/t/${activeCase.topicId}`
+                      }
                       title={activeCase.topicTitle ?? `主题 #${activeCase.topicId}`}
                       className="text-[var(--link)] hover:underline"
                     >
                       {activeCase.topicTitle ?? `#${activeCase.topicId}`}
                     </Link>
+                    {activeCase.workVersionLabel ? `（${activeCase.workVersionLabel}）` : ""}
                     {activeCase.commentFloor ? ` #${activeCase.commentFloor}楼` : ""}
+                  </dd>
+                </div>
+              ) : null}
+              {activeCase.kind === "report_work_version" ? (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-[var(--muted)]">作品停用控制</dt>
+                  <dd className="m-0">
+                    <Link href="/admin/works" className="text-[var(--link)] hover:underline">
+                      前往作品管理停用/处置
+                    </Link>
                   </dd>
                 </div>
               ) : null}

@@ -49,8 +49,8 @@ export default async function SamplesPage() {
                   </h1>
                   <Badge tone="link">官方示例 · 仅本地运行</Badge>
                 </div>
-                <p className="m-0 max-w-[680px] text-[14px] leading-6 text-[var(--muted)]">
-                  展示四个随站构建发布的受控原创模块，仅供本地功能体验与核验。本页不包含作者账号、模拟评论或任何统计计数，所有模块均在点击后按需加载。
+                <p className="m-0 max-w-[700px] text-[14px] leading-6 text-[var(--muted)]">
+                  这里收录了由本站官方维护的四款互动体验示例，点开任意卡片即可直接在浏览器里动手试用，了解站内受控作品的互动方式与反馈引用流程。
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -70,6 +70,30 @@ export default async function SamplesPage() {
                 ) : null}
               </div>
             </header>
+
+            <section
+              aria-label="示例来源与隐私安全说明"
+              className="of-panel grid gap-3 p-4 text-[12.5px] leading-5 text-[var(--muted)] sm:grid-cols-3"
+            >
+              <div>
+                <div className="font-semibold text-[var(--text)]">官方示例来源</div>
+                <p className="mt-1 mb-0">
+                  全部模块均由站点官方随站构建发布，不关联个人账号，也不含模拟评论或虚假互动计数。
+                </p>
+              </div>
+              <div>
+                <div className="font-semibold text-[var(--text)]">内存保存范围</div>
+                <p className="mt-1 mb-0">
+                  你在示例中的体验记录仅暂存在当前标签页内存（最多 3 条），刷新或关闭页面即清空，不会上传服务器。
+                </p>
+              </div>
+              <div>
+                <div className="font-semibold text-[var(--text)]">外站检测状态说明</div>
+                <p className="mt-1 mb-0">
+                  本页示例均在本地运行、不跳转外部网站；社区中带外部链接的作品需经离站确认页，若未接入外部信誉检测将如实标注「未进行外部信誉检测」。
+                </p>
+              </div>
+            </section>
 
             <SamplesGalleryClient />
           </div>

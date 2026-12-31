@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Info, Tag, X } from "lucide-react";
+import { TopicWorkDraftPartialSchema, type TopicWorkDraftPartial } from "@/contracts/works";
 import type { CategoryItem, TagItem } from "@/modules/community-read";
 import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
@@ -36,6 +37,8 @@ export function NewTopicClient({
     tagIds: string[];
     assetIds: string[];
     aiAssisted: boolean;
+    publishMode?: "discussion" | "work";
+    workDraft?: TopicWorkDraftPartial | null;
   } | null;
   workSubmissionsEnabled?: boolean;
   workImageUploadEnabled?: boolean;
@@ -56,7 +59,9 @@ export function NewTopicClient({
       (initialDraft.title.trim().length > 0 ||
         initialDraft.body.trim().length > 0 ||
         initialDraft.tagIds.length > 0 ||
-        initialDraft.assetIds.length > 0),
+        initialDraft.assetIds.length > 0 ||
+        initialDraft.publishMode === "work" ||
+        Boolean(initialDraft.workDraft)),
   );
   const hasCategoryConflict = Boolean(
     requestedCat && draftCat && hasMeaningfulDraft && requestedCat.id !== draftCat.id,
@@ -82,14 +87,75 @@ export function NewTopicClient({
   });
   const [tagQuery, setTagQuery] = React.useState("");
   const [tagSuggestions, setTagSuggestions] = React.useState<Array<{ id: string; name: string }>>([]);
-  const [publishMode, setPublishMode] = React.useState<"discussion" | "work">(
-    workSubmissionsEnabled && initialWorkMode ? "work" : "discussion",
-  );
-  const [workDraft, setWorkDraft] = React.useState<WorkPublishDraftValue>(() =>
-    createDefaultWorkDraft(),
-  );
+  const [publishMode, setPublishMode] = React.useState<"discussion" | "work">(() => {
+    if (!workSubmissionsEnabled) return "discussion";
+    if (initialWorkMode) return "work";
+    if (initialDraft?.publishMode === "work" || initialDraft?.workDraft) return "work";
+    return "discussion";
+  });
+  const [workDraft, setWorkDraft] = React.useState<WorkPublishDraftValue>(() => {
+    const base = createDefaultWorkDraft();
+    const restored = initialDraft?.workDraft;
+    if (!restored) return base;
+    return {
+      ...base,
+      ...restored,
+      label: restored.label ?? base.label,
+      tagline: restored.tagline ?? base.tagline,
+      ask: restored.ask ?? "",
+      changeNote: restored.changeNote ?? "",
+      privacyNote: restored.privacyNote ?? "",
+      runtimeNote: restored.runtimeNote ?? "",
+      moduleKey: restored.moduleKey ?? null,
+      externalUrl: restored.externalUrl ?? null,
+      externalRequiresLogin: Boolean(restored.externalRequiresLogin),
+      manifest: restored.manifest ?? base.manifest,
+      coverAssetId: restored.coverAssetId ?? null,
+      coverAlt: restored.coverAlt ?? "",
+      mediaAssetIds: restored.mediaAssetIds ?? [],
+      rightsConfirmed: Boolean(restored.rightsConfirmed),
+    };
+  });
   const [submitting, setSubmitting] = React.useState(false);
   const [errorText, setErrorText] = React.useState<string | null>(null);
+
+  const sanitizedExtraDraftPayload = React.useMemo(() => {
+    if (!workSubmissionsEnabled) return undefined;
+    if (publishMode !== "work") {
+      return {
+        publishMode: "discussion" as const,
+        workDraft: null,
+      };
+    }
+    const candidate = {
+      kind: workDraft.kind,
+      label: workDraft.label,
+      tagline: workDraft.tagline,
+      ...(workDraft.ask !== undefined ? { ask: workDraft.ask } : {}),
+      ...(workDraft.changeNote !== undefined ? { changeNote: workDraft.changeNote } : {}),
+      ...(workDraft.privacyNote !== undefined ? { privacyNote: workDraft.privacyNote } : {}),
+      ...(workDraft.runtimeNote !== undefined ? { runtimeNote: workDraft.runtimeNote } : {}),
+      delivery: workDraft.delivery,
+      moduleKey: workDraft.moduleKey ?? null,
+      externalUrl: workDraft.externalUrl ?? null,
+      externalRequiresLogin: Boolean(workDraft.externalRequiresLogin),
+      ...(workDraft.manifest ? { manifest: workDraft.manifest } : {}),
+      coverAssetId: workDraft.coverAssetId ?? null,
+      ...(workDraft.coverAlt !== undefined ? { coverAlt: workDraft.coverAlt } : {}),
+      ...(workDraft.mediaAssetIds ? { mediaAssetIds: workDraft.mediaAssetIds } : {}),
+      rightsConfirmed: Boolean(workDraft.rightsConfirmed),
+    };
+    const parsed = TopicWorkDraftPartialSchema.safeParse(candidate);
+    if (parsed.success) {
+      return {
+        publishMode: "work" as const,
+        workDraft: parsed.data,
+      };
+    }
+    return {
+      publishMode: "work" as const,
+    };
+  }, [publishMode, workDraft, workSubmissionsEnabled]);
 
   React.useEffect(() => {
     const q = tagQuery.trim();
@@ -370,6 +436,7 @@ export function NewTopicClient({
         draftTitle={title}
         draftCategoryId={categoryId}
         draftTagIds={selectedTags.map((t) => t.id)}
+        extraDraftPayload={sanitizedExtraDraftPayload}
         uploadPurpose="topic"
         maxImages={10}
         minLength={10}

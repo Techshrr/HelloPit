@@ -34,8 +34,10 @@ export {
 export {
   LEGACY_REF_TTL_MS,
   OUTBOUND_CHALLENGE_TTL_MS,
+  WORK_OUTBOUND_NOTICE,
   confirmOutboundContinue,
   createTemporaryOutboundRef,
+  ensureWorkVersionOutboundRef,
   issueOutboundChallenge,
   parseLegacyJumpQuery,
   reportOutboundLink,

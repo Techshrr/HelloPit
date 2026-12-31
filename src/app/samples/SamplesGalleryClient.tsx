@@ -53,25 +53,25 @@ const OFFICIAL_SAMPLES: ReadonlyArray<SampleDef> = [
     key: "paper-wing",
     title: "纸翼飞行",
     kindLabel: "小游戏",
-    summary: "展示受控参数如何产生真实可测的物理与绘制差异（可切换 v1.2 后段 71px / v1.3 后段 92px）。",
+    summary: "试玩纸翼飞行，感受不同门环半径（可切换 v1.2 紧凑 71px 与 v1.3 宽松 92px）下的滑翔节奏与穿环手感。",
   },
   {
     key: "tide-lab",
     title: "潮汐叠加模拟器",
     kindLabel: "模拟器",
-    summary: "双正弦波叠加绘图与精确峰值读数；当频率为 3、相位差为 180° 时峰值严格显示 0.00。",
+    summary: "调节频率与相位，观察两列正弦波如何叠加增强或相互抵消，实时查看合成波形与峰值变化。",
   },
   {
     key: "note-pick",
     title: "摘记分拣助手",
     kindLabel: "Agent · 规则演示",
-    summary: "纯本地关键词确定性分拣，零网络请求与大模型调用，记录时仅输出条数。",
+    summary: "输入零散摘记，看本地关键词规则如何快速分拣归类（零联网、不调用大模型，记录时仅统计条数）。",
   },
   {
     key: "color-keep",
     title: "色板与对比度检查",
     kindLabel: "小工具",
-    summary: "基于色相、跨度与亮度生成五色色板，并实时输出 WCAG 对比度与 AA / AAA 文本标识。",
+    summary: "自由调节色相、跨度与亮度生成五色配色方案，实时检查文字与背景的可读性对比度（AA / AAA）。",
   },
 ];
 
@@ -222,7 +222,7 @@ export function SamplesGalleryClient() {
               <div className="space-y-2 border-t border-[var(--border)] pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-medium text-[var(--muted)]">
-                    内存体验记录（仅当前标签页可见，最多 3 条，不会上传）
+                    本次内存体验记录（仅当前标签页保存，最多 3 条，刷新即清空，不会上传）
                   </span>
                   <Button
                     variant="ghost"

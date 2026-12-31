@@ -1,4 +1,5 @@
 import { getAppPool } from "@/db/client";
+import { TopicWorkDraftPartialSchema, type TopicWorkDraftPartial } from "@/contracts/works";
 import {
   COMMENT_PAGE_SIZE,
   HOT_COMMENT_LIMIT,
@@ -19,6 +20,7 @@ import type {
   FloorCommentItem,
   FloorEntry,
   FloorSummaryCard,
+  LocateCommentPageResult,
   ModeratorDirectoryEntry,
   TagItem,
   TocHeading,
@@ -889,6 +891,7 @@ export async function getTopicDetailView(params: {
     ),
     pool.query<{
       id: string;
+      version: string;
       floor: string;
       parent_id: string | null;
       parent_floor: string | null;
@@ -914,6 +917,7 @@ export async function getTopicDetailView(params: {
     }>(
       `SELECT
          cm."id"::text,
+         cm."version"::text,
          cm."floor"::text,
          cm."parent_id"::text,
          pc."floor"::text AS parent_floor,
@@ -1213,6 +1217,7 @@ export async function getTopicDetailView(params: {
     const item: FloorCommentItem = {
       available: true,
       id: r.id,
+      version: Number(r.version),
       floor: floorNum,
       parentId: r.parent_id,
       parentFloor: r.parent_floor ? Number(r.parent_floor) : null,
@@ -1327,6 +1332,117 @@ export async function getTopicDetailView(params: {
 }
 
 /**
+ * 实时定位回复所在页码、楼层与修订版本（用于跨页代码引用 ?cite=c-{commentId}-...）。
+ * - 实时核验分类启用、主题可见、回复已公开且有楼号、未删/未隐藏、未在 onlyOp 模式下被过滤、且未被 viewer 屏蔽
+ * - 任意不可见或无权场景统一返回 { status: "unavailable" }，绝不泄露原文或作者信息
+ */
+export async function locateCommentPage(params: {
+  topicId: string;
+  commentId: string;
+  onlyOp?: boolean;
+  viewerId?: string | null;
+  viewerRole?: string | null;
+  pageSize?: number;
+}): Promise<LocateCommentPageResult> {
+  if (
+    !/^[1-9][0-9]{0,19}$/.test(params.topicId) ||
+    !/^[1-9][0-9]{0,19}$/.test(params.commentId)
+  ) {
+    return { status: "unavailable" };
+  }
+
+  const pool = getAppPool();
+  const res = await pool.query<{
+    id: string;
+    topic_id: string;
+    author_id: string;
+    floor: string | null;
+    status: string;
+    version: string;
+    topic_author_id: string;
+    topic_status: string;
+    cat_status: string;
+  }>(
+    `SELECT
+       cm."id"::text,
+       cm."topic_id"::text,
+       cm."author_id"::text,
+       cm."floor"::text,
+       cm."status",
+       cm."version"::text,
+       t."author_id"::text AS topic_author_id,
+       t."status" AS topic_status,
+       c."status" AS cat_status
+     FROM "comments" cm
+     INNER JOIN "topics" t ON t."id" = cm."topic_id"
+     INNER JOIN "categories" c ON c."id" = t."category_id"
+     WHERE cm."id" = $1 AND cm."topic_id" = $2
+     LIMIT 1`,
+    [params.commentId, params.topicId],
+  );
+
+  const row = res.rows[0];
+  if (!row) {
+    return { status: "unavailable" };
+  }
+
+  const isTopicVisible =
+    row.cat_status === "active" &&
+    (row.topic_status === "published" ||
+      row.topic_status === "locked" ||
+      (row.topic_status === "pending_review" &&
+        Boolean(params.viewerId && params.viewerId === row.topic_author_id)));
+
+  if (!isTopicVisible) {
+    return { status: "unavailable" };
+  }
+
+  // 仅已公开且已分配楼号的回复允许定位（已删/已撤回/隐藏/待审统一不可用）
+  if (row.status !== "published" || row.floor === null) {
+    return { status: "unavailable" };
+  }
+
+  // 只看楼主模式下，非楼主回复不可见
+  if (params.onlyOp && row.author_id !== row.topic_author_id) {
+    return { status: "unavailable" };
+  }
+
+  // 核验当前查看者与回复作者的屏蔽关系（被查看者屏蔽的内容不予定位）
+  if (params.viewerId && params.viewerId !== row.author_id) {
+    const blockRes = await pool.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM "blocks"
+         WHERE "user_id" = $1 AND "blocked_id" = $2
+       ) AS "exists"`,
+      [params.viewerId, row.author_id],
+    );
+    if (blockRes.rows[0]?.exists) {
+      return { status: "unavailable" };
+    }
+  }
+
+  const floor = Number(row.floor);
+  const version = Number(row.version);
+  if (!Number.isSafeInteger(floor) || floor < 1 || !Number.isSafeInteger(version) || version < 1) {
+    return { status: "unavailable" };
+  }
+
+  const effectivePageSize =
+    typeof params.pageSize === "number" &&
+    Number.isFinite(params.pageSize) &&
+    params.pageSize >= 1
+      ? Math.trunc(params.pageSize)
+      : COMMENT_PAGE_SIZE;
+
+  return {
+    status: "ok",
+    page: floorToPage(floor, effectivePageSize),
+    floor,
+    version,
+  };
+}
+
+/**
  * 编辑页读取本人主题（仅作者且未删除）。
  */
 export async function getTopicForEdit(
@@ -1404,6 +1520,8 @@ export async function getDraftByContext(
   tagIds: string[];
   assetIds: string[];
   aiAssisted: boolean;
+  publishMode: "discussion" | "work";
+  workDraft: TopicWorkDraftPartial | null;
 } | null> {
   const pool = getAppPool();
   const res = await pool.query<{
@@ -1423,6 +1541,12 @@ export async function getDraftByContext(
     row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
       ? (row.payload as Record<string, unknown>)
       : {};
+  const publishMode: "discussion" | "work" =
+    obj.publishMode === "work" ? "work" : "discussion";
+  const parsedWorkDraft =
+    obj.workDraft && typeof obj.workDraft === "object"
+      ? TopicWorkDraftPartialSchema.safeParse(obj.workDraft)
+      : null;
   return {
     id: row.id,
     version: Number(row.version),
@@ -1436,6 +1560,8 @@ export async function getDraftByContext(
       ? obj.assetIds.filter((v): v is string => typeof v === "string")
       : [],
     aiAssisted: Boolean(obj.aiAssisted),
+    publishMode,
+    workDraft: parsedWorkDraft?.success ? parsedWorkDraft.data : null,
   };
 }
 

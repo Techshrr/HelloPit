@@ -30,6 +30,7 @@ import {
   RENDER_VERSION,
   applyOutboundJumpMap,
   createOutboundLinks,
+  ensureHtmlAnchorScope,
   renderMarkdown,
   revokeOutboundLinks,
 } from "./render";
@@ -215,6 +216,13 @@ export async function createComment(params: {
       );
       const commentId = inserted.rows[0]!.id;
       const version = Number(inserted.rows[0]!.version);
+      const scopedPendingHtml = ensureHtmlAnchorScope(rendered.html, `c-${commentId}`);
+      if (scopedPendingHtml !== rendered.html) {
+        await client.query(`UPDATE "comments" SET "body_html" = $2 WHERE "id" = $1`, [
+          commentId,
+          scopedPendingHtml,
+        ]);
+      }
 
       await persistRiskSignal(client, {
         kind: "comment",
@@ -351,6 +359,7 @@ export async function createComment(params: {
       });
     }
 
+    let finalHtml = rendered.html;
     if (rendered.outboundLinks.length > 0) {
       const jumpMap = await createOutboundLinks(client, {
         sourceType: "comment",
@@ -358,7 +367,10 @@ export async function createComment(params: {
         sourceVersion: version,
         links: rendered.outboundLinks,
       });
-      const finalHtml = applyOutboundJumpMap(rendered.html, jumpMap);
+      finalHtml = applyOutboundJumpMap(finalHtml, jumpMap);
+    }
+    finalHtml = ensureHtmlAnchorScope(finalHtml, `c-${commentId}`);
+    if (finalHtml !== rendered.html) {
       await client.query(`UPDATE "comments" SET "body_html" = $2 WHERE "id" = $1`, [commentId, finalHtml]);
     }
 
@@ -522,8 +534,12 @@ export async function publishPendingComment(params: {
     const assignedFloor = Number(floorRes.rows[0]!.last_floor);
     const nextVersion = Number(cm.version) + 1;
 
-    // 审核放行时重新渲染正文并写入 outbound_links，将占位 token 回填为真实 /jump/{ref}
-    const rendered = await renderMarkdown(cm.body_md, { appUrl: params.appUrl, isPreview: false });
+    // 审核放行时重新渲染正文并写入 outbound_links，将占位 token 回填为真实 /jump/{ref}，并强制楼层锚点隔离
+    const rendered = await renderMarkdown(cm.body_md, {
+      appUrl: params.appUrl,
+      isPreview: false,
+      scopePrefix: `c-${cm.id}`,
+    });
     let finalBodyHtml = rendered.html;
     if (rendered.outboundLinks.length > 0) {
       const jumpMap = await createOutboundLinks(client, {
@@ -532,8 +548,9 @@ export async function publishPendingComment(params: {
         sourceVersion: nextVersion,
         links: rendered.outboundLinks,
       });
-      finalBodyHtml = applyOutboundJumpMap(rendered.html, jumpMap);
+      finalBodyHtml = applyOutboundJumpMap(finalBodyHtml, jumpMap);
     }
+    finalBodyHtml = ensureHtmlAnchorScope(finalBodyHtml, `c-${cm.id}`);
 
     await client.query(
       `UPDATE "comments"
@@ -1065,7 +1082,11 @@ export async function updateComment(params: {
     });
   }
   const now = params.now ?? new Date();
-  const rendered = await renderMarkdown(bodyMd, { appUrl: params.appUrl, isPreview: false });
+  const rendered = await renderMarkdown(bodyMd, {
+    appUrl: params.appUrl,
+    isPreview: false,
+    scopePrefix: `c-${params.commentId}`,
+  });
 
   const client = await getAppPool().connect();
   try {
@@ -1141,8 +1162,9 @@ export async function updateComment(params: {
         sourceVersion: nextVersion,
         links: rendered.outboundLinks,
       });
-      nextBodyHtml = applyOutboundJumpMap(rendered.html, jumpMap);
+      nextBodyHtml = applyOutboundJumpMap(nextBodyHtml, jumpMap);
     }
+    nextBodyHtml = ensureHtmlAnchorScope(nextBodyHtml, `c-${cm.id}`);
 
     await client.query(
       `UPDATE "comments"

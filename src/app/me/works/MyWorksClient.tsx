@@ -3,28 +3,50 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Info, PenLine, Send } from "lucide-react";
+import { ArrowRight, Info, Lock, PenLine, Plus, RotateCcw, Send } from "lucide-react";
+import type {
+  ControlledModuleKey,
+  WorkDelivery,
+  WorkKind,
+  WorkReviewState,
+} from "@/contracts/works";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
 import { Badge, Button, buttonClasses, Dialog, EmptyState, ErrorState, useToast } from "@/ui/primitives";
 import type { BadgeTone } from "@/ui/primitives";
+import {
+  WorkVersionDialog,
+  type WorkVersionFeedbackOption,
+} from "@/ui/works";
 
 export interface MyWorkSummaryItem {
   workId: string;
   topicId: string;
   topicTitle: string;
-  kind: string;
+  kind: WorkKind;
   displayStatus: string;
   hasPublishedVersion: boolean;
   featured: boolean;
   disabledReason: string | null;
   updatedAt: string;
+  existingLabels: string[];
+  adoptedFeedbacks: WorkVersionFeedbackOption[];
   latestVersion: {
     id: string;
     label: string;
     tagline: string;
-    delivery: string;
-    moduleKey: string | null;
-    reviewState: string;
+    changeNote: string;
+    ask: string;
+    privacyNote: string;
+    runtimeNote: string;
+    delivery: WorkDelivery;
+    moduleKey: ControlledModuleKey | null;
+    externalUrl: string | null;
+    externalRequiresLogin: boolean;
+    manifest: Record<string, unknown>;
+    coverAssetId: string | null;
+    coverAlt: string;
+    mediaAssetIds: string[];
+    reviewState: WorkReviewState;
     reviewReason: string | null;
     publishedAt: string | null;
     version: number;
@@ -91,19 +113,32 @@ export function MyWorksClient({
   initialItems,
   worksEnabled,
   submissionsEnabled,
+  imageUploadEnabled = false,
   loadError,
 }: {
   initialItems: MyWorkSummaryItem[];
   worksEnabled: boolean;
   submissionsEnabled: boolean;
+  imageUploadEnabled?: boolean;
   loadError: string | null;
 }) {
   const router = useRouter();
   const { push } = useToast();
   const [items, setItems] = React.useState(initialItems);
+  const [prevInitialItems, setPrevInitialItems] = React.useState(initialItems);
   const [submitTarget, setSubmitTarget] = React.useState<MyWorkSummaryItem | null>(null);
   const [rightsConfirmed, setRightsConfirmed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [versionDialogState, setVersionDialogState] = React.useState<{
+    item: MyWorkSummaryItem;
+    mode: "create" | "revise_rejected";
+  } | null>(null);
+
+  // 当服务端 router.refresh() 拉回最新列表时同步更新本地展示
+  if (initialItems !== prevInitialItems) {
+    setPrevInitialItems(initialItems);
+    setItems(initialItems);
+  }
 
   const canSubmitNew = worksEnabled && submissionsEnabled;
 
@@ -113,14 +148,18 @@ export function MyWorksClient({
   };
 
   const handleConfirmSubmit = async () => {
-    if (!submitTarget?.latestVersion) return;
+    if (!submitTarget?.latestVersion || busy) return;
     if (!rightsConfirmed) {
-      push({ tone: "danger", title: "请先确认提交声明", description: "需勾选确认内容归属与合规声明后再提交审核。" });
+      push({
+        tone: "danger",
+        title: "请先确认提交声明",
+        description: "需勾选确认内容归属与合规声明后再提交审核。",
+      });
       return;
     }
     setBusy(true);
     const versionId = submitTarget.latestVersion.id;
-    const res = await apiRequest<{ reviewState?: string }>(
+    const res = await apiRequest<{ reviewState?: WorkReviewState }>(
       `/api/work-versions/${encodeURIComponent(versionId)}/submit`,
       {
         method: "POST",
@@ -151,7 +190,11 @@ export function MyWorksClient({
       ),
     );
     setSubmitTarget(null);
-    push({ tone: "success", title: "已提交审核", description: "审核员将按文件检测与内容审核流程核查。" });
+    push({
+      tone: "success",
+      title: "已提交审核",
+      description: "审核员将按文件检测与内容审核流程核查。",
+    });
     router.refresh();
   };
 
@@ -200,7 +243,7 @@ export function MyWorksClient({
             }
             action={
               canSubmitNew ? (
-                <Link href="/new" className={buttonClasses({ variant: "primary" })}>
+                <Link href="/new?type=work" className={buttonClasses({ variant: "primary" })}>
                   <PenLine className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
                   <span>发布主题与作品</span>
                 </Link>
@@ -221,7 +264,13 @@ export function MyWorksClient({
               : { label: "无版本", tone: "neutral" as BadgeTone };
             const displayMeta =
               DISPLAY_STATUS_META[item.displayStatus] ?? { label: item.displayStatus, tone: "neutral" as BadgeTone };
-            const canSubmitDraft = canSubmitNew && latest && latest.reviewState === "draft";
+            const workAllowsMutate =
+              canSubmitNew &&
+              item.displayStatus !== "disabled" &&
+              item.displayStatus !== "hidden";
+            const canSubmitDraft = workAllowsMutate && latest && latest.reviewState === "draft";
+            const isRejectedLatest = latest?.reviewState === "rejected";
+            const isSubmittedLocked = latest?.reviewState === "submitted";
 
             return (
               <article
@@ -266,6 +315,13 @@ export function MyWorksClient({
                     <span className="text-[var(--muted)]">暂缓 {item.feedbackCounts.deferred}</span>
                   </div>
 
+                  {isSubmittedLocked ? (
+                    <div className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
+                      <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>待审版本快照已锁定不可原地编辑，如需补充改动可创建新版本号。</span>
+                    </div>
+                  ) : null}
+
                   {latest?.reviewReason ? (
                     <div className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-[12px] leading-5 text-[var(--warn-text)] [overflow-wrap:anywhere]">
                       审核备注：{latest.reviewReason}
@@ -287,6 +343,33 @@ export function MyWorksClient({
                     <span>查看主题</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
+                  {workAllowsMutate ? (
+                    isRejectedLatest ? (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() =>
+                          setVersionDialogState({ item, mode: "revise_rejected" })
+                        }
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>修订重提</span>
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          setVersionDialogState({ item, mode: "create" })
+                        }
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>创建新版</span>
+                      </Button>
+                    )
+                  ) : null}
                   {canSubmitDraft ? (
                     <Button
                       type="button"
@@ -305,10 +388,11 @@ export function MyWorksClient({
         </div>
       )}
 
+      {/* 草稿提交审核确认弹窗 */}
       <Dialog
         open={Boolean(submitTarget)}
         onOpenChange={(next) => {
-          if (!next) setSubmitTarget(null);
+          if (!next && !busy) setSubmitTarget(null);
         }}
         title="提交作品版本审核"
         description="提交后该版本将锁定为待审快照，任何修改均需新建版本并重新经过审核。"
@@ -353,6 +437,29 @@ export function MyWorksClient({
           </div>
         ) : null}
       </Dialog>
+
+      {/* 创建新版本 / 修订重提弹窗 */}
+      {versionDialogState ? (
+        <WorkVersionDialog
+          open={Boolean(versionDialogState)}
+          onOpenChange={(next) => {
+            if (!next) setVersionDialogState(null);
+          }}
+          workId={versionDialogState.item.workId}
+          workKind={versionDialogState.item.kind}
+          workTitle={versionDialogState.item.topicTitle}
+          baseVersion={versionDialogState.item.latestVersion}
+          existingLabels={versionDialogState.item.existingLabels}
+          adoptedFeedbacks={versionDialogState.item.adoptedFeedbacks}
+          rejectionReason={
+            versionDialogState.mode === "revise_rejected"
+              ? versionDialogState.item.latestVersion?.reviewReason
+              : null
+          }
+          imageUploadEnabled={imageUploadEnabled}
+          mode={versionDialogState.mode}
+        />
+      ) : null}
     </div>
   );
 }

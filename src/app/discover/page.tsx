@@ -160,6 +160,9 @@ export default async function DiscoverPage() {
     }
   }
 
+  const isDiscoverEmpty = !dbUnavailable && !featuredWork && recentWorks.length === 0;
+  const showHeaderSamplesLink = samplesEnabled && !isDiscoverEmpty;
+
   return (
     <AppFrame
       brand={brand}
@@ -207,7 +210,7 @@ export default async function DiscoverPage() {
                 >
                   全部作品
                 </Link>
-                {samplesEnabled ? (
+                {showHeaderSamplesLink ? (
                   <Link
                     href="/samples"
                     className={buttonClasses({ variant: "secondary", size: "sm", touch: true })}

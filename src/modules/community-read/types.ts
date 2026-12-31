@@ -126,6 +126,7 @@ export interface FloorSummaryCard {
 export interface FloorCommentItem {
   available: true;
   id: string;
+  version: number;
   floor: number;
   parentId: string | null;
   parentFloor: number | null;
@@ -210,6 +211,10 @@ export interface TopicDetailViewModel {
   summaries: FloorSummaryCard[];
   floors: FloorEntry[];
 }
+
+export type LocateCommentPageResult =
+  | { status: "ok"; page: number; floor: number; version: number }
+  | { status: "unavailable" };
 
 export interface DraftListItem {
   id: string;

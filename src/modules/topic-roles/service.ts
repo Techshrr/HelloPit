@@ -17,6 +17,7 @@ import {
   RENDER_VERSION,
   applyOutboundJumpMap,
   createOutboundLinks,
+  ensureHtmlAnchorScope,
   renderMarkdown,
 } from "@/modules/community/render";
 import type {
@@ -37,6 +38,7 @@ export interface TopicUpdateItem {
   id: string;
   topicId: string;
   authorId: string;
+  version: number;
   bodyMd: string;
   bodyHtml: string;
   status: string;
@@ -418,6 +420,7 @@ export async function listTopicUpdates(
     id: string;
     topic_id: string;
     author_id: string;
+    version: string;
     body_md: string;
     body_html: string;
     status: string;
@@ -428,6 +431,7 @@ export async function listTopicUpdates(
        "id"::text,
        "topic_id"::text,
        "author_id"::text,
+       "version"::text,
        "body_md",
        "body_html",
        "status",
@@ -442,6 +446,7 @@ export async function listTopicUpdates(
     id: r.id,
     topicId: r.topic_id,
     authorId: r.author_id,
+    version: Number(r.version),
     bodyMd: r.body_md,
     bodyHtml: r.body_html,
     status: r.status,
@@ -558,7 +563,10 @@ export async function createTopicUpdate(params: {
         sourceVersion: version,
         links: rendered.outboundLinks,
       });
-      finalHtml = applyOutboundJumpMap(rendered.html, jumpMap);
+      finalHtml = applyOutboundJumpMap(finalHtml, jumpMap);
+    }
+    finalHtml = ensureHtmlAnchorScope(finalHtml, `u-${updateId}`);
+    if (finalHtml !== rendered.html) {
       await client.query(
         `UPDATE "topic_updates" SET "body_html" = $2 WHERE "id" = $1`,
         [updateId, finalHtml],

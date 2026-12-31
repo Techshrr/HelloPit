@@ -64,6 +64,14 @@ export {
 } from "./WorkDetailPanel";
 
 export {
+  WorkVersionDialog,
+  suggestNextVersionLabel,
+  type WorkVersionBaseInput,
+  type WorkVersionDialogProps,
+  type WorkVersionFeedbackOption,
+} from "./WorkVersionDialog";
+
+export {
   ExperienceCitationBar,
   MODULE_KEY_LABELS,
   WORK_DELIVERY_LABELS,

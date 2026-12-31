@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { GoogleOneTap, OAuthButtons, TurnstileWidget } from "@/ui/auth";
+import { clearCsrfCache } from "@/ui/forum/api-client";
 import { Button, Field, Input } from "@/ui/primitives";
 
 interface ContextResponse {
@@ -151,6 +152,7 @@ export function LoginClient({
         emailRef.current?.focus();
         return;
       }
+      clearCsrfCache();
       // 严禁绕过二步挑战、邮箱验证或完善注册等必经步骤
       if (json.data.next === "mfa" && json.data.challengeId) {
         sessionStorage.setItem("of_mfa_challenge", json.data.challengeId);
@@ -201,6 +203,7 @@ export function LoginClient({
           isAuthenticated={false}
           returnTo={safeReturnTo}
           onRedirect={(target) => {
+            clearCsrfCache();
             router.push(normalizeClientReturnTo(target));
             router.refresh();
           }}

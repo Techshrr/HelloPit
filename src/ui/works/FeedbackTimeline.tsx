@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Clock3, PauseCircle } from "lucide-react";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
-import { Badge, Button, Input } from "@/ui/primitives";
+import { Badge, Button, Input, useToast } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
 
 export type FeedbackAuthorState = "adopted" | "planned" | "deferred";
@@ -60,11 +61,15 @@ export function FeedbackTimeline({
   onUpdated,
   className,
 }: FeedbackTimelineProps) {
+  const router = useRouter();
+  const { push } = useToast();
   const [feedback, setFeedback] = React.useState<CommentFeedbackData | null>(initialFeedback);
   const [lastInitial, setLastInitial] = React.useState<CommentFeedbackData | null>(initialFeedback);
   const [pendingState, setPendingState] = React.useState<FeedbackAuthorState | null>(null);
   const [decisionNote, setDecisionNote] = React.useState("");
   const [retestTargetVersionId, setRetestTargetVersionId] = React.useState<string | null>(null);
+  const [retestPreferredResult, setRetestPreferredResult] =
+    React.useState<FeedbackRetestResult | null>(null);
   const [retestNote, setRetestNote] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
@@ -133,7 +138,13 @@ export function FeedbackTimeline({
     setFlashAdopted(newlyAdopted);
     setPendingState(null);
     setDecisionNote("");
+    push({
+      tone: "success",
+      title: `已标记为「${STATE_META[state].label}」`,
+      description: "反馈状态已保存并同步给原反馈成员。",
+    });
     onUpdated?.(next);
+    router.refresh();
   };
 
   const submitRetest = async (versionId: string, result: FeedbackRetestResult) => {
@@ -175,8 +186,15 @@ export function FeedbackTimeline({
     const next: CommentFeedbackData = { ...feedback, releases: updatedReleases };
     setFeedback(next);
     setRetestTargetVersionId(null);
+    setRetestPreferredResult(null);
     setRetestNote("");
+    push({
+      tone: "success",
+      title: result === "improved" ? "已提交复测结论：已改善" : "已提交复测结论：仍有问题",
+      description: "复测记录已同步至版本时间线。",
+    });
     onUpdated?.(next);
+    router.refresh();
   };
 
   const stateMeta = feedback ? STATE_META[feedback.authorState] : null;
@@ -244,12 +262,12 @@ export function FeedbackTimeline({
                   {round.reviewerResult === "improved" ? (
                     <Badge tone="good">
                       <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span>有改善</span>
+                      <span>已改善</span>
                     </Badge>
                   ) : round.reviewerResult === "still_broken" ? (
                     <Badge tone="warn">
                       <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span>问题仍在</span>
+                      <span>仍有问题</span>
                     </Badge>
                   ) : (
                     <Badge tone="neutral">待原反馈者复测</Badge>
@@ -281,22 +299,22 @@ export function FeedbackTimeline({
                         />
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Button
-                            variant="primary"
+                            variant={retestPreferredResult === "still_broken" ? "secondary" : "primary"}
                             size="sm"
                             touch
                             loading={submitting}
-                            onClick={() => submitRetest(round.workVersionId, "improved")}
+                            onClick={() => void submitRetest(round.workVersionId, "improved")}
                           >
-                            确认有改善
+                            确认已改善
                           </Button>
                           <Button
-                            variant="secondary"
+                            variant={retestPreferredResult === "still_broken" ? "primary" : "secondary"}
                             size="sm"
                             touch
                             loading={submitting}
-                            onClick={() => submitRetest(round.workVersionId, "still_broken")}
+                            onClick={() => void submitRetest(round.workVersionId, "still_broken")}
                           >
-                            确认问题仍在
+                            确认仍有问题
                           </Button>
                           <Button
                             variant="ghost"
@@ -305,6 +323,7 @@ export function FeedbackTimeline({
                             disabled={submitting}
                             onClick={() => {
                               setRetestTargetVersionId(null);
+                              setRetestPreferredResult(null);
                               setRetestNote("");
                             }}
                           >
@@ -319,18 +338,24 @@ export function FeedbackTimeline({
                           size="sm"
                           touch
                           disabled={submitting}
-                          onClick={() => setRetestTargetVersionId(round.workVersionId)}
+                          onClick={() => {
+                            setRetestTargetVersionId(round.workVersionId);
+                            setRetestPreferredResult("improved");
+                          }}
                         >
-                          有改善
+                          已改善
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
                           touch
                           disabled={submitting}
-                          onClick={() => setRetestTargetVersionId(round.workVersionId)}
+                          onClick={() => {
+                            setRetestTargetVersionId(round.workVersionId);
+                            setRetestPreferredResult("still_broken");
+                          }}
                         >
-                          问题仍在
+                          仍有问题
                         </Button>
                       </div>
                     )}
