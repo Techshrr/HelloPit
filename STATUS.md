@@ -573,3 +573,20 @@
   - 公网三引擎非破坏性 `r5-acceptance.spec.ts` (`R5_REQUIRE_SAMPLES=1`)：**21/21 PASS**（2.9m，首轮无重跑；排序栏 `45/45`、390px 溢出 `0`）。
 - **归档与备注**：`artifacts/rc42-r52/` 共 12 张脱敏截图（全部 `read_file` 复核；注记深色实站横标为深墨色素材待后台补传浅色 `darkLogoUrl`）；详报见 `docs/R5.2-REMEDIATION-REPORT.md`；`legal/operator.json` 全 `null`，`features.workImageUpload=false`。
 - **PENDING**：真实 ClamAV、URL 信誉、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、授权升级仓库、持续异机 WAL 备份、运营主体签署、真实 OS IME 人工抽检。
+
+
+## 2026-12-31 22:05Z（+08:00 2027-01-01 06:05）· RC.4.2 R5.2.1 合并前补丁与验收完成（停留在 `feat/rc42-play` 待复审）
+- **分支 / 提交链**：`feat/rc42-play`（相对 `origin/main` `c5cc0a9` 领先 15、落后 0，`merge-tree` 零冲突，PR 数 `0`）：R5.2 基线 `7f334a7` → R5.2.1 候选 **`1ddc7a3aa424923abc36b12b66532a2f1a903cee`** → 文档与截图归档提交（零运行时代码差异）。**未合并 `main`、未强推、未创建 Release、未开放公众注册**。
+- **补丁与修复**：
+  - 仓库外 `02-verify.mjs`（Node `v24.22.1`）补丁前 **5/9（4 失败）** → 应用 `01-runtime-resume.patch`（`runtime-lease.ts`、`WorkDetailPanel.tsx`、`r52-works-version-and-lease.test.ts`）后 **9/9 PASS**（未入库外部补丁，未改 45s/15s/8s 常量）。
+  - 定位深色横标融入背景真实根因：`SiteHeader.tsx:413` 显式传 `effectiveTheme` 绕过了 `SiteBrand.tsx` 双 `<img>` CSS 瞬切（实站 DB 已配置纯白反白横标 Asset `7` `2048×392 avgRGB=[255,255,255]`，零资产改动）。已移除该传参，为浅/深 `<img>` 增加 `key`/`data-brand-logo`/`loading="eager"` 及仅暗色横标时的 `data-brand-light-fallback="true"`，并补 2 条 SSR 单测。
+  - 新增真实浏览器回归：`r52-remediation.spec.ts` `05` 升级、`05b`（15s 轮询迟到取消不影响 B 独立 8s 超时）、`05c`（深色横标 CSS 瞬切，已按 `r521-verifier` 修复 1 P1 + 2 P2）；`r51-authenticated-journeys.spec.ts` `04` 末尾补证 `v1.4` 发布后成员再次点击 `v1.3` 发布通知验 `92px`。
+- **验证与部署**：
+  - 本地门禁：`02-verify.mjs` **9/9**、`verify:contracts`（196/229）、`typecheck`/`lint` 0 错、`test` **31/31 (273/273)**、`test:integration` **26/26 (118/118)**、三目标构建与 `docker compose config --quiet` 全过。
+  - 本地三引擎 E2E：**60/60 PASS**（Chromium `7+6+7` / Firefox `7+6+7` / WebKit `7+6+7`，首轮零失败零跳过，残留 `0/0`）。
+  - 远端 CI **[Actions #24](https://github.com/Techshrr/HelloPit/actions/runs/53042055352)**（`1ddc7a3`）：**4/4 `completed / success`**（Phase 3 3m09s）。
+  - 测试机备份校验：以精确 cron 环境变量生成 `openforum-backup-2026-12-31T21-36-13-335Z-665099`（94 表、3 附件、配置 7/7、巡检 `exit 0`），`SHA256SUMS` 与 `OFBK` AES-256-GCM 只读解密通过（`users=1, settings=31, assets=3, topics=0, comments=0, works=0, audit=15`；3/3 附件逐字节 SHA-256 一致）。
+  - 测试机滚动部署：打 `hellopit-staging-web:rollback-r52`（保留 `rollback-r51`/`r5`/`rc41`/`80b86ca`），仅重建 `web`（`sha256:14c5131f...`，`worker`/`updater` 未变），7/7 `Up (healthy)`、`local`/`https` `healthz`/`readyz` 200、磁盘 `21G/30G`（余 `7.4G`, 74%）、可用内存 `5.8Gi`、DB 零污染。
+  - 公网三引擎 `r5-acceptance`：**21/21 PASS**（1m48s）；320/390/1440px 切深色 0ms 瞬切 `lightDisplay=none` / `darkDisplay=block` / `naturalWidth=2048` / `overflowX=0`；8 张脱敏截图（2 张本地 + 6 张公网）全部 `read_file` 复核通过。
+- **报告与结论**：见 `docs/R5.2.1-PREMERGE-REPORT.md` 与 `artifacts/rc42-r521/README.md`（含 PR 标题/正文/回退说明与第三方盘点）。**能否合并代码**：可合并（待审阅 PR）；**能否开放公众注册**：暂不可（待法律签署与外部真实服务联调）。
+- **PENDING**：真实 ClamAV、URL 信誉、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、授权升级仓库、持续异机 WAL 备份、运营主体签署（`legal/operator.json` 全 `null`）、真实 OS IME 与剪贴板权限弹窗人工抽检。
