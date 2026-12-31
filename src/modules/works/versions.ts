@@ -483,10 +483,68 @@ async function bindFeedbackIdsToVersionInTx(
   return uniqueIds;
 }
 
+async function replaceFeedbackIdsForVersionInTx(
+  client: PoolClient,
+  params: {
+    workId: string;
+    versionId: string;
+    feedbackIds: readonly string[];
+    releaseNote: string;
+    now: Date;
+  },
+): Promise<string[]> {
+  const uniqueIds = Array.from(new Set(params.feedbackIds));
+
+  // 先校验本次明确提交的新集合全部合法且归属当前作品，防止部分写入
+  if (uniqueIds.length > 0) {
+    const fbRes = await client.query<{ id: string }>(
+      `SELECT "id"::text
+       FROM "work_feedbacks"
+       WHERE "work_id" = $1 AND "id" = ANY($2::bigint[])`,
+      [params.workId, uniqueIds],
+    );
+    if (fbRes.rows.length !== uniqueIds.length) {
+      throw new AppError("VALIDATION_ERROR", {
+        message: "包含不属于当前作品的建议反馈 ID",
+      });
+    }
+  }
+
+  // 删除不再集合中的旧行（传入空数组 [] 时明确清空全部关联）
+  if (uniqueIds.length === 0) {
+    await client.query(
+      `DELETE FROM "feedback_releases" WHERE "work_version_id" = $1`,
+      [params.versionId],
+    );
+    return [];
+  }
+
+  await client.query(
+    `DELETE FROM "feedback_releases"
+     WHERE "work_version_id" = $1
+       AND NOT ("feedback_id" = ANY($2::bigint[]))`,
+    [params.versionId, uniqueIds],
+  );
+
+  for (const fbId of uniqueIds) {
+    await client.query(
+      `INSERT INTO "feedback_releases"
+         ("feedback_id", "work_version_id", "release_note", "created_at", "updated_at")
+       VALUES ($1, $2, $3, $4, $4)
+       ON CONFLICT ("feedback_id", "work_version_id") DO UPDATE
+         SET "release_note" = EXCLUDED."release_note",
+             "updated_at" = EXCLUDED."updated_at"`,
+      [fbId, params.versionId, params.releaseNote.slice(0, 300), params.now],
+    );
+  }
+  return uniqueIds;
+}
+
 /**
  * 作者提交版本进入审核（POST /api/work-versions/[id]/submit）。
  * - 仅作者本人可提交；rightsConfirmed 必须为 true
- * - 可绑定关联 feedbackIds；绝不替换 works.current_version_id
+ * - feedbackIds 为 undefined 时保持原关联不变；传数组（含 []）时在同一事务内精确替换集合
+ * - 绝不替换 works.current_version_id
  */
 export async function submitWorkVersion(params: {
   versionId: string;
@@ -592,8 +650,8 @@ export async function submitWorkVersion(params: {
       now,
     });
 
-    if (params.feedbackIds && params.feedbackIds.length > 0) {
-      await bindFeedbackIdsToVersionInTx(client, {
+    if (params.feedbackIds !== undefined) {
+      await replaceFeedbackIdsForVersionInTx(client, {
         workId: ver.work_id,
         versionId: ver.id,
         feedbackIds: params.feedbackIds,

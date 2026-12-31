@@ -2,6 +2,10 @@ import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
 import { assertIfMatch } from "@/lib/http/security";
 import {
+  hydrateCodeCitationsBatch,
+  hydrateCodeCitationsInHtml,
+} from "@/modules/community-read/code-cite-resolve";
+import {
   assertAuthorized,
   authorize,
   type AuthActor,
@@ -686,6 +690,7 @@ export interface TopicCommentsWithSummaryResult {
 
 function makeExcerpt(bodyHtml: string): string {
   return bodyHtml
+    .replace(/<blockquote\b[^>]*class="[^"]*\bof-code-cite-ref\b[^"]*"[^>]*>[\s\S]*?<\/blockquote>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -831,6 +836,31 @@ export async function listTopicCommentsWithSummary(params: {
       createdAt: r.created_at.toISOString(),
     };
   });
+
+  const publishedItemIndices: number[] = [];
+  const publishedHtmlBatch: string[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i]!;
+    if (it.status === "published" && "bodyHtml" in it && typeof it.bodyHtml === "string") {
+      publishedItemIndices.push(i);
+      publishedHtmlBatch.push(it.bodyHtml);
+    }
+  }
+  if (publishedHtmlBatch.length > 0) {
+    const hydratedList = await hydrateCodeCitationsBatch(publishedHtmlBatch, {
+      topicId: topic.id,
+      viewerId: params.viewer.id,
+      viewerRole: params.viewer.role,
+      db,
+    });
+    for (let k = 0; k < publishedItemIndices.length; k += 1) {
+      const idx = publishedItemIndices[k]!;
+      const it = items[idx]!;
+      if (it.status === "published" && "bodyHtml" in it) {
+        it.bodyHtml = hydratedList[k] ?? it.bodyHtml;
+      }
+    }
+  }
 
   // 第 1 页且非只看楼主时计算前置摘要（已采纳 -> 楼主推荐 -> 热评）
   let accepted: CommentHighlightSummary | null = null;
@@ -1034,6 +1064,13 @@ export async function getCommentById(params: {
   const mappedStatus =
     row.status === "removed" ? "withdrawn" : row.status;
 
+  const hydratedBodyHtml = await hydrateCodeCitationsInHtml(row.body_html, {
+    topicId: row.topic_id,
+    viewerId: params.viewer.id,
+    viewerRole: params.viewer.role,
+    db,
+  });
+
   return {
     id: row.id,
     topicId: row.topic_id,
@@ -1046,7 +1083,7 @@ export async function getCommentById(params: {
       avatarUrl: row.author_avatar_id ? `/api/uploads/${row.author_avatar_id}` : null,
       isOp: row.author_id === row.topic_author_id,
     },
-    bodyHtml: row.body_html,
+    bodyHtml: hydratedBodyHtml,
     bodyMd: row.body_md,
     status: mappedStatus as CommentDto["status"],
     version: Number(row.version),

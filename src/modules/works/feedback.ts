@@ -1,5 +1,6 @@
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
+import { buildWorkVersionHref } from "@/lib/work-version-link";
 import type { AuthActor } from "@/modules/identity/authorize";
 import { enqueueNotification } from "@/modules/notifications/service";
 import { getWorksFeatures } from "./service";
@@ -315,7 +316,7 @@ export async function submitWorkVersionRetest(params: {
             actorId: params.actor.id,
             title: row.topic_title,
             excerpt: `原反馈者针对版本 ${row.version_label} 提交复测结果：${label}`,
-            link: `/t/${row.topic_id}?version=${row.work_version_id}`,
+            link: buildWorkVersionHref(row.topic_id, { versionId: row.work_version_id }),
           },
         },
         client,

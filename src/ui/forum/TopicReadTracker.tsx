@@ -2,10 +2,17 @@
 
 import * as React from "react";
 import { apiRequest, getCsrfToken } from "./api-client";
+import {
+  createReadProgressController,
+  type ReadProgressController,
+  type ReadProgressSnapshot,
+} from "./read-progress-controller";
 
 export interface TopicReadTrackerProps {
   topicId: string;
   isAuthenticated: boolean;
+  /** 当前登录用户 ID（切号时隔离旧上下文并阻止迟到响应串扰） */
+  viewerId?: string | null;
   /** 服务端已知的上次最大已读楼层 */
   initialLastReadFloor?: number;
   /** 当前页实际渲染出的可见楼层号列表 */
@@ -16,6 +23,8 @@ const INTERSECTION_THRESHOLDS = [0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.25, 0.5, 0.75]
 const DWELL_MS = 500;
 const SCROLL_RECHECK_MS = 150;
 const FLUSH_THROTTLE_MS = 1500;
+const MAX_READ_RETRIES = 3;
+const BASE_RETRY_DELAY_MS = 500;
 
 /**
  * 视口自适应楼层可见判定（R5.1 / D03）：
@@ -51,27 +60,109 @@ export function isFloorRectVisible(params: {
 export function TopicReadTracker({
   topicId,
   isAuthenticated,
+  viewerId = null,
   initialLastReadFloor = 0,
   visibleFloors,
 }: TopicReadTrackerProps) {
-  const maxSeenRef = React.useRef<number>(initialLastReadFloor);
-  const lastSentRef = React.useRef<number>(initialLastReadFloor);
-  const prevTopicIdRef = React.useRef<string>(topicId);
-  const timerRef = React.useRef<number | null>(null);
-  const inflightRef = React.useRef(false);
+  const controllerRef = React.useRef<ReadProgressController | null>(null);
   const csrfTokenRef = React.useRef<string | null>(null);
+  const markerRef = React.useRef<HTMLSpanElement | null>(null);
+  const normalizedViewerId = viewerId ?? null;
 
   const floorKey = visibleFloors.join(",");
 
-  // SPA 软导航切换主题时重置阅读进度水位，防止旧帖进度串扰新帖
+  const syncMarkerAttrs = React.useCallback((snapshot: ReadProgressSnapshot) => {
+    const el = markerRef.current;
+    if (!el) return;
+    el.dataset.readMaxSeen = String(snapshot.maxSeenFloor);
+    el.dataset.readConfirmed = String(snapshot.confirmedFloor);
+  }, []);
+
+  const ensureController = React.useCallback((): ReadProgressController => {
+    if (controllerRef.current) return controllerRef.current;
+    const controller = createReadProgressController({
+      topicId,
+      viewerId: normalizedViewerId,
+      initialLastReadFloor,
+      throttleMs: FLUSH_THROTTLE_MS,
+      baseRetryDelayMs: BASE_RETRY_DELAY_MS,
+      maxRetries: MAX_READ_RETRIES,
+      onStateChange: syncMarkerAttrs,
+      send: async (params) => {
+        const res = await apiRequest<{ topicId: string; lastReadFloor: number }>(
+          `/api/topics/${encodeURIComponent(params.topicId)}/read-state`,
+          {
+            method: "POST",
+            body: { lastReadFloor: params.lastReadFloor },
+          },
+        );
+        if (res.ok) {
+          return { ok: true, lastReadFloor: res.data.lastReadFloor };
+        }
+        return { ok: false };
+      },
+      sendKeepalive: (params) => {
+        const url = `/api/topics/${encodeURIComponent(params.topicId)}/read-state`;
+        const csrf = csrfTokenRef.current;
+        if (!csrf) {
+          // 尚未预取 CSRF 令牌时回退普通 apiRequest（内部拉取令牌），不回写新上下文状态
+          void apiRequest<{ topicId: string; lastReadFloor: number }>(url, {
+            method: "POST",
+            body: { lastReadFloor: params.lastReadFloor },
+          }).catch(() => {});
+          return;
+        }
+        void fetch(url, {
+          method: "POST",
+          credentials: "same-origin",
+          keepalive: true,
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrf,
+          },
+          body: JSON.stringify({ lastReadFloor: params.lastReadFloor }),
+        }).catch(() => {});
+      },
+    });
+    controllerRef.current = controller;
+    return controller;
+  }, [topicId, normalizedViewerId, initialLastReadFloor, syncMarkerAttrs]);
+
+  // 组件卸载时无条件保活 flush 并递增 generation 隔离任何迟到响应
   React.useEffect(() => {
-    if (prevTopicIdRef.current !== topicId) {
-      prevTopicIdRef.current = topicId;
-      maxSeenRef.current = initialLastReadFloor;
-      lastSentRef.current = initialLastReadFloor;
+    return () => {
+      controllerRef.current?.destroy();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  // SPA 软导航切换主题或账号时，先对旧上下文 flushKeepalive 再按新上下文重置
+  React.useEffect(() => {
+    if (!isAuthenticated) {
+      controllerRef.current?.destroy();
+      controllerRef.current = null;
+      return;
     }
+    const controller = ensureController();
+    controller.resetContext({
+      topicId,
+      viewerId: normalizedViewerId,
+      initialLastReadFloor,
+    });
+    syncMarkerAttrs(controller.getState());
+  }, [isAuthenticated, topicId, normalizedViewerId, initialLastReadFloor, ensureController, syncMarkerAttrs]);
+
+  React.useEffect(() => {
     if (!isAuthenticated || visibleFloors.length === 0) return;
     if (typeof IntersectionObserver === "undefined") return;
+
+    const controller = ensureController();
+    controller.resetContext({
+      topicId,
+      viewerId: normalizedViewerId,
+      initialLastReadFloor,
+    });
+    syncMarkerAttrs(controller.getState());
 
     let disposed = false;
 
@@ -81,56 +172,6 @@ export function TopicReadTracker({
         if (!disposed) csrfTokenRef.current = token;
       })
       .catch(() => {});
-
-    const flush = async () => {
-      if (inflightRef.current) return;
-      const candidate = maxSeenRef.current;
-      if (candidate <= lastSentRef.current) return;
-      inflightRef.current = true;
-      const res = await apiRequest<{ topicId: string; lastReadFloor: number }>(
-        `/api/topics/${encodeURIComponent(topicId)}/read-state`,
-        {
-          method: "POST",
-          body: { lastReadFloor: candidate },
-        },
-      );
-      inflightRef.current = false;
-      if (res.ok) {
-        lastSentRef.current = Math.max(lastSentRef.current, res.data.lastReadFloor);
-        maxSeenRef.current = Math.max(maxSeenRef.current, res.data.lastReadFloor);
-      }
-    };
-
-    const flushKeepalive = () => {
-      const candidate = maxSeenRef.current;
-      if (candidate <= lastSentRef.current) return;
-      const csrf = csrfTokenRef.current;
-      if (!csrf) {
-        void flush();
-        return;
-      }
-      // 单调推进标记，防止 visibilitychange 与 pagehide 连发重复相同楼层
-      lastSentRef.current = candidate;
-      void fetch(`/api/topics/${encodeURIComponent(topicId)}/read-state`, {
-        method: "POST",
-        credentials: "same-origin",
-        keepalive: true,
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrf,
-        },
-        body: JSON.stringify({ lastReadFloor: candidate }),
-      }).catch(() => {});
-    };
-
-    const scheduleFlush = () => {
-      if (maxSeenRef.current <= lastSentRef.current) return;
-      if (timerRef.current !== null) return;
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        void flush();
-      }, FLUSH_THROTTLE_MS);
-    };
 
     const validSet = new Set(visibleFloors);
     const seenTimers = new Map<number, number>();
@@ -154,10 +195,7 @@ export function TopicReadTracker({
           const t = window.setTimeout(() => {
             seenTimers.delete(floorNum);
             if (document.visibilityState === "hidden") return;
-            if (floorNum > maxSeenRef.current) {
-              maxSeenRef.current = floorNum;
-              scheduleFlush();
-            }
+            controller.reportSeen(floorNum);
           }, DWELL_MS);
           seenTimers.set(floorNum, t);
         }
@@ -253,11 +291,7 @@ export function TopicReadTracker({
           window.clearTimeout(scrollTimer);
           scrollTimer = null;
         }
-        if (timerRef.current !== null) {
-          window.clearTimeout(timerRef.current);
-          timerRef.current = null;
-        }
-        flushKeepalive();
+        controller.onVisibilityHidden();
       } else {
         recheckAllTargets();
       }
@@ -269,11 +303,8 @@ export function TopicReadTracker({
         window.clearTimeout(scrollTimer);
         scrollTimer = null;
       }
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-      flushKeepalive();
+      controller.clearTimers();
+      controller.flushKeepalive();
     };
 
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -291,15 +322,18 @@ export function TopicReadTracker({
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", onPageHide);
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-        // SPA 软导航卸载离开前，将已满 500ms 仍在 1.5s 节流窗内的合法进度立即保活发出
-        flushKeepalive();
-      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topicId, isAuthenticated, floorKey]);
+  }, [topicId, normalizedViewerId, isAuthenticated, floorKey]);
 
-  return null;
+  if (!isAuthenticated) return null;
+  return (
+    <span
+      ref={markerRef}
+      aria-hidden="true"
+      className="sr-only"
+      data-read-max-seen={String(initialLastReadFloor)}
+      data-read-confirmed={String(initialLastReadFloor)}
+    />
+  );
 }

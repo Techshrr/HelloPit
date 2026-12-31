@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, RefreshCw, X } from "lucide-react";
+import { buildWorkVersionHref } from "@/lib/work-version-link";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
 import {
   Badge,
@@ -643,7 +644,7 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
                         {row.kind === "report_work_version" && row.topicId ? (
                           <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px]">
                             <Link
-                              href={`/t/${row.topicId}${row.workVersionLabel ? `?version=${encodeURIComponent(row.workVersionLabel)}` : ""}`}
+                              href={buildWorkVersionHref(row.topicId, { versionId: row.resourceId })}
                               className="text-[var(--link)] hover:underline"
                             >
                               定位版本
@@ -753,8 +754,8 @@ export function ModerationView({ defaultStatus = "" }: { defaultStatus?: string 
                   <dd className="m-0 min-w-0 truncate">
                     <Link
                       href={
-                        activeCase.kind === "report_work_version" && activeCase.workVersionLabel
-                          ? `/t/${activeCase.topicId}?version=${encodeURIComponent(activeCase.workVersionLabel)}`
+                        activeCase.kind === "report_work_version"
+                          ? buildWorkVersionHref(activeCase.topicId, { versionId: activeCase.resourceId })
                           : `/t/${activeCase.topicId}`
                       }
                       title={activeCase.topicTitle ?? `主题 #${activeCase.topicId}`}

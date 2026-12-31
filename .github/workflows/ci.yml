@@ -487,6 +487,15 @@ jobs:
               tests/e2e/r51-authenticated-journeys.spec.ts \
               --project=chromium 2>&1 | tee "$RUNNER_TEMP/e2e-phase3.log"
           E2E_EXIT=${PIPESTATUS[0]}
+          if [ "$E2E_EXIT" -eq 0 ]; then
+            psql "postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_e2e_r51" -v ON_ERROR_STOP=1 -c 'TRUNCATE TABLE "rate_windows";'
+            E2E_BASE_URL=http://127.0.0.1:3002 \
+              R52_ARTIFACTS_DIR=artifacts/r52-ci \
+              pnpm exec playwright test \
+                tests/e2e/r52-remediation.spec.ts \
+                --project=chromium 2>&1 | tee -a "$RUNNER_TEMP/e2e-phase3.log"
+            E2E_EXIT=${PIPESTATUS[0]}
+          fi
           set -e
           if [ "$E2E_EXIT" -ne 0 ]; then
             {
@@ -518,5 +527,6 @@ jobs:
           path: |
             artifacts/rc3-ci/*.png
             artifacts/r51-ci/*.png
+            artifacts/r52-ci/*.png
             test-results/**
           if-no-files-found: ignore

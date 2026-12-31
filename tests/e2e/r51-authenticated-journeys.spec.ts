@@ -454,6 +454,31 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
 
       if (createdTopicIds.length > 0) {
         await pool
+          .query(
+            `DELETE FROM "entry_events"
+             WHERE "giveaway_id" IN (SELECT "id" FROM "giveaways" WHERE "topic_id" = ANY($1::bigint[]))`,
+            [createdTopicIds],
+          )
+          .catch(() => {});
+        await pool
+          .query(
+            `DELETE FROM "entry_intents"
+             WHERE "giveaway_id" IN (SELECT "id" FROM "giveaways" WHERE "topic_id" = ANY($1::bigint[]))
+                OR "comment_id" IN (SELECT "id" FROM "comments" WHERE "topic_id" = ANY($1::bigint[]))`,
+            [createdTopicIds],
+          )
+          .catch(() => {});
+        await pool
+          .query(
+            `DELETE FROM "giveaway_entries"
+             WHERE "giveaway_id" IN (SELECT "id" FROM "giveaways" WHERE "topic_id" = ANY($1::bigint[]))`,
+            [createdTopicIds],
+          )
+          .catch(() => {});
+        await pool
+          .query(`DELETE FROM "giveaways" WHERE "topic_id" = ANY($1::bigint[])`, [createdTopicIds])
+          .catch(() => {});
+        await pool
           .query(`DELETE FROM "topic_read_states" WHERE "topic_id" = ANY($1::bigint[])`, [
             createdTopicIds,
           ])
@@ -495,6 +520,9 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
       }
 
       if (createdUserIds.length > 0) {
+        await pool
+          .query(`DELETE FROM "checkins" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds])
+          .catch(() => {});
         await pool
           .query(`DELETE FROM "drafts" WHERE "user_id" = ANY($1::bigint[])`, [createdUserIds])
           .catch(() => {});
@@ -767,6 +795,8 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
     await expect(replyEditor).toHaveValue(new RegExp(`cite=c-${citeComment30Id}-`));
 
     let citeUrl31 = "";
+    let citeComment32Id = "";
+    const userNote32 = `USER_HANDWRITTEN_NOTE_R52_${RUN_ID}`;
     const member2Ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const member2Page = await member2Ctx.newPage();
     try {
@@ -782,17 +812,44 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
 
       const m2Editor = member2Page.locator('#reply-editor [data-editor-surface="true"]');
       await expect(m2Editor).toHaveValue(new RegExp(`cite=c-${citeComment31Id}-`));
-      const editorText = await m2Editor.inputValue();
-      expect(editorText).toContain("FLOOR31_LINE_2");
-      const hrefMatch = /\((\/t\/[^)]+cite=c-[^)]+)\)/.exec(editorText);
-      expect(hrefMatch, `未能从引用 Markdown 中解析实际深链: ${editorText}`).not.toBeNull();
+      const directiveText = await m2Editor.inputValue();
+      // R5.2 02：回复 Markdown 严禁拷贝原楼代码明文，必须写入带 h: 摘要的结构化指令
+      expect(directiveText).not.toContain("FLOOR31_LINE_2");
+      expect(directiveText).not.toContain("FLOOR31_LINE_3");
+      expect(directiveText).toMatch(/"h:[0-9a-f]{32}"/);
+      const hrefMatch = /\((\/t\/[^) ]+cite=c-[^)" ]+)/.exec(directiveText);
+      expect(hrefMatch, `未能从引用 Markdown 中解析实际深链: ${directiveText}`).not.toBeNull();
       citeUrl31 = hrefMatch![1]!;
+
+      // 切换实时预览，验证编辑时预览框通过 /api/preview 实时高亮显示原楼代码
+      await member2Page.locator('#reply-editor [aria-label="编辑器视图模式"]').getByRole("button", { name: "预览" }).click();
+      const previewPane = member2Page.locator('#reply-editor [aria-label="正文实时预览"]').first();
+      await expect(previewPane).toContainText("FLOOR31_LINE_2", { timeout: 10_000 });
+      await expect(previewPane).toContainText("FLOOR31_LINE_3");
+      await member2Page.locator('#reply-editor [aria-label="编辑器视图模式"]').getByRole("button", { name: "编辑" }).click();
+
+      // 追加用户手写正文后发表 #32
+      await m2Editor.fill(`${directiveText}\n\n${userNote32}`);
       const r32Promise = member2Page.waitForResponse(
         (r) => r.url().includes(`/api/topics/${citeTopicId}/comments`) && r.request().method() === "POST",
       );
       await member2Page.locator("#reply-editor").getByRole("button", { name: "发表回复" }).click();
       const r32Res = await r32Promise;
       expect([200, 201]).toContain(r32Res.status());
+      const r32Json = (await r32Res.json()) as { data: { id: string; floor: number } };
+      citeComment32Id = r32Json.data.id;
+      expect(r32Json.data.floor).toBe(32);
+
+      // 查库断言 #32 的持久化 body_md 与 body_html 均不含原楼明文
+      const db32 = await pool.query<{ body_md: string; body_html: string }>(
+        `SELECT "body_md", "body_html" FROM "comments" WHERE "id" = $1`,
+        [citeComment32Id],
+      );
+      expect(db32.rows[0]?.body_md).not.toContain("FLOOR31_LINE_2");
+      expect(db32.rows[0]?.body_md).not.toContain("FLOOR31_LINE_3");
+      expect(db32.rows[0]?.body_html).not.toContain("FLOOR31_LINE_2");
+      expect(db32.rows[0]?.body_html).not.toContain("FLOOR31_LINE_3");
+      expect(db32.rows[0]?.body_html).toContain("of-code-cite-ref");
     } finally {
       await member2Ctx.close();
     }
@@ -807,6 +864,13 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
     expect(selectedTexts.join("\n")).toContain("FLOOR31_LINE_2");
     expect(selectedTexts.join("\n")).toContain("FLOOR31_LINE_3");
     expect(selectedTexts.join("\n")).not.toContain("MAIN_LINE_2");
+    // #32 实时解析显示引用代码且保留用户手写正文
+    await expect(page.locator("#floor-32 .of-code-cite-ref")).toHaveAttribute(
+      "data-code-cite-state",
+      "resolved",
+    );
+    await expect(page.locator("#floor-32")).toContainText("FLOOR31_LINE_2");
+    await expect(page.locator("#floor-32")).toContainText(userNote32);
     await maybeShot(page, "r51-01-code-cite-highlight.png");
 
     // 8) 编辑主楼（版本升为 r2），验证 #31 引用不受影响，主楼旧版引用提示旧版
@@ -833,21 +897,69 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
     await expect(page.getByText(/缺少来源标识，无法可靠确认归属原楼/)).toBeVisible();
     await expect(page.locator('.of-code-line-row[data-selected="true"]')).toHaveCount(0);
 
-    // 10) 由原回复作者 member 修改 #31 后，旧引用触发旧版提示；隐藏 #31 后引用不泄原文
+    // 10) 隐藏 #31（未改修订）-> 成员与未登录访客均不可见原文但保留 #32 手写正文 -> 恢复后自动重现
+    await pool.query(
+      `UPDATE "comments" SET "status" = 'hidden', "version" = "version" + 1 WHERE "id" = $1`,
+      [citeComment31Id],
+    );
+    await page.goto(`${BASE_URL}/t/${citeTopicId}?page=2`, { waitUntil: "networkidle" });
+    const memberFloor32Hidden = await page.locator("#floor-32").innerText();
+    expect(memberFloor32Hidden).toContain(userNote32);
+    expect(memberFloor32Hidden).not.toContain("FLOOR31_LINE_2");
+    expect(memberFloor32Hidden).not.toContain("FLOOR31_LINE_3");
+    await expect(page.locator("#floor-32 .of-code-cite-ref")).toHaveAttribute(
+      "data-code-cite-state",
+      "unavailable",
+    );
+
+    const guestCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const guestPage = await guestCtx.newPage();
+    try {
+      await guestPage.goto(`${BASE_URL}/t/${citeTopicId}?page=2`, { waitUntil: "networkidle" });
+      const guestFloor32Hidden = await guestPage.locator("#floor-32").innerText();
+      expect(guestFloor32Hidden).toContain(userNote32);
+      expect(guestFloor32Hidden).not.toContain("FLOOR31_LINE_2");
+      expect(guestFloor32Hidden).not.toContain("FLOOR31_LINE_3");
+      await guestPage.goto(`${BASE_URL}${citeUrl31}`, { waitUntil: "networkidle" });
+      const guestHiddenBody = await guestPage.locator("body").innerText();
+      expect(guestHiddenBody).toContain("已删除、隐藏、被屏蔽或你无权查看");
+      expect(guestHiddenBody).not.toContain("FLOOR31_LINE_2");
+    } finally {
+      await guestCtx.close();
+    }
+
+    // 恢复 #31（正文未改动，仅 version 因隐藏递增）：#32 引用须自动重现原高亮代码
+    await pool.query(
+      `UPDATE "comments" SET "status" = 'published', "version" = "version" + 1 WHERE "id" = $1`,
+      [citeComment31Id],
+    );
+    await page.goto(`${BASE_URL}/t/${citeTopicId}?page=2`, { waitUntil: "networkidle" });
+    await expect(page.locator("#floor-32 .of-code-cite-ref")).toHaveAttribute(
+      "data-code-cite-state",
+      "resolved",
+    );
+    await expect(page.locator("#floor-32")).toContainText("FLOOR31_LINE_2");
+    await expect(page.locator("#floor-32")).toContainText(userNote32);
+
+    // 11) 由原回复作者 member 修改 #31 代码行 -> 旧引用失效占位且不回填新版同号行
+    const curVer31 = await pool.query<{ version: string }>(
+      `SELECT "version"::text FROM "comments" WHERE "id" = $1`,
+      [citeComment31Id],
+    );
     const memberCtxEdit = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const memberPageEdit = await memberCtxEdit.newPage();
     try {
       await loginViaUi(memberPageEdit, member);
       const csrf = await fetchCsrfFromPage(memberPageEdit);
       const patchRes = await memberPageEdit.evaluate(
-        async ({ cid, token }) => {
+        async ({ cid, token, ifMatch }) => {
           const res = await fetch(`/api/comments/${cid}`, {
             method: "PATCH",
             credentials: "same-origin",
             headers: {
               "Content-Type": "application/json",
               "X-CSRF-Token": token,
-              "If-Match": '"1"',
+              "If-Match": ifMatch,
             },
             body: JSON.stringify({
               body: "```ts\nconst scope = 'edited';\nconst SECRET_NEVER_LEAK = '已修改行';\n```",
@@ -855,16 +967,30 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
           });
           return res.status;
         },
-        { cid: citeComment31Id, token: csrf },
+        {
+          cid: citeComment31Id,
+          token: csrf,
+          ifMatch: `"${curVer31.rows[0]!.version}"`,
+        },
       );
       expect([200, 204]).toContain(patchRes);
     } finally {
       await memberCtxEdit.close();
     }
+    await page.goto(`${BASE_URL}/t/${citeTopicId}?page=2`, { waitUntil: "networkidle" });
+    await expect(page.locator("#floor-32 .of-code-cite-ref")).toHaveAttribute(
+      "data-code-cite-state",
+      "stale",
+    );
+    const staleFloor32 = await page.locator("#floor-32").innerText();
+    expect(staleFloor32).not.toContain("FLOOR31_LINE_2");
+    expect(staleFloor32).not.toContain("SECRET_NEVER_LEAK");
+    expect(staleFloor32).toContain(userNote32);
+
     await page.goto(`${BASE_URL}${citeUrl31}`, { waitUntil: "networkidle" });
     await expect(page.getByText(/来自旧版内容（r1）/)).toBeVisible();
 
-    // 隐藏 #31 并确认引用页绝不泄露其代码原文
+    // 12) 再次隐藏 #31 并确认引用页与 #32 均绝不泄露新版或旧版原文
     await pool.query(`UPDATE "comments" SET "status" = 'hidden' WHERE "id" = $1`, [
       citeComment31Id,
     ]);
@@ -872,6 +998,12 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
     const hiddenText = await page.locator("body").innerText();
     expect(hiddenText).toContain("已删除、隐藏、被屏蔽或你无权查看");
     expect(hiddenText).not.toContain("SECRET_NEVER_LEAK");
+    await page.goto(`${BASE_URL}/t/${citeTopicId}?page=2`, { waitUntil: "networkidle" });
+    await expect(page.locator("#floor-32 .of-code-cite-ref")).toHaveAttribute(
+      "data-code-cite-state",
+      "unavailable",
+    );
+    expect(await page.locator("#floor-32").innerText()).toContain(userNote32);
 
     guard.assertClean("01-02-code-cite-scope");
   });
@@ -1175,7 +1307,7 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
       await admin2Page.getByRole("dialog").getByRole("button", { name: "确认通过" }).click();
       await expect(rowV13).toContainText("已通过", { timeout: 15_000 });
 
-      // 9) 断言原反馈人通过 live Worker 收到唯一 1 条 v1.3 更新通知 + 新参数 92px 生效 + 成员回报「仍有问题」
+      // 9) 断言原反馈人通过 live Worker 收到唯一 1 条 v1.3 更新通知，并从 /notifications 真实点击打开 v1.3（禁直接 goto）
       await expect
         .poll(
           async () => {
@@ -1191,13 +1323,31 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
         )
         .toBe(1);
 
-      await memberPage.goto(`${BASE_URL}/t/${paperWingTopicId}?version=v1.3`, {
-        waitUntil: "networkidle",
+      await memberPage.goto(`${BASE_URL}/notifications`, { waitUntil: "networkidle" });
+      const pubNotifArticle = memberPage
+        .locator("article", { hasText: `纸翼飞行草稿保真 ${RUN_ID}` })
+        .filter({ hasText: "v1.3" })
+        .first();
+      await expect(pubNotifArticle).toBeVisible({ timeout: 15_000 });
+      await pubNotifArticle.getByRole("link", { name: new RegExp(`纸翼飞行草稿保真 ${RUN_ID}`) }).click();
+      await memberPage.waitForURL(new RegExp(`/t/${paperWingTopicId}\\?versionId=${paperWingV13Id}`), {
+        timeout: 15_000,
       });
+      await expect(memberPage.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV13Id,
+      );
+      await expect(memberPage.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-label",
+        "v1.3",
+      );
       await memberPage.getByRole("button", { name: "启动体验" }).click();
-      await expect(memberPage.locator('[data-module="paper-wing"]')).toContainText("92px", {
-        timeout: 10_000,
-      });
+      const pw13 = memberPage.locator('[data-module="paper-wing"]');
+      await expect(pw13).toBeVisible({ timeout: 10_000 });
+      await expect(pw13).toHaveAttribute("data-early-gate-radius", "92");
+      await expect(pw13).toHaveAttribute("data-late-gate-radius", "92");
+      await expect(pw13).toHaveAttribute("data-ring4-radius", "92");
+      await expect(pw13).toHaveAttribute("data-work-version-id", paperWingV13Id);
 
       const tl13 = memberPage.locator('[data-testid="feedback-timeline"]').first();
       await expect(tl13).toContainText("v1.3");
@@ -1206,7 +1356,7 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
       await tl13.getByRole("button", { name: "确认仍有问题" }).click();
       await expect(tl13).toContainText("仍有问题", { timeout: 15_000 });
 
-      // 10) 作者创 v1.4-draft 并先被驳回一次 -> 从 /me/works 点「修订重提」创 v1.4 通过 -> 成员复测「已改善」
+      // 10) 作者创 v1.4-draft 并先被驳回一次 -> 从 /me/works 点「修订重提」创 v1.4（真实操作滑杆至 100）通过
       await page.goto(`${BASE_URL}/me/works`, { waitUntil: "networkidle" });
       const myCard = page.locator("article", { hasText: `纸翼飞行草稿保真 ${RUN_ID}` }).first();
       await myCard.getByRole("button", { name: "创建新版" }).click();
@@ -1233,16 +1383,28 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
       await expect(dlg14).toContainText("请改为正式语义版本号并补充改动说明");
       await dlg14.locator("#work-label").fill("v1.4");
       await dlg14.locator("#work-tagline").fill("正式版 v1.4 优化光圈至 100px。");
+      // R5.2 06：真实操作后段光圈滑杆调至 100，而非只改说明文案
+      const slider14 = dlg14.locator('input[type="range"][min="65"][max="105"]');
+      await slider14.evaluate((el) => {
+        const input = el as HTMLInputElement;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, "100");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await expect(slider14).toHaveValue("100");
+      await expect(dlg14).toContainText("100px");
       await dlg14.locator('section[aria-label="关联本次回应的社区反馈"] input[type="checkbox"]').first().check();
       await dlg14.locator('section[aria-label="作品扩展信息"] input[type="checkbox"]').last().check();
       await dlg14.getByRole("button", { name: "保存并提交审核" }).click();
       await expect(page.getByText(/v1\.4 已提交审核/)).toBeVisible({ timeout: 15_000 });
 
-      const v14Row = await pool.query<{ id: string }>(
-        `SELECT "id"::text FROM "work_versions" WHERE "work_id" = $1 AND "label" = 'v1.4' LIMIT 1`,
+      const v14Row = await pool.query<{ id: string; manifest: { lateGateRadius?: number } }>(
+        `SELECT "id"::text, "manifest" FROM "work_versions" WHERE "work_id" = $1 AND "label" = 'v1.4' LIMIT 1`,
         [paperWingWorkId],
       );
       paperWingV14Id = v14Row.rows[0]!.id;
+      expect(v14Row.rows[0]?.manifest?.lateGateRadius).toBe(100);
 
       await admin2Page.goto(`${BASE_URL}/admin/works`, { waitUntil: "networkidle" });
       const rowV14 = admin2Page.locator("tr", { hasText: "v1.4" }).filter({ hasText: `纸翼飞行草稿保真 ${RUN_ID}` }).first();
@@ -1252,9 +1414,93 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
       await admin2Page.getByRole("dialog").getByRole("button", { name: "确认通过" }).click();
       await expect(rowV14).toContainText("已通过", { timeout: 15_000 });
 
-      await memberPage.goto(`${BASE_URL}/t/${paperWingTopicId}?version=v1.4`, {
+      // 作者从 /notifications 真实点击旧版 v1.3 复测通知（验证必须打开 v1.3 而非回退当前 v1.4）
+      await page.goto(`${BASE_URL}/notifications`, { waitUntil: "networkidle" });
+      const retestNotifArticle = page
+        .locator("article", { hasText: `纸翼飞行草稿保真 ${RUN_ID}` })
+        .filter({ hasText: "复测结果" })
+        .filter({ hasText: "v1.3" })
+        .first();
+      await expect(retestNotifArticle).toBeVisible({ timeout: 15_000 });
+      await retestNotifArticle.getByRole("link", { name: new RegExp(`纸翼飞行草稿保真 ${RUN_ID}`) }).click();
+      await page.waitForURL(new RegExp(`/t/${paperWingTopicId}\\?versionId=${paperWingV13Id}`), {
+        timeout: 15_000,
+      });
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV13Id,
+      );
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-label",
+        "v1.3",
+      );
+
+      // 兼容旧格式链接：?version=v1.3 与 ?version=<id>、不可用版本、同页切换及浏览器前进/后退
+      await page.goto(`${BASE_URL}/t/${paperWingTopicId}?version=v1.3`, { waitUntil: "networkidle" });
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV13Id,
+      );
+      await page.goto(`${BASE_URL}/t/${paperWingTopicId}?version=${paperWingV13Id}`, {
         waitUntil: "networkidle",
       });
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV13Id,
+      );
+
+      await page.goto(`${BASE_URL}/t/${paperWingTopicId}?versionId=999999999`, {
+        waitUntil: "networkidle",
+      });
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-version-resolution",
+        "unavailable",
+      );
+      await expect(page.locator('[data-testid="work-detail-panel"]').getByRole("button", { name: "启动体验" })).toHaveCount(0);
+      await expect(page.locator("#replies")).toBeVisible();
+      await page
+        .locator('[data-testid="work-detail-panel"]')
+        .getByRole("button", { name: /切换到当前最新版本/ })
+        .click();
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV14Id,
+      );
+
+      // 同页切换 v1.4 -> v1.3 再 goBack / goForward
+      const verSelect = page.locator(`#work-ver-${paperWingWorkId}`);
+      await verSelect.selectOption(paperWingV13Id);
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV13Id,
+      );
+      await page.goBack();
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV14Id,
+      );
+      await page.goForward();
+      await expect(page.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV13Id,
+      );
+
+      // 验证 v1.4 真实运行属性（early=92, late=100, ring4=100）及成员复测「已改善」
+      await memberPage.goto(`${BASE_URL}/t/${paperWingTopicId}?versionId=${paperWingV14Id}`, {
+        waitUntil: "networkidle",
+      });
+      await expect(memberPage.locator('[data-testid="work-detail-panel"]')).toHaveAttribute(
+        "data-active-version-id",
+        paperWingV14Id,
+      );
+      await memberPage.getByRole("button", { name: "启动体验" }).click();
+      const pw14 = memberPage.locator('[data-module="paper-wing"]');
+      await expect(pw14).toBeVisible({ timeout: 10_000 });
+      await expect(pw14).toHaveAttribute("data-early-gate-radius", "92");
+      await expect(pw14).toHaveAttribute("data-late-gate-radius", "100");
+      await expect(pw14).toHaveAttribute("data-ring4-radius", "100");
+      await expect(pw14).toHaveAttribute("data-work-version-id", paperWingV14Id);
+
       const tl14 = memberPage.locator('[data-testid="feedback-timeline"]').first();
       await expect(tl14).toContainText("v1.4");
       await tl14.getByRole("button", { name: "已改善" }).click();
@@ -1670,8 +1916,8 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
     guard.assertClean("07-outbound-and-runtime-failclosed");
   });
 
-  test("08 & 09.2 · 排序栏无纵向溢出、空页去重及关闭作品开关后核心论坛不退化", async ({ page }) => {
-    test.setTimeout(90_000);
+  test("08 & 09.2 · 排序栏无纵向溢出、空页去重及关闭作品开关后核心论坛不退化", async ({ browser, page }) => {
+    test.setTimeout(150_000);
     const guard = attachErrorCollector(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -1692,25 +1938,169 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
     expect(samplesText).not.toContain("本地功能体验与核验");
     expect(samplesText).toContain("官方体验示例");
 
-    // 09.2: 关闭 features.works 后，核心路由均不返回 5xx 且 /works 诚实显示暂未开放
+    // 09.2: 关闭 features.works（try...finally 确保必恢复）后验证预期状态、语义与完整核心论坛流程
     await pool.query(
-      `UPDATE "settings" SET "value" = jsonb_set("value", '{works}', 'false'::jsonb) WHERE "id" = $1`,
+      `UPDATE "settings" SET "value" = jsonb_set(jsonb_set("value", '{works}', 'false'::jsonb), '{giveaways}', 'true'::jsonb) WHERE "id" = $1`,
       [insertedFeaturesSettingsId],
     );
-    await waitFeaturesApplied(false);
+    try {
+      await waitFeaturesApplied(false);
 
-    for (const route of ["/", "/giveaways", "/rankings", "/search?q=test", "/works"]) {
-      const res = await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded" });
-      expect(res?.status(), `${route} 关闭 works 后不得 5xx`).toBeLessThan(500);
+      const routeChecks: Array<{ path: string; expectUrlPart: string; expectText: RegExp }> = [
+        { path: "/", expectUrlPart: `${BASE_URL}/`, expectText: /技术讨论|全部|最新/ },
+        { path: "/giveaways", expectUrlPart: "/giveaways", expectText: /抽奖|活动/ },
+        { path: "/rankings", expectUrlPart: "/rankings", expectText: /排行榜|排行|榜单/ },
+        { path: "/search?q=test", expectUrlPart: "/search", expectText: /搜索/ },
+        { path: "/works", expectUrlPart: "/works", expectText: /暂未开启|暂未开放|已关闭/ },
+      ];
+      for (const chk of routeChecks) {
+        const res = await page.goto(`${BASE_URL}${chk.path}`, { waitUntil: "domcontentloaded" });
+        expect(res?.status(), `${chk.path} 预期返回 200`).toBe(200);
+        expect(page.url()).toContain(chk.expectUrlPart);
+        await expect(page.locator("body")).toContainText(chk.expectText);
+      }
+
+      // 关闭 works 下普通发帖 + 回复代码引用 + 评论抽奖入池 + 每日签到
+      await loginViaUi(page, member);
+      await page.goto(`${BASE_URL}/new`, { waitUntil: "networkidle" });
+      await page.locator("#topic-title").fill(`关闭作品下核心发帖 ${RUN_ID}`);
+      await page.locator("#topic-category").selectOption(catAId);
+      await page
+        .locator('[data-editor-surface="true"]')
+        .fill("```ts\nconst coreLine1 = 1;\nconst CORE_OFF_WORKS_LINE = 'works-off-ok';\n```");
+      const postTopicPromise = page.waitForResponse(
+        (r) => r.url().includes("/api/topics") && r.request().method() === "POST" && !r.url().includes("/comments"),
+      );
+      await page.getByRole("button", { name: /发布主题|提交发布/ }).click();
+      const postTopicRes = await postTopicPromise;
+      expect([200, 201]).toContain(postTopicRes.status());
+      const postTopicJson = (await postTopicRes.json()) as { data: { id: string } };
+      const coreTopicId = postTopicJson.data.id;
+      createdTopicIds.push(coreTopicId);
+      await page.waitForURL(new RegExp(`/t/${coreTopicId}`), { timeout: 20_000 });
+
+      // 绑定一个开启态评论抽奖，验证关闭 works 后评论参与抽奖仍正常入池
+      const gaRes = await pool.query<{ id: string }>(
+        `INSERT INTO "giveaways"
+           ("owner_id", "reviewer_id", "topic_id", "official", "entry_mode", "allow_op",
+            "result_visibility", "title", "description", "starts_at", "closes_at", "draw_at",
+            "rules_revision", "rules_snapshot", "max_entries", "minimum", "state")
+         VALUES ($1, $2, $3, true, 'comment', false, 'public_floor', $4, '关闭作品回归评论抽奖',
+                 now() - interval '1 hour', now() + interval '1 day', now() + interval '2 days',
+                 1, '{"entryPolicy":{"mode":"comment","minChars":5,"allowOp":false,"resultVisibility":"public_floor"},"prizes":[{"kind":"code","name":"回归纪念码","quantity":1}],"eligibility":{"minLevel":1,"minAccountDays":0},"timezone":"Asia/Shanghai"}'::jsonb,
+                 50, 1, 'open')
+         RETURNING "id"::text`,
+        [admin1.id, admin2.id, coreTopicId, `关闭作品抽奖 ${RUN_ID}`],
+      );
+      const gaId = gaRes.rows[0]!.id;
+
+      // member2 在该帖真实操作代码引用并发表回复（同时参与评论抽奖）
+      const m2OffCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const m2OffPage = await m2OffCtx.newPage();
+      try {
+        await loginViaUi(m2OffPage, member2);
+        await m2OffPage.goto(`${BASE_URL}/t/${coreTopicId}`, { waitUntil: "networkidle" });
+        const mainBlk = m2OffPage.locator(`[data-cite-scope="t-${coreTopicId}"] .of-code-block`).first();
+        await mainBlk.locator('button[data-gutter-line="2"]').click();
+        await mainBlk.getByRole("button", { name: "引用 L2" }).click();
+        const ed = m2OffPage.locator('#reply-editor [data-editor-surface="true"]');
+        await expect(ed).toHaveValue(new RegExp(`cite=t-${coreTopicId}-`));
+        const citeMd = await ed.inputValue();
+        expect(citeMd).not.toContain("CORE_OFF_WORKS_LINE");
+        expect(citeMd).toMatch(/"h:[0-9a-f]{32}"/);
+        await ed.fill(`${citeMd}\n\n关闭作品下引用与评论抽奖验证`);
+        const replyOffP = m2OffPage.waitForResponse(
+          (r) => r.url().includes(`/api/topics/${coreTopicId}/comments`) && r.request().method() === "POST",
+        );
+        await m2OffPage.locator("#reply-editor").getByRole("button", { name: "发表回复" }).click();
+        expect([200, 201]).toContain((await replyOffP).status());
+        await expect(m2OffPage.locator("#floor-1 .of-code-cite-ref")).toHaveAttribute(
+          "data-code-cite-state",
+          "resolved",
+        );
+
+        // 普通回复（未勾选抽奖）不应静默入池
+        const silentCnt = await pool.query<{ cnt: string }>(
+          `SELECT count(*)::text AS cnt FROM "giveaway_entries" WHERE "giveaway_id" = $1 AND "user_id" = $2`,
+          [gaId, member2.id],
+        );
+        expect(Number(silentCnt.rows[0]?.cnt ?? "0")).toBe(0);
+      } finally {
+        await m2OffCtx.close();
+      }
+
+      // 独立成员（workAuthor，规避 15s 冷却）通过 GiveawayEntryCard 显式勾选并点击「回复并参加抽奖」入池
+      const gaOffCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const gaOffPage = await gaOffCtx.newPage();
+      try {
+        await loginViaUi(gaOffPage, workAuthor);
+        await gaOffPage.goto(`${BASE_URL}/t/${coreTopicId}`, { waitUntil: "networkidle" });
+        const gaCard = gaOffPage.locator('[data-testid="giveaway-entry-card"]');
+        await expect(gaCard).toBeVisible({ timeout: 10_000 });
+        await gaCard.locator('[data-testid="giveaway-reply-textarea"]').fill("关闭作品开关下正式参与评论抽奖。");
+        await gaCard.locator('input[type="checkbox"]').check();
+        const gaJoinP = gaOffPage.waitForResponse(
+          (r) => r.url().includes(`/api/topics/${coreTopicId}/comments`) && r.request().method() === "POST",
+        );
+        await gaCard.getByRole("button", { name: "回复并参加抽奖" }).click();
+        expect([200, 201]).toContain((await gaJoinP).status());
+        await expect(gaCard).toContainText(/已报名|报名成功|第 2 楼/, { timeout: 10_000 });
+
+        await expect
+          .poll(
+            async () => {
+              const eRes = await pool.query<{ cnt: string }>(
+                `SELECT count(*)::text AS cnt FROM "giveaway_entries" WHERE "giveaway_id" = $1 AND "user_id" = $2`,
+                [gaId, workAuthor.id],
+              );
+              return Number(eRes.rows[0]?.cnt ?? "0");
+            },
+            { timeout: 10_000, intervals: [300, 600] },
+          )
+          .toBe(1);
+      } finally {
+        await gaOffCtx.close();
+      }
+
+      // 每日签到
+      await page.goto(`${BASE_URL}/check-in`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "今日签到" }).click();
+      await expect(page.getByRole("button", { name: "今日已签到" })).toBeVisible({ timeout: 10_000 });
+
+      // 版主入口 /mod 正常可访问
+      const modCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const modPage = await modCtx.newPage();
+      try {
+        await loginViaUi(modPage, modA);
+        const modRes = await modPage.goto(`${BASE_URL}/mod`, { waitUntil: "networkidle" });
+        expect(modRes?.status()).toBe(200);
+        await expect(modPage.locator("body")).toContainText(/版主工作台/);
+        await expect(modPage.locator("body")).not.toContainText(/无法进入版主工作台/);
+      } finally {
+        await modCtx.close();
+      }
+    } finally {
+      try {
+        await pool.query(
+          `UPDATE "settings" SET "value" = $2::jsonb WHERE "id" = $1`,
+          [
+            insertedFeaturesSettingsId,
+            JSON.stringify({
+              ...originalSiteFeatures,
+              works: true,
+              workSubmissions: true,
+              workRuntime: true,
+              workFeatured: true,
+              workSampleGallery: true,
+              workImageUpload: false,
+            }),
+          ],
+        );
+        await waitFeaturesApplied(true);
+      } catch {
+        // 测试超时后 afterAll 可能已关闭连接池；afterAll 仍会负责恢复原始 settings.features
+      }
     }
-    await expect(page.locator("body")).toContainText(/暂未开启|暂未开放|已关闭/);
-
-    // 恢复开启以便后续测试
-    await pool.query(
-      `UPDATE "settings" SET "value" = jsonb_set("value", '{works}', 'true'::jsonb) WHERE "id" = $1`,
-      [insertedFeaturesSettingsId],
-    );
-    await waitFeaturesApplied(true);
 
     guard.assertClean("08-092-ui-and-toggle");
   });

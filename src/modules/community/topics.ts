@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
 import { assertIfMatch } from "@/lib/http/security";
+import { hydrateCodeCitationsInHtml } from "@/modules/community-read/code-cite-resolve";
 import {
   assertAuthorized,
   authorize,
@@ -789,10 +790,17 @@ export async function getTopicDetail(params: {
   const publicStatus =
     row.status === "removed" ? "withdrawn" : row.status === "locked" ? "published" : row.status;
 
+  const hydratedBodyHtml = await hydrateCodeCitationsInHtml(row.body_html, {
+    topicId: row.id,
+    viewerId: params.viewer.id,
+    viewerRole: params.viewer.role,
+    db,
+  });
+
   return {
     id: row.id,
     title: row.title,
-    bodyHtml: row.body_html,
+    bodyHtml: hydratedBodyHtml,
     bodyMd: row.body_md,
     toc: Array.isArray(row.toc) ? row.toc : [],
     kind: row.kind,

@@ -1,7 +1,15 @@
 import crypto from "node:crypto";
 import MarkdownItCtor, { type MarkdownIt } from "markdown-it";
 import sanitizeHtml from "sanitize-html";
-import { isSafeCodeCiteHref } from "@/lib/code-cite";
+import {
+  buildCodeCiteHref,
+  encodeCodeCiteDataAttr,
+  formatCodeCiteRangeLabel,
+  formatCodeCiteSourceLabel,
+  isSafeCodeCiteDataAttr,
+  isSafeCodeCiteHref,
+  parseCodeCiteDirectiveLine,
+} from "@/lib/code-cite";
 import { encryptEnvelope } from "@/lib/crypto";
 import type { DbQueryable } from "@/modules/identity/session";
 import { parse as parseDomain } from "tldts";
@@ -132,6 +140,8 @@ const ALLOWED_SPAN_STATIC_CLASSES = new Set<string>([
   "of-math-inline",
   "of-math-error",
   "of-math-error-label",
+  "of-code-cite-label",
+  "of-code-cite-meta",
 ]);
 
 export interface TocItem {
@@ -158,6 +168,8 @@ export interface RenderMarkdownOptions {
   scopePrefix?: string;
   /** 若提供，用于将外链候选映射为最终 href（如 /jump/{ref}）。 */
   resolveOutboundHref?: (url: string, hostAscii: string, index: number) => string;
+  /** 可选预解析代码引用映射（key 为 data-code-cite 属性值；持久化渲染禁止传入，以免写入原楼明文）。 */
+  resolvedCodeCitations?: ReadonlyMap<string, string>;
 }
 
 export interface RenderMarkdownResult {
@@ -659,6 +671,7 @@ function sanitizeRenderedHtml(rawHtml: string): string {
       section: ["class", "aria-label"],
       figure: ["class", "data-mermaid-kind"],
       details: ["class"],
+      blockquote: ["class", "data-code-cite", "data-code-cite-state"],
       div: [
         "class",
         "data-lang",
@@ -671,7 +684,7 @@ function sanitizeRenderedHtml(rawHtml: string): string {
         "data-math-error",
         "data-code",
       ],
-      pre: ["class", "data-lang", "data-block-index", "data-code"],
+      pre: ["class", "data-lang", "data-block-index", "data-line-start", "data-line-end", "data-code"],
       code: ["class"],
       span: [
         "class",
@@ -815,6 +828,27 @@ function sanitizeRenderedHtml(rawHtml: string): string {
         if (attribs.class === "of-mermaid-details") out.class = "of-mermaid-details";
         return { tagName, attribs: out };
       },
+      blockquote: (_tagName, attribs): sanitizeHtml.Tag => {
+        const out: sanitizeHtml.Attributes = {};
+        const classes = (attribs.class ?? "").split(/\s+/).filter(Boolean);
+        if (classes.includes("of-code-cite-ref")) {
+          out.class = "of-code-cite-ref";
+          const rawCite = attribs["data-code-cite"];
+          if (rawCite && isSafeCodeCiteDataAttr(rawCite)) {
+            out["data-code-cite"] = rawCite.trim();
+          }
+          const state = attribs["data-code-cite-state"];
+          if (
+            state === "pending" ||
+            state === "resolved" ||
+            state === "unavailable" ||
+            state === "stale"
+          ) {
+            out["data-code-cite-state"] = state;
+          }
+        }
+        return { tagName: "blockquote", attribs: out };
+      },
       div: (tagName, attribs): sanitizeHtml.Tag => {
         const classes = (attribs.class ?? "").split(/\s+/).filter(Boolean);
         const safeClasses = classes.filter(
@@ -824,7 +858,9 @@ function sanitizeRenderedHtml(rawHtml: string): string {
             ALLOWED_CALLOUT_CLASSES.includes(c) ||
             c === "of-mermaid-fallback" ||
             c === "of-math-block" ||
-            c === "of-math-error",
+            c === "of-math-error" ||
+            c === "of-code-cite-header" ||
+            c === "of-code-cite-placeholder",
         );
         const out: sanitizeHtml.Attributes = {};
         if (safeClasses.length > 0) out.class = safeClasses.join(" ");
@@ -846,12 +882,20 @@ function sanitizeRenderedHtml(rawHtml: string): string {
         return { tagName, attribs: out };
       },
       pre: (tagName, attribs): sanitizeHtml.Tag => {
-        const classes = (attribs.class ?? "").split(/\s+/).filter((c) => c === "shiki" || c === "of-mermaid-source");
+        const classes = (attribs.class ?? "")
+          .split(/\s+/)
+          .filter((c) => c === "shiki" || c === "of-mermaid-source" || c === "of-code-cite-snippet");
         const out: sanitizeHtml.Attributes = {};
         if (classes.length > 0) out.class = classes.join(" ");
         if (attribs["data-lang"] !== undefined) out["data-lang"] = attribs["data-lang"];
         if (attribs["data-block-index"] && /^\d+$/.test(attribs["data-block-index"])) {
           out["data-block-index"] = attribs["data-block-index"];
+        }
+        if (attribs["data-line-start"] && /^[1-9][0-9]*$/.test(attribs["data-line-start"])) {
+          out["data-line-start"] = attribs["data-line-start"];
+        }
+        if (attribs["data-line-end"] && /^[1-9][0-9]*$/.test(attribs["data-line-end"])) {
+          out["data-line-end"] = attribs["data-line-end"];
         }
         if (attribs["data-code"] !== undefined) out["data-code"] = attribs["data-code"];
         return { tagName, attribs: out };
@@ -959,8 +1003,9 @@ function sanitizeRenderedHtml(rawHtml: string): string {
 }
 
 function stripTagsToPlainText(html: string): string {
-  // 去掉 Mermaid base64 图片标签与折叠查看源码按钮文案，保留 figcaption 摘要与代码可读文本
+  // 去掉 Mermaid base64 图片标签、折叠查看源码按钮文案与系统代码引用块（防止摘要/索引展开已不可见的引用代码）
   const cleaned = html
+    .replace(/<blockquote\b[^>]*\bclass="of-code-cite-ref"[^>]*>[\s\S]*?<\/blockquote>/gi, " ")
     .replace(/<img\b[^>]*class="of-mermaid-img"[^>]*>/gi, " ")
     .replace(/<summary\b[^>]*>.*?<\/summary>/gi, " ")
     // KaTeX 中同时有 MathML 与 visual HTML，去掉 aria-hidden 的 visual 重复层以免纯文本重复
@@ -1361,9 +1406,68 @@ export function ensureHtmlAnchorScope(html: string, scopePrefix: string): string
   return scoped;
 }
 
+/**
+ * R5.2 结构化代码引用指令块级插件：
+ * - 仅匹配顶层单行结构化指令，绝不吞并紧随其后的用户正文；
+ * - 默认仅输出带 `data-code-cite` 的占位 `<blockquote class="of-code-cite-ref" data-code-cite-state="pending">`，
+ *   绝不把原楼代码明文写入持久化 `body_html`；
+ * - 若调用方显式传入 `resolvedCodeCitations`（如预览/非持久化场景），可注入已校验片段并仍经过最终消毒。
+ */
+function applyCodeCiteDirectivePlugin(
+  md: MarkdownIt,
+  resolvedCodeCitations?: ReadonlyMap<string, string>,
+): void {
+  md.block.ruler.before(
+    "blockquote",
+    "of_code_cite_ref",
+    (state, startLine, _endLine, silent) => {
+      if (state.parentType !== "root") return false;
+      if (state.sCount[startLine]! - state.blkIndent >= 4) return false;
+      const startPos = state.bMarks[startLine]! + state.tShift[startLine]!;
+      const maxPos = state.eMarks[startLine]!;
+      if (startPos >= maxPos) return false;
+      const lineText = state.src.slice(startPos, maxPos);
+      if (!lineText.startsWith(">") || !lineText.includes("?cite=")) return false;
+
+      const directive = parseCodeCiteDirectiveLine(lineText);
+      if (!directive) return false;
+      if (silent) return true;
+
+      const token = state.push("of_code_cite_ref", "blockquote", 0);
+      token.map = [startLine, startLine + 1];
+      token.meta = { directive };
+      state.line = startLine + 1;
+      return true;
+    },
+    { alt: ["paragraph", "reference", "blockquote"] },
+  );
+
+  md.renderer.rules.of_code_cite_ref = (tokens, idx) => {
+    const directive = (tokens[idx]?.meta as { directive?: ReturnType<typeof parseCodeCiteDirectiveLine> } | undefined)
+      ?.directive;
+    if (!directive) return "";
+    const encoded = encodeCodeCiteDataAttr(directive);
+    const preResolved = resolvedCodeCitations?.get(encoded);
+    if (preResolved) {
+      return preResolved;
+    }
+    const sourceLabel = formatCodeCiteSourceLabel(directive.kind, directive.floor);
+    const rangeLabel = formatCodeCiteRangeLabel(directive.startLine, directive.endLine);
+    const label = `引用${sourceLabel}代码 r${directive.revision} · 块 ${directive.blockIndex} · ${rangeLabel}`;
+    const href = buildCodeCiteHref(directive);
+    return (
+      `<blockquote class="of-code-cite-ref" data-code-cite="${escapeHtmlAttr(encoded)}" data-code-cite-state="pending">` +
+      `<div class="of-code-cite-header"><a href="${escapeHtmlAttr(href)}">${escapeHtmlText(label)}</a></div>` +
+      `<div class="of-code-cite-placeholder">原楼代码引用将在展示时按当前权限实时加载。</div>` +
+      `</blockquote>\n`
+    );
+  };
+}
+
 function createBaseMarkdownIt(options?: {
   scopePrefix?: string;
   registerMath?: (source: string, displayMode: boolean) => string;
+  resolvedCodeCitations?: ReadonlyMap<string, string>;
 }): MarkdownIt {
   const md = new MarkdownItCtor({
     html: false,
@@ -1373,6 +1477,7 @@ function createBaseMarkdownIt(options?: {
   });
 
   md.linkify.set({ fuzzyEmail: false, fuzzyLink: false, fuzzyIP: false });
+  applyCodeCiteDirectivePlugin(md, options?.resolvedCodeCitations);
   applyCalloutPlugin(md);
   if (options?.registerMath) {
     registerMathPlugin(md, options.registerMath);
@@ -1469,6 +1574,7 @@ export async function renderMarkdown(
 
   const md = createBaseMarkdownIt({
     scopePrefix,
+    resolvedCodeCitations: options.resolvedCodeCitations,
     registerMath: (source, displayMode) => {
       mathBlocks += 1;
       const marker = `OF_MATH_PLACEHOLDER_${mathBlocks}_${crypto.randomBytes(6).toString("hex")}`;

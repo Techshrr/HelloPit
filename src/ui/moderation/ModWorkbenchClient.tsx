@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { ShieldCheck, ArrowRight, RefreshCw, AlertTriangle } from "lucide-react";
+import { buildWorkVersionHref } from "@/lib/work-version-link";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
 import { Badge, Button, EmptyState, Select, Textarea } from "@/ui/primitives";
 import type { WorkbenchItem, WorkbenchScopeSummary, WorkbenchTab } from "@/modules/moderators";
@@ -854,8 +855,8 @@ export function ModWorkbenchClient({
                   {selectedCase.topicId ? (
                     <Link
                       href={
-                        selectedCase.kind === "report_work_version" && selectedCase.workVersionLabel
-                          ? `/t/${selectedCase.topicId}?version=${encodeURIComponent(selectedCase.workVersionLabel)}`
+                        selectedCase.kind === "report_work_version" && selectedCase.resourceId
+                          ? buildWorkVersionHref(selectedCase.topicId, { versionId: selectedCase.resourceId })
                           : `/t/${selectedCase.topicId}${selectedCase.commentFloor ? `#floor-${selectedCase.commentFloor}` : ""}`
                       }
                       className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"

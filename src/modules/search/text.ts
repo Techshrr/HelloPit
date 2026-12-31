@@ -1,14 +1,16 @@
+import { stripCodeCiteDirectives } from "@/lib/code-cite";
+
 /**
  * 搜索纯文本提取、PostgreSQL LIKE 转义与安全摘录工具。
  */
 
 /**
  * 将 Markdown / 简单 HTML 内容转为索引与摘要用纯文本。
- * 移除脚本标签、HTML 标签、代码围栏标记、图片语法与控制字符。
+ * 移除系统代码引用指令、脚本标签、HTML 标签、代码围栏标记、图片语法与控制字符。
  */
 export function stripMarkdownToPlainText(markdown: string): string {
   if (!markdown) return "";
-  return markdown
+  return stripCodeCiteDirectives(markdown)
     .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
     .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
     .replace(/```[^\n]*\n?([\s\S]*?)```/g, " $1 ")

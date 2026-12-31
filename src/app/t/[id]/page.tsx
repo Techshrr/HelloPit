@@ -15,8 +15,14 @@ import {
 import { getAppPool } from "@/db/client";
 import { redirect } from "next/navigation";
 import { parseCodeCiteToken } from "@/lib/code-cite";
+import { buildWorkVersionHref } from "@/lib/work-version-link";
 import { ensureHtmlAnchorScope } from "@/modules/community/render";
-import { getTopicDetailView, locateCommentPage, parseStrictPageParam } from "@/modules/community-read";
+import {
+  getTopicDetailView,
+  hydrateCodeCitationsBatch,
+  locateCommentPage,
+  parseStrictPageParam,
+} from "@/modules/community-read";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { AppFrame } from "@/ui/layout/AppFrame";
 import { DetailShell } from "@/ui/layout/DetailShell";
@@ -256,12 +262,13 @@ export default async function TopicDetailPage({
 
   const worksEnabled = Boolean(brand.config.features.works);
   const workRuntimeEnabled = worksEnabled && Boolean(brand.config.features.workRuntime);
+  const requestedVersionId = Array.isArray(sp.versionId) ? sp.versionId[0] : sp.versionId;
   const requestedVersionLabel = Array.isArray(sp.version) ? sp.version[0] : sp.version;
   const visibleCommentIds = topic.floors
     .filter((entry) => entry.available)
     .map((entry) => entry.id);
 
-  const [topicUpdates, activeGiveaway, viewerActions, workDetailRaw, experienceMap] =
+  const [topicUpdatesRaw, activeGiveaway, viewerActions, workDetailRaw, experienceMap] =
     await Promise.all([
       listTopicUpdates(topic.id).catch(() => []),
       getActiveTopicGiveaway(topic.id).catch(() => null),
@@ -274,6 +281,22 @@ export default async function TopicDetailPage({
       }).catch(() => null),
       listExperiencesForComments(visibleCommentIds).catch(() => new Map()),
     ]);
+
+  const hydratedUpdateHtmls =
+    topicUpdatesRaw.length > 0
+      ? await hydrateCodeCitationsBatch(
+          topicUpdatesRaw.map((u) => u.bodyHtml),
+          {
+            topicId: topic.id,
+            viewerId: auth?.user.id ?? null,
+            viewerRole: auth?.user.role ?? null,
+          },
+        ).catch(() => topicUpdatesRaw.map((u) => u.bodyHtml))
+      : [];
+  const topicUpdates = topicUpdatesRaw.map((u, idx) => ({
+    ...u,
+    bodyHtml: hydratedUpdateHtmls[idx] ?? u.bodyHtml,
+  }));
 
   if (parsedCite && parsedCite.kind === "u" && !topicUpdates.some((u) => u.id === parsedCite.contentId)) {
     citeUnavailableNotice = "所引用的楼主追加说明不存在、已删除或不可见，无法定位原文。";
@@ -302,7 +325,7 @@ export default async function TopicDetailPage({
           reviewerResult: rel.reviewerResult,
           reviewerNote: rel.reviewerNote,
           reviewedAt: rel.reviewedAt,
-          versionHref: `${basePath}?version=${encodeURIComponent(rel.versionLabel)}`,
+          versionHref: buildWorkVersionHref(topic.id, { versionId: rel.workVersionId }),
         })),
       });
     }
@@ -715,6 +738,12 @@ export default async function TopicDetailPage({
           worksEnabled ? (
             <WorkDetailPanel
               work={workPanelData}
+              initialVersionId={
+                typeof requestedVersionId === "string" ? requestedVersionId : null
+              }
+              initialVersionParam={
+                typeof requestedVersionLabel === "string" ? requestedVersionLabel : null
+              }
               initialVersionLabel={
                 typeof requestedVersionLabel === "string" ? requestedVersionLabel : null
               }
@@ -1042,6 +1071,7 @@ export default async function TopicDetailPage({
         <ReadingReturnBar currentRevision={topic.version} topicId={topic.id} />
         <TopicReadTracker
           topicId={topic.id}
+          viewerId={auth?.user.id ?? null}
           isAuthenticated={Boolean(auth)}
           initialLastReadFloor={topic.viewerLastReadFloor ?? 0}
           visibleFloors={visibleFloorNumbers}

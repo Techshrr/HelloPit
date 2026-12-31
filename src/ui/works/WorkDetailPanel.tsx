@@ -27,9 +27,19 @@ import type {
   WorkKind,
   WorkReviewState,
 } from "@/contracts/works";
+import { buildWorkVersionHref, resolveRequestedWorkVersion } from "@/lib/work-version-link";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
 import { Badge, Button, Dialog, Field, Select, Textarea, useToast } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
+import {
+  DEFAULT_MAX_CONSECUTIVE_NETWORK_FAILURES,
+  DEFAULT_RUNTIME_LEASE_MS,
+  DEFAULT_RUNTIME_POLL_INTERVAL_MS,
+  DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS,
+  createRuntimeLeaseMonitor,
+  fetchRuntimeAllowanceWithSignal,
+  type RuntimeLeaseMonitor,
+} from "./runtime-lease";
 import {
   MODULE_KEY_LABELS,
   WORK_DELIVERY_LABELS,
@@ -143,7 +153,11 @@ export interface WorkDetailData {
 
 export interface WorkDetailPanelProps {
   work: WorkDetailData;
-  /** 服务端 URL ?version= 指定的初始版本标签 */
+  /** 服务端 URL ?versionId= 指定的初始版本 ID（优先级最高） */
+  initialVersionId?: string | null;
+  /** 服务端 URL ?version= 指定的旧格式参数（兼容 label 或纯数字 id） */
+  initialVersionParam?: string | null;
+  /** 服务端 URL ?version= 指定的初始版本标签（兼容保留） */
   initialVersionLabel?: string | null;
   /** 服务端功能开关 features.workRuntime */
   workRuntimeEnabled: boolean;
@@ -177,16 +191,8 @@ type WorkReportReason =
   | "cheating"
   | "other";
 
-type RuntimeCheckResult =
-  | { ok: true }
-  | { ok: false; kind: "denied"; reason: string }
-  | { ok: false; kind: "network"; reason: string };
-
 const DECIMAL_ID_RE = /^[1-9][0-9]*$/;
 const MAX_LOCAL_RECORDS = 3;
-const DEFAULT_RUNTIME_POLL_MS = 15_000;
-const RUNTIME_STALE_FAIL_CLOSED_MS = 45_000;
-const MAX_CONSECUTIVE_NETWORK_FAILURES = 2;
 
 function nowMs(): number {
   return Date.now();
@@ -243,66 +249,10 @@ function isInteractiveDemoManifest(raw: Record<string, unknown>): raw is Interac
   return raw.schemaVersion === 1 && typeof raw.startStepId === "string" && Array.isArray(raw.steps);
 }
 
-async function fetchRuntimeAllowance(pollUrl: string): Promise<RuntimeCheckResult> {
-  try {
-    const res = await fetch(pollUrl, {
-      method: "GET",
-      credentials: "same-origin",
-      cache: "no-store",
-    });
-
-    if (res.status === 403 || res.status === 404 || res.status === 410) {
-      let reason = "该作品或版本运行入口已停用，体验已立即停止。";
-      try {
-        const body = (await res.json()) as {
-          error?: { message?: string };
-          data?: { reason?: string };
-          reason?: string;
-        };
-        const msg = body?.data?.reason || body?.reason || body?.error?.message;
-        if (typeof msg === "string" && msg.trim()) {
-          reason = msg.trim();
-        }
-      } catch {
-        // 忽略非 JSON 错误体
-      }
-      return { ok: false, kind: "denied", reason };
-    }
-
-    if (!res.ok) {
-      return {
-        ok: false,
-        kind: "network",
-        reason: `运行许可校验暂不可用（HTTP ${res.status}），为确保安全已暂停运行，请稍后重试。`,
-      };
-    }
-
-    const json = (await res.json()) as {
-      ok?: boolean;
-      data?: { allowed?: boolean; reason?: string };
-      allowed?: boolean;
-      reason?: string;
-    };
-    const payload = json?.data ?? json;
-    if (payload?.allowed === true) {
-      return { ok: true };
-    }
-    return {
-      ok: false,
-      kind: "denied",
-      reason: payload?.reason || "该模块运行许可已撤销或暂未允许运行，体验已停止。",
-    };
-  } catch {
-    return {
-      ok: false,
-      kind: "network",
-      reason: "无法连接运行许可校验服务，为确保安全已暂停启动或运行，请检查网络后重新校验。",
-    };
-  }
-}
-
 export function WorkDetailPanel({
   work,
+  initialVersionId,
+  initialVersionParam,
   initialVersionLabel,
   workRuntimeEnabled,
   viewerId,
@@ -310,7 +260,7 @@ export function WorkDetailPanel({
   workTitle,
   adoptedFeedbacks = [],
   workImageUploadEnabled = false,
-  runtimePollIntervalMs = DEFAULT_RUNTIME_POLL_MS,
+  runtimePollIntervalMs = DEFAULT_RUNTIME_POLL_INTERVAL_MS,
   onCiteExperience,
   onReportRisk,
   runtimeStatusUrl,
@@ -319,21 +269,22 @@ export function WorkDetailPanel({
   const router = useRouter();
   const { push } = useToast();
 
-  const initialVersion = React.useMemo(() => {
-    if (initialVersionLabel) {
-      const found = work.versions.find((v) => v.label === initialVersionLabel);
-      if (found) return found;
-    }
-    if (work.currentVersionId) {
-      const current = work.versions.find((v) => v.id === work.currentVersionId);
-      if (current) return current;
-    }
-    return work.versions[0] ?? null;
-  }, [initialVersionLabel, work.currentVersionId, work.versions]);
+  const initialQuery = React.useMemo(() => {
+    const hasExplicitId = initialVersionId !== undefined && initialVersionId !== null;
+    const hasExplicitParam = initialVersionParam !== undefined && initialVersionParam !== null;
+    return {
+      versionId: hasExplicitId ? initialVersionId : null,
+      version: hasExplicitParam ? initialVersionParam : (initialVersionLabel ?? null),
+    };
+  }, [initialVersionId, initialVersionLabel, initialVersionParam]);
 
-  const [selectedVersionId, setSelectedVersionId] = React.useState<string>(
-    initialVersion?.id ?? "",
-  );
+  const initialPropKey = `${work.id}|${initialQuery.versionId ?? ""}|${initialQuery.version ?? ""}`;
+  const [lastInitialPropKey, setLastInitialPropKey] = React.useState(initialPropKey);
+  const [versionQuery, setVersionQuery] = React.useState<{
+    versionId: string | null;
+    version: string | null;
+  }>(() => initialQuery);
+
   // 静态封面优先，仅在用户主动点击「启动体验」并通过服务端运行许可预检后才挂载动态模块
   const [launchedVersionId, setLaunchedVersionId] = React.useState<string | null>(null);
   const [checkingRuntime, setCheckingRuntime] = React.useState(false);
@@ -349,8 +300,23 @@ export function WorkDetailPanel({
   const [restoreNotice, setRestoreNotice] = React.useState<string | null>(null);
   const [runtimeHaltedReason, setRuntimeHaltedReason] = React.useState<string | null>(null);
 
-  // 举报弹窗状态（严格绑定当前所选 activeVersion.id）
+  // 同页导航变更 props 时同步版本查询并停止旧版本运行态
+  if (lastInitialPropKey !== initialPropKey) {
+    setLastInitialPropKey(initialPropKey);
+    setVersionQuery(initialQuery);
+    setLaunchedVersionId(null);
+    setSuspendedForResume(false);
+    setCheckingRuntime(false);
+    setRuntimeHaltedReason(null);
+    setRestoreNotice(null);
+  }
+
+  // 举报弹窗状态（打开时冻结 reportTargetVersion，提交时严格使用冻结 ID）
   const [reportDialogOpen, setReportDialogOpen] = React.useState(false);
+  const [reportTargetVersion, setReportTargetVersion] = React.useState<{
+    id: string;
+    label: string;
+  } | null>(null);
   const [reportReason, setReportReason] = React.useState<WorkReportReason>("sensitive");
   const [reportDetail, setReportDetail] = React.useState("");
   const [reportBusy, setReportBusy] = React.useState(false);
@@ -369,18 +335,36 @@ export function WorkDetailPanel({
 
   const restoreNonceRef = React.useRef(1);
   const runtimeCheckSeqRef = React.useRef(0);
-  const lastVerifiedAtRef = React.useRef<number>(0);
-  const consecutiveNetErrorsRef = React.useRef<number>(0);
+  const launchAbortRef = React.useRef<AbortController | null>(null);
+  const runtimeMonitorRef = React.useRef<RuntimeLeaseMonitor | null>(null);
   const prevViewerIdRef = React.useRef<string | null | undefined>(viewerId);
   const autoOpenedReportRef = React.useRef(false);
 
   const resolvedAuthenticated =
     typeof isAuthenticated === "boolean" ? isAuthenticated : Boolean(viewerId);
 
-  const activeVersion = React.useMemo(
-    () => work.versions.find((v) => v.id === selectedVersionId) ?? initialVersion,
-    [initialVersion, selectedVersionId, work.versions],
+  const versionResolution = React.useMemo(
+    () =>
+      resolveRequestedWorkVersion(work.versions, {
+        versionId: versionQuery.versionId,
+        version: versionQuery.version,
+        currentVersionId: work.currentVersionId,
+      }),
+    [versionQuery.version, versionQuery.versionId, work.currentVersionId, work.versions],
   );
+
+  const fallbackCurrentVersion = React.useMemo(() => {
+    if (work.currentVersionId) {
+      const current = work.versions.find((v) => v.id === work.currentVersionId);
+      if (current) return current;
+    }
+    return work.versions[0] ?? null;
+  }, [work.currentVersionId, work.versions]);
+
+  const activeVersion =
+    versionResolution.status === "matched" || versionResolution.status === "default"
+      ? versionResolution.version
+      : null;
   const coverFailed = Boolean(activeVersion && coverFailedId === activeVersion.id);
   const activeVersionId = activeVersion?.id ?? null;
   const activeVersionLabel = activeVersion?.label ?? null;
@@ -390,11 +374,56 @@ export function WorkDetailPanel({
       ? `/api/work-versions/${encodeURIComponent(activeVersionId)}/runtime-status`
       : undefined);
 
+  const cancelPendingLaunchCheck = React.useCallback(() => {
+    runtimeCheckSeqRef.current += 1;
+    if (launchAbortRef.current) {
+      launchAbortRef.current.abort();
+      launchAbortRef.current = null;
+    }
+  }, []);
+
+  // 组件卸载时彻底释放启动预检请求
+  React.useEffect(() => {
+    return () => {
+      cancelPendingLaunchCheck();
+      runtimeMonitorRef.current?.dispose();
+      runtimeMonitorRef.current = null;
+    };
+  }, [cancelPendingLaunchCheck]);
+
+  // 监听浏览器前进/后退（popstate），同步同页版本切换状态
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => {
+      try {
+        const url = new URL(window.location.href);
+        cancelPendingLaunchCheck();
+        runtimeMonitorRef.current?.dispose();
+        runtimeMonitorRef.current = null;
+        setVersionQuery({
+          versionId: url.searchParams.get("versionId"),
+          version: url.searchParams.get("version"),
+        });
+        setLaunchedVersionId(null);
+        setSuspendedForResume(false);
+        setCheckingRuntime(false);
+        setRuntimeHaltedReason(null);
+        setRestoreNotice(null);
+      } catch {
+        // 忽略异常 URL
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [cancelPendingLaunchCheck]);
+
   // 账号切换或登出时（viewerId 变化）立即清空内存体验记录并卸载运行态，防止串号残留
   React.useEffect(() => {
     if (prevViewerIdRef.current !== viewerId) {
       prevViewerIdRef.current = viewerId;
-      runtimeCheckSeqRef.current += 1;
+      cancelPendingLaunchCheck();
+      runtimeMonitorRef.current?.dispose();
+      runtimeMonitorRef.current = null;
       setRecordsByWork({});
       setLaunchedVersionId(null);
       setSuspendedForResume(false);
@@ -404,13 +433,21 @@ export function WorkDetailPanel({
       setRestoreNotice(null);
       setRuntimeHaltedReason(null);
       setReportDialogOpen(false);
+      setReportTargetVersion(null);
       setReportReceipt(null);
     }
-  }, [viewerId]);
+  }, [cancelPendingLaunchCheck, viewerId]);
 
-  // URL 含 ?reportWork=1 且已登录时，自动弹出一次作品风险举报弹窗
+  // URL 含 ?reportWork=1 且已登录且已选定有效目标版本时，自动弹出一次作品风险举报弹窗并冻结目标版本
   React.useEffect(() => {
-    if (autoOpenedReportRef.current || !resolvedAuthenticated || !activeVersionId) return;
+    if (
+      autoOpenedReportRef.current ||
+      !resolvedAuthenticated ||
+      !activeVersionId ||
+      !activeVersionLabel
+    ) {
+      return;
+    }
     if (typeof window === "undefined") return;
     let shouldOpen = false;
     try {
@@ -430,122 +467,63 @@ export function WorkDetailPanel({
       // 忽略异常 URL
     }
     if (!shouldOpen) return;
+    const frozenTarget = { id: activeVersionId, label: activeVersionLabel };
     const timer = window.setTimeout(() => {
+      setReportTargetVersion(frozenTarget);
       setReportError(null);
       setReportReceipt(null);
       setReportDialogOpen(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [activeVersionId, resolvedAuthenticated]);
+  }, [activeVersionId, activeVersionLabel, resolvedAuthenticated]);
 
-  // 页面从 hidden 切回 visible 恢复已启动模块前：必须先 fail-closed 核验 allowed === true
+  // 统一覆盖全部 5 款运行态模块：独立 45s Deadline + 8s 请求超时 AbortController + epoch 防迟到响应 + 前后台切换先核验再恢复
   React.useEffect(() => {
     if (!activeVersionId || launchedVersionId !== activeVersionId || !activeRuntimePollUrl) {
       return;
     }
-    let alive = true;
-    const onVisibilityChange = () => {
-      if (!alive) return;
-      if (document.visibilityState === "hidden") {
-        // 切至后台时暂停渲染运行态，切回前台前必须重新校验许可
+    const monitor = createRuntimeLeaseMonitor({
+      check: (signal) => fetchRuntimeAllowanceWithSignal(activeRuntimePollUrl, signal),
+      leaseMs: DEFAULT_RUNTIME_LEASE_MS,
+      pollIntervalMs: Math.max(100, runtimePollIntervalMs),
+      requestTimeoutMs: DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS,
+      maxConsecutiveNetworkFailures: DEFAULT_MAX_CONSECUTIVE_NETWORK_FAILURES,
+      isHidden: () =>
+        typeof document !== "undefined" && document.visibilityState === "hidden",
+      onSuspend: () => {
         setSuspendedForResume(true);
-        return;
-      }
-      if (document.visibilityState === "visible") {
-        const seq = ++runtimeCheckSeqRef.current;
-        setSuspendedForResume(true);
-        setCheckingRuntime(true);
-        void fetchRuntimeAllowance(activeRuntimePollUrl).then((res) => {
-          if (!alive || seq !== runtimeCheckSeqRef.current) return;
-          setCheckingRuntime(false);
-          if (res.ok) {
-            lastVerifiedAtRef.current = Date.now();
-            consecutiveNetErrorsRef.current = 0;
-            setRuntimeHaltedReason(null);
-            setSuspendedForResume(false);
-          } else {
-            setLaunchedVersionId(null);
-            setSuspendedForResume(false);
-            setRuntimeHaltedReason(res.reason);
-          }
-        });
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      alive = false;
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [activeRuntimePollUrl, activeVersionId, launchedVersionId]);
-
-  // 统一覆盖全部 5 款运行态模块：运行期间按间隔轮询核验；拒绝/403/404/410 立即停；连续 2 次网络异常或超过 45s fail-closed 停止
-  React.useEffect(() => {
-    if (
-      !activeVersionId ||
-      launchedVersionId !== activeVersionId ||
-      suspendedForResume ||
-      !activeRuntimePollUrl
-    ) {
-      return;
-    }
-    let alive = true;
-    const intervalMs = Math.max(100, runtimePollIntervalMs);
-    if (lastVerifiedAtRef.current <= 0) {
-      lastVerifiedAtRef.current = Date.now();
-    }
-
-    const poll = async () => {
-      if (!alive || document.visibilityState === "hidden") return;
-      if (Date.now() - lastVerifiedAtRef.current > RUNTIME_STALE_FAIL_CLOSED_MS) {
+      },
+      onResuming: (resuming) => {
+        setCheckingRuntime(resuming);
+        setSuspendedForResume(resuming);
+      },
+      onVerified: () => {
+        setRuntimeHaltedReason(null);
+        setSuspendedForResume(false);
+      },
+      onHalt: ({ reason }) => {
         setLaunchedVersionId(null);
-        setRuntimeHaltedReason(
-          "距上次成功核验运行许可已超过 45 秒，已自动停止运行。请确认网络后点击重新校验恢复。",
-        );
-        return;
-      }
+        setSuspendedForResume(false);
+        setCheckingRuntime(false);
+        setRuntimeHaltedReason(reason);
+      },
+    });
+    runtimeMonitorRef.current = monitor;
 
-      const res = await fetchRuntimeAllowance(activeRuntimePollUrl);
-      if (!alive) return;
-
-      if (res.ok) {
-        lastVerifiedAtRef.current = Date.now();
-        consecutiveNetErrorsRef.current = 0;
-        return;
-      }
-
-      if (res.kind === "denied") {
-        setLaunchedVersionId(null);
-        setRuntimeHaltedReason(res.reason);
-        return;
-      }
-
-      consecutiveNetErrorsRef.current += 1;
-      const stale = Date.now() - lastVerifiedAtRef.current > RUNTIME_STALE_FAIL_CLOSED_MS;
-      if (consecutiveNetErrorsRef.current >= MAX_CONSECUTIVE_NETWORK_FAILURES || stale) {
-        setLaunchedVersionId(null);
-        setRuntimeHaltedReason(
-          stale
-            ? "超过 45 秒未能完成运行许可校验，已自动停止运行。请确认网络后点击重新校验恢复。"
-            : "连续 2 次无法连接运行许可校验服务，已自动停止运行。请检查网络后点击重新校验恢复。",
-        );
-      }
+    const handleVisibilityChange = () => {
+      monitor.onVisibilityChange(document.visibilityState === "hidden");
     };
-
-    const timer = window.setInterval(() => {
-      void poll();
-    }, intervalMs);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    void monitor.start({ verifiedNow: true });
 
     return () => {
-      alive = false;
-      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      monitor.dispose();
+      if (runtimeMonitorRef.current === monitor) {
+        runtimeMonitorRef.current = null;
+      }
     };
-  }, [
-    activeRuntimePollUrl,
-    activeVersionId,
-    launchedVersionId,
-    runtimePollIntervalMs,
-    suspendedForResume,
-  ]);
+  }, [activeRuntimePollUrl, activeVersionId, launchedVersionId, runtimePollIntervalMs]);
 
   // 监听全局暂停通知
   React.useEffect(() => {
@@ -556,8 +534,286 @@ export function WorkDetailPanel({
     return () => window.removeEventListener("openforum:pause-runtime", onGlobalPause);
   }, []);
 
+  const handleVersionSwitch = (nextVer: WorkVersionDetailItem) => {
+    cancelPendingLaunchCheck();
+    runtimeMonitorRef.current?.dispose();
+    runtimeMonitorRef.current = null;
+    setVersionQuery({ versionId: nextVer.id, version: null });
+    setLaunchedVersionId(null);
+    setSuspendedForResume(false);
+    setCheckingRuntime(false);
+    setRuntimeHaltedReason(null);
+    setRestoreNotice(null);
+    // 同步地址栏 ?versionId= 参数（移除旧 ?version=），保留其他 query 与评论锚点并写入历史栈以支持前进/后退
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("versionId", nextVer.id);
+        url.searchParams.delete("version");
+        const nextHref = url.pathname + url.search + url.hash;
+        const currentHref = window.location.pathname + window.location.search + window.location.hash;
+        if (nextHref !== currentHref) {
+          window.history.pushState(window.history.state, "", nextHref);
+        }
+      } catch {
+        // 忽略不支持 history.pushState 的受限环境
+      }
+    }
+  };
+
+  const handleSubmitWorkReport = async () => {
+    if (reportBusy || !reportTargetVersion) return;
+    const frozenTarget = reportTargetVersion;
+    setReportBusy(true);
+    setReportError(null);
+    const res = await apiRequest<{ caseId: string; reportId?: string; duplicate?: boolean }>(
+      "/api/reports",
+      {
+        method: "POST",
+        body: {
+          targetType: "work_version",
+          targetId: frozenTarget.id,
+          reason: reportReason,
+          ...(reportDetail.trim() ? { detail: reportDetail.trim() } : {}),
+        },
+      },
+    );
+    setReportBusy(false);
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        const returnTo = `${buildWorkVersionHref(work.topicId, { versionId: frozenTarget.id })}&reportWork=1`;
+        setReportDialogOpen(false);
+        router.push(`/login?returnTo=${encodeURIComponent(returnTo)}`);
+        return;
+      }
+      setReportError(res.message || "提交举报失败，请稍后重试。");
+      push({ tone: "danger", title: "举报提交失败", description: res.message });
+      return;
+    }
+
+    const receipt = {
+      caseId: res.data.caseId,
+      duplicate: Boolean(res.data.duplicate),
+      versionLabel: frozenTarget.label,
+    };
+    setReportReceipt(receipt);
+    setReportDetail("");
+    push({
+      tone: receipt.duplicate ? "info" : "success",
+      title: receipt.duplicate ? "你已举报过该作品版本" : "作品风险举报已提交",
+      description: `回执号：案件 #${receipt.caseId}`,
+    });
+  };
+
+  const reportDialogNode = reportTargetVersion ? (
+    <Dialog
+      open={reportDialogOpen}
+      onOpenChange={(next) => {
+        if (reportBusy) return;
+        setReportDialogOpen(next);
+      }}
+      title="举报作品风险"
+      description="举报将精确关联打开弹窗时锁定的目标版本快照，仅治理团队可见，不会向被举报方公开你的身份。"
+      footer={
+        reportReceipt ? (
+          <Button variant="primary" onClick={() => setReportDialogOpen(false)}>
+            关闭
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant="secondary"
+              disabled={reportBusy}
+              onClick={() => setReportDialogOpen(false)}
+            >
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              loading={reportBusy}
+              loadingLabel="正在提交…"
+              onClick={() => void handleSubmitWorkReport()}
+            >
+              提交举报
+            </Button>
+          </>
+        )
+      }
+    >
+      {reportReceipt ? (
+        <div className="space-y-3 text-[14px] text-[var(--text)]">
+          <div className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--op-border)] bg-[var(--op-bg)] p-3.5 text-[var(--op-text)]">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <div className="space-y-1">
+              <div className="font-semibold">
+                {reportReceipt.duplicate ? "你已举报过该版本" : "举报已提交"}
+              </div>
+              <p className="m-0 text-[13px] leading-5">
+                举报对象：{reportReceipt.versionLabel} 版本
+              </p>
+              <p className="of-num m-0 text-[13px] leading-5 font-medium">
+                回执号：案件 #{reportReceipt.caseId}
+              </p>
+              <p className="m-0 text-[12px] text-[var(--muted)]">
+                {reportReceipt.duplicate
+                  ? "系统已关联同一未结案件，无需重复提交，治理团队将继续跟进处理。"
+                  : "感谢协助维护社区安全，版主或管理员将尽快核查该版本。"}
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3.5">
+          <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-[13px] text-[var(--text)]">
+            <div className="font-medium">
+              举报对象：{reportTargetVersion.label} 版本（ID #{reportTargetVersion.id}）
+            </div>
+            {workTitle ? (
+              <div className="mt-0.5 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                所属作品：{workTitle}
+              </div>
+            ) : null}
+          </div>
+
+          <Field label="举报原因" required id={`work-report-reason-${reportTargetVersion.id}`}>
+            {(controlProps) => (
+              <Select
+                {...controlProps}
+                value={reportReason}
+                disabled={reportBusy}
+                onChange={(e) => setReportReason(e.target.value as WorkReportReason)}
+              >
+                <option value="sensitive">安全风险 / 恶意诱导 / 违规内容</option>
+                <option value="copyright">抄袭 / 侵权 / 盗用作品</option>
+                <option value="spam">垃圾广告 / 虚假宣传</option>
+                <option value="harassment">人身攻击 / 骚扰</option>
+                <option value="off_topic">与作品描述严重不符</option>
+                <option value="cheating">作弊 / 刷数据 / 诱导裂变</option>
+                <option value="other">其他风险原因</option>
+              </Select>
+            )}
+          </Field>
+
+          <Field
+            label="补充说明（可选）"
+            hint="最多 500 字，建议说明具体复现步骤或风险位置"
+            id={`work-report-detail-${reportTargetVersion.id}`}
+          >
+            {(controlProps) => (
+              <Textarea
+                {...controlProps}
+                rows={3}
+                maxLength={500}
+                disabled={reportBusy}
+                value={reportDetail}
+                onChange={(e) => setReportDetail(e.target.value)}
+                placeholder="请描述你在该版本中发现的风险线索、异常跳转或违规内容…"
+              />
+            )}
+          </Field>
+
+          {reportError ? (
+            <p role="alert" className="m-0 text-[12.5px] text-[var(--danger)]">
+              {reportError}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </Dialog>
+  ) : null;
+
   if (!activeVersion) {
-    return null;
+    if (versionResolution.status === "unavailable") {
+      return (
+        <section
+          aria-label="作品体验与版本说明"
+          data-testid="work-detail-panel"
+          data-version-resolution="unavailable"
+          className={cn("of-panel space-y-3 p-4 sm:p-5", className)}
+        >
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-4 text-[13px] leading-6 text-[var(--warn-text)] sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <div className="font-semibold">所请求的历史版本当前不可用</div>
+                <p className="m-0 [overflow-wrap:anywhere]">
+                  链接指定的版本「{versionResolution.raw}」
+                  {versionResolution.reason === "invalid_id"
+                    ? "格式无效。"
+                    : "不存在、尚未公开或当前账号无权查看。"}
+                  为避免误操作，已禁用版本启动、复测与举报按钮；下方讨论区仍可正常浏览。
+                </p>
+              </div>
+            </div>
+            {fallbackCurrentVersion ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                touch
+                onClick={() => handleVersionSwitch(fallbackCurrentVersion)}
+                className="shrink-0"
+              >
+                切换到当前最新版本（{fallbackCurrentVersion.label}）
+              </Button>
+            ) : null}
+          </div>
+          {reportDialogNode}
+        </section>
+      );
+    }
+
+    if (versionResolution.status === "ambiguous") {
+      return (
+        <section
+          aria-label="作品体验与版本说明"
+          data-testid="work-detail-panel"
+          data-version-resolution="ambiguous"
+          className={cn("of-panel space-y-3 p-4 sm:p-5", className)}
+        >
+          <div
+            role="alert"
+            className="space-y-3 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-4 text-[13px] leading-6 text-[var(--warn-text)]"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <div className="font-semibold">链接中的版本参数存在歧义，请手动选择</div>
+                <p className="m-0 [overflow-wrap:anywhere]">
+                  旧链接参数「{versionResolution.raw}」同时匹配了多个可见版本（可能是纯数字版本标签与另一版本的数字 ID 相同）。为防止误对错误版本执行操作，已暂缓加载运行与举报入口；下方讨论区仍可正常浏览。
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {versionResolution.candidates.map((cand) => (
+                <Button
+                  key={cand.id}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  touch
+                  onClick={() => handleVersionSwitch(cand)}
+                >
+                  <span className="of-num">
+                    {cand.label}（ID #{cand.id}
+                    {cand.id === work.currentVersionId ? " · 当前" : ""}
+                    {cand.revokedAt ? " · 已撤销" : cand.reviewState !== "approved" ? " · 非公开" : ""}
+                    ）
+                  </span>
+                </Button>
+              ))}
+            </div>
+          </div>
+          {reportDialogNode}
+        </section>
+      );
+    }
+
+    return reportDialogNode;
   }
 
   const workRecords = recordsByWork[work.id] ?? [];
@@ -612,13 +868,54 @@ export function WorkDetailPanel({
     Boolean(work.allowedActions?.canSubmitVersion) && activeVersion.reviewState === "draft";
 
   const verifyAndLaunchVersion = async (targetVersionId: string): Promise<boolean> => {
-    const seq = ++runtimeCheckSeqRef.current;
+    cancelPendingLaunchCheck();
+    const seq = runtimeCheckSeqRef.current;
+    const controller = new AbortController();
+    launchAbortRef.current = controller;
+    let settled = false;
     setCheckingRuntime(true);
     setRuntimeHaltedReason(null);
     const pollUrl =
       runtimeStatusUrl ||
       `/api/work-versions/${encodeURIComponent(targetVersionId)}/runtime-status`;
-    const result = await fetchRuntimeAllowance(pollUrl);
+
+    const result = await new Promise<
+      { ok: true } | { ok: false; kind: "denied" | "network"; reason: string }
+    >((resolve) => {
+      const timeoutTimer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        controller.abort();
+        resolve({
+          ok: false,
+          kind: "network",
+          reason: "运行许可校验超时（超过 8 秒未响应），为确保安全已暂停启动，请稍后重试。",
+        });
+      }, DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS);
+
+      void fetchRuntimeAllowanceWithSignal(pollUrl, controller.signal).then(
+        (res) => {
+          window.clearTimeout(timeoutTimer);
+          if (settled) return;
+          settled = true;
+          resolve(res);
+        },
+        () => {
+          window.clearTimeout(timeoutTimer);
+          if (settled) return;
+          settled = true;
+          resolve({
+            ok: false,
+            kind: "network",
+            reason: "无法连接运行许可校验服务，为确保安全已暂停启动，请检查网络后重试。",
+          });
+        },
+      );
+    });
+
+    if (launchAbortRef.current === controller) {
+      launchAbortRef.current = null;
+    }
     if (seq !== runtimeCheckSeqRef.current) return false;
     setCheckingRuntime(false);
 
@@ -629,32 +926,14 @@ export function WorkDetailPanel({
       return false;
     }
 
-    lastVerifiedAtRef.current = nowMs();
-    consecutiveNetErrorsRef.current = 0;
-    setSuspendedForResume(false);
     setRuntimeHaltedReason(null);
     setLaunchedVersionId(targetVersionId);
-    return true;
-  };
-
-  const handleVersionSwitch = (nextVer: WorkVersionDetailItem) => {
-    runtimeCheckSeqRef.current += 1;
-    setSelectedVersionId(nextVer.id);
-    setLaunchedVersionId(null);
-    setSuspendedForResume(false);
-    setCheckingRuntime(false);
-    setRuntimeHaltedReason(null);
-    setRestoreNotice(null);
-    // 同步地址栏 ?version= 参数，保留其他 query 与评论锚点
-    if (typeof window !== "undefined") {
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.set("version", nextVer.label);
-        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-      } catch {
-        // 忽略不支持 history.replaceState 的受限环境
-      }
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      setSuspendedForResume(true);
+    } else {
+      setSuspendedForResume(false);
     }
+    return true;
   };
 
   const handleRecordExperience = (
@@ -765,59 +1044,16 @@ export function WorkDetailPanel({
       onReportRisk();
       return;
     }
-    const verLabel = activeVersionLabel ?? activeVersion.label;
-    const returnTo = `/t/${work.topicId}?version=${encodeURIComponent(verLabel)}&reportWork=1`;
+    const frozenTarget = { id: activeVersion.id, label: activeVersion.label };
+    const returnTo = `${buildWorkVersionHref(work.topicId, { versionId: frozenTarget.id })}&reportWork=1`;
     if (!resolvedAuthenticated) {
       router.push(`/login?returnTo=${encodeURIComponent(returnTo)}`);
       return;
     }
+    setReportTargetVersion(frozenTarget);
     setReportError(null);
     setReportReceipt(null);
     setReportDialogOpen(true);
-  };
-
-  const handleSubmitWorkReport = async () => {
-    if (reportBusy) return;
-    setReportBusy(true);
-    setReportError(null);
-    const res = await apiRequest<{ caseId: string; reportId?: string; duplicate?: boolean }>(
-      "/api/reports",
-      {
-        method: "POST",
-        body: {
-          targetType: "work_version",
-          targetId: activeVersion.id,
-          reason: reportReason,
-          ...(reportDetail.trim() ? { detail: reportDetail.trim() } : {}),
-        },
-      },
-    );
-    setReportBusy(false);
-
-    if (!res.ok) {
-      if (res.status === 401) {
-        const returnTo = `/t/${work.topicId}?version=${encodeURIComponent(activeVersion.label)}&reportWork=1`;
-        setReportDialogOpen(false);
-        router.push(`/login?returnTo=${encodeURIComponent(returnTo)}`);
-        return;
-      }
-      setReportError(res.message || "提交举报失败，请稍后重试。");
-      push({ tone: "danger", title: "举报提交失败", description: res.message });
-      return;
-    }
-
-    const receipt = {
-      caseId: res.data.caseId,
-      duplicate: Boolean(res.data.duplicate),
-      versionLabel: activeVersion.label,
-    };
-    setReportReceipt(receipt);
-    setReportDetail("");
-    push({
-      tone: receipt.duplicate ? "info" : "success",
-      title: receipt.duplicate ? "你已举报过该作品版本" : "作品风险举报已提交",
-      description: `回执号：案件 #${receipt.caseId}`,
-    });
   };
 
   const handleSubmitActiveDraft = async () => {
@@ -930,6 +1166,9 @@ export function WorkDetailPanel({
     <section
       aria-label="作品体验与版本说明"
       data-testid="work-detail-panel"
+      data-version-resolution={versionResolution.status}
+      data-active-version-id={activeVersion.id}
+      data-active-version-label={activeVersion.label}
       className={cn("of-panel space-y-4 p-4 sm:p-5", className)}
     >
       {/* 头部：类型、准确范围标识、版本切换、作者版本操作、举报风险 */}
@@ -1338,121 +1577,8 @@ export function WorkDetailPanel({
         </div>
       ) : null}
 
-      {/* 作品版本风险举报弹窗（绑定当前所选版本） */}
-      <Dialog
-        open={reportDialogOpen}
-        onOpenChange={(next) => {
-          if (reportBusy) return;
-          setReportDialogOpen(next);
-        }}
-        title="举报作品风险"
-        description="举报将精确关联当前所选版本快照，仅治理团队可见，不会向被举报方公开你的身份。"
-        footer={
-          reportReceipt ? (
-            <Button variant="primary" onClick={() => setReportDialogOpen(false)}>
-              关闭
-            </Button>
-          ) : (
-            <>
-              <Button
-                variant="secondary"
-                disabled={reportBusy}
-                onClick={() => setReportDialogOpen(false)}
-              >
-                取消
-              </Button>
-              <Button
-                variant="primary"
-                loading={reportBusy}
-                loadingLabel="正在提交…"
-                onClick={() => void handleSubmitWorkReport()}
-              >
-                提交举报
-              </Button>
-            </>
-          )
-        }
-      >
-        {reportReceipt ? (
-          <div className="space-y-3 text-[14px] text-[var(--text)]">
-            <div className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--op-border)] bg-[var(--op-bg)] p-3.5 text-[var(--op-text)]">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-              <div className="space-y-1">
-                <div className="font-semibold">
-                  {reportReceipt.duplicate ? "你已举报过该版本" : "举报已提交"}
-                </div>
-                <p className="m-0 text-[13px] leading-5">
-                  举报对象：{reportReceipt.versionLabel} 版本
-                </p>
-                <p className="of-num m-0 text-[13px] leading-5 font-medium">
-                  回执号：案件 #{reportReceipt.caseId}
-                </p>
-                <p className="m-0 text-[12px] text-[var(--muted)]">
-                  {reportReceipt.duplicate
-                    ? "系统已关联同一未结案件，无需重复提交，治理团队将继续跟进处理。"
-                    : "感谢协助维护社区安全，版主或管理员将尽快核查该版本。"}
-                </p>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3.5">
-            <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-[13px] text-[var(--text)]">
-              <div className="font-medium">
-                举报对象：{activeVersion.label} 版本
-              </div>
-              {workTitle ? (
-                <div className="mt-0.5 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
-                  所属作品：{workTitle}
-                </div>
-              ) : null}
-            </div>
-
-            <Field label="举报原因" required id={`work-report-reason-${activeVersion.id}`}>
-              {(controlProps) => (
-                <Select
-                  {...controlProps}
-                  value={reportReason}
-                  disabled={reportBusy}
-                  onChange={(e) => setReportReason(e.target.value as WorkReportReason)}
-                >
-                  <option value="sensitive">安全风险 / 恶意诱导 / 违规内容</option>
-                  <option value="copyright">抄袭 / 侵权 / 盗用作品</option>
-                  <option value="spam">垃圾广告 / 虚假宣传</option>
-                  <option value="harassment">人身攻击 / 骚扰</option>
-                  <option value="off_topic">与作品描述严重不符</option>
-                  <option value="cheating">作弊 / 刷数据 / 诱导裂变</option>
-                  <option value="other">其他风险原因</option>
-                </Select>
-              )}
-            </Field>
-
-            <Field
-              label="补充说明（可选）"
-              hint="最多 500 字，建议说明具体复现步骤或风险位置"
-              id={`work-report-detail-${activeVersion.id}`}
-            >
-              {(controlProps) => (
-                <Textarea
-                  {...controlProps}
-                  rows={3}
-                  maxLength={500}
-                  disabled={reportBusy}
-                  value={reportDetail}
-                  onChange={(e) => setReportDetail(e.target.value)}
-                  placeholder="请描述你在该版本中发现的风险线索、异常跳转或违规内容…"
-                />
-              )}
-            </Field>
-
-            {reportError ? (
-              <p role="alert" className="m-0 text-[12.5px] text-[var(--danger)]">
-                {reportError}
-              </p>
-            ) : null}
-          </div>
-        )}
-      </Dialog>
+      {/* 作品版本风险举报弹窗（打开时冻结目标版本 ID 与标签） */}
+      {reportDialogNode}
 
       {/* 作者新建版本 / 修订重提弹窗 */}
       {canAuthorCreateVersion ? (

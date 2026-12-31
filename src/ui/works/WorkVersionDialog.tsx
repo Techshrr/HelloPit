@@ -302,7 +302,7 @@ export function WorkVersionDialog({
           idempotencyKey: makeIdempotencyKey("wver_sub"),
           body: {
             version: createdDraftRef.version,
-            ...(selectedFeedbackIds.length > 0 ? { feedbackIds: selectedFeedbackIds } : {}),
+            feedbackIds: selectedFeedbackIds,
             rightsConfirmed: true,
           },
         },
@@ -403,7 +403,7 @@ export function WorkVersionDialog({
       idempotencyKey: makeIdempotencyKey("wver_sub"),
       body: {
         version: createdVer,
-        ...(selectedFeedbackIds.length > 0 ? { feedbackIds: selectedFeedbackIds } : {}),
+        feedbackIds: selectedFeedbackIds,
         rightsConfirmed: true,
       },
     });
@@ -504,7 +504,7 @@ export function WorkVersionDialog({
             role="status"
             className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-2.5 text-[13px] text-[var(--warn-text)]"
           >
-            新版本草稿「{createdDraftRef.label}」已保存成功，但提交审核未完成。你可以点击「继续提交审核」重试，或关闭弹窗稍后在「我的作品」中提交。
+            新版本草稿「{createdDraftRef.label}」已保存成功，但提交审核未完成。你可以调整上方关联反馈选项后点击「继续提交审核」重试，或关闭弹窗稍后在「我的作品」中提交。
           </div>
         ) : null}
 

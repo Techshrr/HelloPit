@@ -1,4 +1,5 @@
 import { logger } from "../../lib/logger";
+import { buildWorkVersionHref } from "../../lib/work-version-link";
 import {
   LocalWorkMediaStorage,
   processQuarantinedWorkMedia,
@@ -134,7 +135,7 @@ async function handleWorkVersionPublished(
         actorId: verified.topic_author_id,
         title: verified.topic_title,
         excerpt,
-        link: `/t/${verified.topic_id}?version=${versionId}`,
+        link: buildWorkVersionHref(verified.topic_id, { versionId }),
       },
       now,
     });

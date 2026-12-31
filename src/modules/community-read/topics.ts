@@ -1,5 +1,7 @@
 import { getAppPool } from "@/db/client";
 import { TopicWorkDraftPartialSchema, type TopicWorkDraftPartial } from "@/contracts/works";
+import { stripCodeCiteDirectives } from "@/lib/code-cite";
+import { hydrateCodeCitationsBatch } from "./code-cite-resolve";
 import {
   COMMENT_PAGE_SIZE,
   HOT_COMMENT_LIMIT,
@@ -31,7 +33,7 @@ import type {
 } from "./types";
 
 function stripToPlainExcerpt(md: string, maxLen = 160): string {
-  const cleaned = md
+  const cleaned = stripCodeCiteDirectives(md)
     .replace(/```[\s\S]*?```/g, " [代码] ")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " [图片] ")
@@ -1265,12 +1267,36 @@ export async function getTopicDetailView(params: {
   const replyCount = Number(t.reply_count);
   const edited = t.updated_at.getTime() - t.created_at.getTime() > 5000;
 
+  // 批量按当前查看者权限与来源修订实时解析主楼与本页回复中的系统代码引用（零 N+1）
+  const rawHtmlBatch: string[] = [t.body_html];
+  const publishedFloorIndices: number[] = [];
+  for (let i = 0; i < floors.length; i += 1) {
+    const entry = floors[i]!;
+    if (entry.available) {
+      publishedFloorIndices.push(i);
+      rawHtmlBatch.push(entry.bodyHtml);
+    }
+  }
+  const hydratedBatch = await hydrateCodeCitationsBatch(rawHtmlBatch, {
+    topicId: t.id,
+    viewerId: params.viewerId ?? null,
+    viewerRole: params.viewerRole ?? null,
+  });
+  const hydratedTopicBodyHtml = hydratedBatch[0] ?? t.body_html;
+  for (let k = 0; k < publishedFloorIndices.length; k += 1) {
+    const floorIdx = publishedFloorIndices[k]!;
+    const floorEntry = floors[floorIdx]!;
+    if (floorEntry.available) {
+      floorEntry.bodyHtml = hydratedBatch[k + 1] ?? floorEntry.bodyHtml;
+    }
+  }
+
   return {
     kind: "ok",
     data: {
       id: t.id,
       title: t.title,
-      bodyHtml: t.body_html,
+      bodyHtml: hydratedTopicBodyHtml,
       bodyMd: t.body_md,
       toc: normalizeToc(t.toc),
       kind: t.kind,

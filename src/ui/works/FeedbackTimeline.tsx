@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Clock3, PauseCircle } from "lucide-react";
+import { buildWorkVersionHref } from "@/lib/work-version-link";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
 import { Badge, Button, Input, useToast } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
@@ -246,7 +247,10 @@ export function FeedbackTimeline({
           {feedback.releases.map((round) => {
             const href =
               round.versionHref ||
-              `/t/${encodeURIComponent(topicId)}?version=${encodeURIComponent(round.versionLabel)}`;
+              buildWorkVersionHref(topicId, {
+                versionId: round.workVersionId,
+                label: round.versionLabel,
+              });
             const showRetestButtons =
               canRetest &&
               (round.workVersionId === latestReleaseId || round.reviewerResult === null);

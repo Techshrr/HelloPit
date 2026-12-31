@@ -20,6 +20,20 @@ export {
 } from "./time";
 
 export {
+  extractCodeBlocksFromMarkdown,
+  hydrateCodeCitationsBatch,
+  hydrateCodeCitationsInHtml,
+  resolveCodeCitationsPure,
+} from "./code-cite-resolve";
+
+export type {
+  CodeCiteSourceRecord,
+  CodeCiteSourceStore,
+  CodeCiteViewerContext,
+  ExtractedCodeBlock,
+} from "./code-cite-resolve";
+
+export {
   getCategoriesAndPopularTags,
   getDraftByContext,
   getTopicDetailView,

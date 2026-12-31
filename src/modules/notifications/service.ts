@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { getAppPool } from "@/db/client";
+import { stripCodeCiteDirectives } from "@/lib/code-cite";
 import { AppError } from "@/lib/http/errors";
 import { sanitizeReturnTo } from "@/lib/http/security";
 import type {
@@ -364,7 +365,7 @@ export async function listNotifications(
          c."status",
          c."floor"::text,
          c."author_id"::text,
-         LEFT(c."body_md", 120) AS excerpt
+         c."body_md" AS excerpt
        FROM "comments" c
        INNER JOIN "topics" t ON t."id" = c."topic_id"
        WHERE c."id" = ANY($1::bigint[])`,
@@ -379,7 +380,7 @@ export async function listNotifications(
         status: c.status,
         floor: c.floor ? Number(c.floor) : null,
         authorId: c.author_id,
-        excerpt: c.excerpt.replace(/\s+/g, " ").trim(),
+        excerpt: stripCodeCiteDirectives(c.excerpt).replace(/\s+/g, " ").trim().slice(0, 120),
       });
     }
   }

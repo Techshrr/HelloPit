@@ -187,6 +187,84 @@ const CODE_READER_CSS = `
   color: var(--text);
   padding: 8px;
 }
+.of-prose blockquote.of-code-cite-ref {
+  margin: 12px 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--link);
+  border-radius: var(--radius-control);
+  background-color: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+.of-prose blockquote.of-code-cite-ref[data-code-cite-state="stale"],
+.of-prose blockquote.of-code-cite-ref[data-code-cite-state="unavailable"] {
+  border-left-color: var(--warn-border);
+}
+.of-code-cite-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--code-header-bg);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.of-code-cite-header a {
+  color: var(--link);
+  font-weight: 500;
+  text-decoration: none;
+}
+.of-code-cite-header a:hover {
+  text-decoration: underline;
+}
+.of-code-cite-label {
+  color: var(--muted);
+  font-weight: 500;
+}
+.of-code-cite-placeholder {
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.of-prose blockquote.of-code-cite-ref[data-code-cite-state="stale"] .of-code-cite-placeholder,
+.of-prose blockquote.of-code-cite-ref[data-code-cite-state="unavailable"] .of-code-cite-placeholder {
+  background-color: var(--warn-bg);
+  color: var(--warn-text);
+}
+.of-prose pre.of-code-cite-snippet {
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+  overflow-x: auto;
+  background-color: var(--code-bg, var(--bg));
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.of-prose pre.of-code-cite-snippet > code {
+  display: block;
+}
+.of-prose pre.of-code-cite-snippet .code-line {
+  display: block;
+  min-height: 1.6em;
+  white-space: pre;
+}
+.of-prose pre.of-code-cite-snippet .code-line::before {
+  content: attr(data-line);
+  display: inline-block;
+  min-width: 2.5em;
+  margin-right: 12px;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
 `;
 
 function loadLineNumbersPref(): boolean {
@@ -333,12 +411,74 @@ export function ProseWithCopy({
       details.appendChild(srcPre);
     }
 
+    // 增强结构化代码引用块的轻量复制按钮（不计入本楼代码 blockRegistry，也不显示「引用选中行」）
+    for (const citeBlock of Array.from(root.querySelectorAll<HTMLElement>("blockquote.of-code-cite-ref"))) {
+      if (citeBlock.dataset.citeCopyEnhanced === "true") continue;
+      citeBlock.dataset.citeCopyEnhanced = "true";
+      const snippetPre = citeBlock.querySelector<HTMLPreElement>("pre.of-code-cite-snippet");
+      const citeHeader = citeBlock.querySelector<HTMLElement>(".of-code-cite-header");
+      if (!snippetPre || !citeHeader) continue;
+
+      const copySnippetBtn = document.createElement("button");
+      copySnippetBtn.type = "button";
+      copySnippetBtn.className = "of-code-tool-btn";
+      copySnippetBtn.textContent = "复制";
+      copySnippetBtn.setAttribute("aria-label", "复制引用代码片段");
+      let snippetTimer: number | null = null;
+      copySnippetBtn.addEventListener("click", async () => {
+        if (snippetTimer !== null) {
+          window.clearTimeout(snippetTimer);
+          snippetTimer = null;
+        }
+        const sourceToCopy =
+          snippetPre.getAttribute("data-code") ??
+          snippetPre.querySelector("code")?.textContent ??
+          snippetPre.textContent ??
+          "";
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(sourceToCopy);
+          } else {
+            throw new Error("clipboard unavailable");
+          }
+          copySnippetBtn.textContent = "已复制";
+          snippetTimer = window.setTimeout(() => {
+            copySnippetBtn.textContent = "复制";
+          }, 1600);
+        } catch {
+          const existing = citeBlock.querySelector<HTMLElement>(".of-code-manual-copy");
+          if (existing) {
+            const ta = existing.querySelector("textarea");
+            ta?.focus();
+            ta?.select();
+          } else {
+            const box = document.createElement("div");
+            box.className = "of-code-manual-copy";
+            const ta = document.createElement("textarea");
+            ta.readOnly = true;
+            ta.value = sourceToCopy;
+            ta.setAttribute("aria-label", "手动复制引用代码");
+            box.appendChild(ta);
+            citeBlock.appendChild(box);
+            ta.focus();
+            ta.select();
+          }
+          copySnippetBtn.textContent = "请手动复制";
+          snippetTimer = window.setTimeout(() => {
+            copySnippetBtn.textContent = "复制";
+          }, 2600);
+        }
+      });
+      citeHeader.appendChild(copySnippetBtn);
+    }
+
     const pres = Array.from(root.querySelectorAll<HTMLPreElement>("pre"));
     let autoBlockCounter = 0;
 
     for (const pre of pres) {
       if (pre.dataset.copyEnhanced === "true") continue;
       if (pre.classList.contains("of-mermaid-source")) continue;
+      if (pre.classList.contains("of-code-cite-snippet")) continue;
       pre.dataset.copyEnhanced = "true";
       autoBlockCounter += 1;
 
@@ -715,7 +855,7 @@ export function ProseWithCopy({
       }
       const hasNonTopicCode =
         document.querySelectorAll(
-          '[data-cite-scope]:not([data-cite-scope^="t-"]) pre:not(.of-mermaid-source)',
+          '[data-cite-scope]:not([data-cite-scope^="t-"]) pre:not(.of-mermaid-source):not(.of-code-cite-snippet)',
         ).length > 0;
       const target = blockRegistry.get(parsed.blockIndex);
       if (
@@ -1166,7 +1306,7 @@ export function ReadingReturnBar({
           } else {
             const hasNonTopicCode =
               document.querySelectorAll(
-                '[data-cite-scope]:not([data-cite-scope^="t-"]) pre:not(.of-mermaid-source)',
+                '[data-cite-scope]:not([data-cite-scope^="t-"]) pre:not(.of-mermaid-source):not(.of-code-cite-snippet)',
               ).length > 0;
             if (hasNonTopicCode) {
               event.preventDefault();

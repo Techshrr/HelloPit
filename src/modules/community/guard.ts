@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { stripCodeCiteDirectives } from "@/lib/code-cite";
 import { AppError } from "@/lib/http/errors";
 import { getPendingMandatoryConsents } from "@/modules/privacy/legal-admin";
 import {
@@ -327,7 +328,9 @@ export async function dispatchCommentNotifications(
   const link = params.page > 1
     ? `/t/${params.topicId}?page=${params.page}#floor-${params.floor}`
     : `/t/${params.topicId}#floor-${params.floor}`;
-  const excerpt = extractNaturalText(params.bodyMd).replace(/\s+/g, " ").slice(0, 120);
+  const excerpt = extractNaturalText(stripCodeCiteDirectives(params.bodyMd))
+    .replace(/\s+/g, " ")
+    .slice(0, 120);
 
   // 记录已投递邮件的收件人，避免同一条评论向同一人重复发多种可选邮件
   const mailedUsers = new Set<string>();

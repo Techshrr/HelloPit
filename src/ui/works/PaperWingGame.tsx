@@ -75,6 +75,21 @@ function clampInt(raw: number | undefined, fallback: number, min: number, max: n
   return Math.min(max, Math.max(min, Math.round(raw)));
 }
 
+/**
+ * 计算第 index 个光圈（1-based）的实际半径：
+ * 第 1–3 个光圈固定使用 earlyRadius，第 4 个起切换为 lateRadius。
+ */
+export function getGateRadiusForIndex(
+  index: number,
+  earlyRadius: number,
+  lateRadius: number,
+): number {
+  if (!Number.isFinite(index) || index < 1) {
+    return earlyRadius;
+  }
+  return index > EARLY_GATE_COUNT ? lateRadius : earlyRadius;
+}
+
 function createInitialSim(reducedMotion: boolean): GameSimState {
   return {
     planeY: LOGICAL_HEIGHT * 0.48,
@@ -367,7 +382,7 @@ export default function PaperWingGame({
       if (sim.spawnTimerMs <= 0) {
         const ringId = sim.nextRingId++;
         const isLate = ringId > EARLY_GATE_COUNT;
-        const radius = isLate ? lateGateRadius : earlyGateRadius;
+        const radius = getGateRadiusForIndex(ringId, earlyGateRadius, lateGateRadius);
         sim.rings.push({
           id: ringId,
           x: LOGICAL_WIDTH + 34,
@@ -577,6 +592,7 @@ export default function PaperWingGame({
 
   const isUnavailable = disabled || phase === "halted";
   const effectiveDuration = Math.min(120, Math.max(0, durationSeconds));
+  const ring4Radius = getGateRadiusForIndex(4, earlyGateRadius, lateGateRadius);
 
   return (
     <div
@@ -586,6 +602,8 @@ export default function PaperWingGame({
       data-module="paper-wing"
       data-late-gate-radius={lateGateRadius}
       data-early-gate-radius={earlyGateRadius}
+      data-ring4-radius={ring4Radius}
+      data-work-version-id={versionId || undefined}
       className={cn(
         "of-panel overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]",
         className,

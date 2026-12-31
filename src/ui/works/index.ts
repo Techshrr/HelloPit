@@ -1,9 +1,24 @@
 export {
   default as PaperWingGame,
+  getGateRadiusForIndex,
   type PaperWingExperienceInput,
   type PaperWingGameProps,
   type PaperWingManifestProps,
 } from "./PaperWingGame";
+
+export {
+  DEFAULT_MAX_CONSECUTIVE_NETWORK_FAILURES,
+  DEFAULT_RUNTIME_LEASE_MS,
+  DEFAULT_RUNTIME_POLL_INTERVAL_MS,
+  DEFAULT_RUNTIME_REQUEST_TIMEOUT_MS,
+  createRuntimeLeaseMonitor,
+  fetchRuntimeAllowanceWithSignal,
+  type RuntimeLeaseCheckResult,
+  type RuntimeLeaseHaltInfo,
+  type RuntimeLeaseMonitor,
+  type RuntimeLeaseMonitorOptions,
+  type RuntimeLeaseState,
+} from "./runtime-lease";
 
 export {
   default as TideLabSim,

@@ -6,7 +6,11 @@ import { useRouter } from "next/navigation";
 import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
 import { buttonClasses, useToast } from "@/ui/primitives";
-import { buildCodeCiteHref, codeCiteKindLabel, type CodeCiteKind } from "@/lib/code-cite";
+import {
+  buildCodeCiteDirective,
+  computeCodeCiteDigest,
+  type CodeCiteKind,
+} from "@/lib/code-cite";
 import { ExperienceCitationBar, type ExperienceSnapshot } from "@/ui/works";
 
 export interface CiteCodeEventDetail {
@@ -117,36 +121,29 @@ export function ReplyComposerClient({
         return;
       }
 
-      const lineRangeLabel =
-        detail.startLine === detail.endLine
-          ? `L${detail.startLine}`
-          : `L${detail.startLine}-L${detail.endLine}`;
       const sourceKind: CodeCiteKind = detail.sourceKind ?? "t";
       const sourceId = detail.sourceId ?? topicId;
-      const sourceLabel =
-        sourceKind === "c" && detail.floor
-          ? `#${detail.floor} 楼`
-          : codeCiteKindLabel(sourceKind);
-      const citeHref = buildCodeCiteHref({
-        topicId,
-        kind: sourceKind,
-        contentId: sourceId,
-        revision: detail.revision,
-        blockIndex: detail.blockIndex,
-        startLine: detail.startLine,
-        endLine: detail.endLine,
-      });
-      const snippetPreview = detail.snippet
-        ? detail.snippet
-            .split("\n")
-            .slice(0, 4)
-            .map((line) => `> \`${line.replaceAll("`", "\\`").slice(0, 120)}\``)
-            .join("\n")
-        : "";
-      const citationText = [
-        `> [引用${sourceLabel}代码 r${detail.revision} · 块 ${detail.blockIndex} · ${lineRangeLabel}](${citeHref})`,
-        ...(snippetPreview ? [snippetPreview] : []),
-      ].join("\n");
+      // R5.2：回复 Markdown 仅保存结构化引用指令与内容摘要，严禁拷贝原楼代码明文；
+      // 编辑器预览通过 /api/preview 实时解析高亮展示。
+      let citationText: string;
+      try {
+        citationText = buildCodeCiteDirective({
+          topicId,
+          kind: sourceKind,
+          contentId: sourceId,
+          revision: detail.revision,
+          blockIndex: detail.blockIndex,
+          startLine: detail.startLine,
+          endLine: detail.endLine,
+          ...(sourceKind === "c" && detail.floor ? { floor: detail.floor } : {}),
+          ...(detail.snippet !== undefined
+            ? { digest: computeCodeCiteDigest(detail.snippet) }
+            : {}),
+        });
+      } catch {
+        push({ tone: "danger", title: "无法生成代码引用", description: "引用参数无效，请重新选择代码行。" });
+        return;
+      }
 
       insertSeqRef.current += 1;
       setInsertRequest({ seq: insertSeqRef.current, text: citationText });
