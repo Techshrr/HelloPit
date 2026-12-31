@@ -559,7 +559,7 @@ describe("RC.4.2 R5.1 PG 集成测试：作品版本风险举报闭环（06）�
       category_id: catAId,
     });
     expect(caseRowRes.rows[0]?.resource_id).not.toBe(v2.id);
-    expect(caseRowRes.rows[0]?.resource_id).not.toBe(draftV1.workId);
+    // 注：全新空库下 works.id 与 work_versions.id 各自从 1 自增可能相等，须由 kind='report_work_version' + resource_id=draftV1.versionId 保证绑定版本而非作品
 
     // 5) 同一用户重复举报同版本幂等返回 duplicate: true 与同一 caseId
     const repV1Dup = await createReport({
