@@ -491,6 +491,7 @@ export function WorkDetailPanel({
       isHidden: () =>
         typeof document !== "undefined" && document.visibilityState === "hidden",
       onSuspend: () => {
+        setCheckingRuntime(false);
         setSuspendedForResume(true);
       },
       onResuming: (resuming) => {

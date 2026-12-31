@@ -163,8 +163,8 @@ export function createRuntimeLeaseMonitor(
 
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
-  let requestTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
-  let activeController: AbortController | null = null;
+  // 每次检查独立持有超时器。取消时立即结束等待，迟到的回调不触碰下一次检查。
+  let cancelActiveCheck: (() => void) | null = null;
 
   const clearTimers = () => {
     if (deadlineTimer !== null) {
@@ -175,23 +175,21 @@ export function createRuntimeLeaseMonitor(
       clearTimeout(pollTimer);
       pollTimer = null;
     }
-    if (requestTimeoutTimer !== null) {
-      clearTimeout(requestTimeoutTimer);
-      requestTimeoutTimer = null;
-    }
-  };
-
-  const abortInFlight = () => {
-    if (activeController !== null) {
-      const controller = activeController;
-      activeController = null;
-      controller.abort();
-    }
   };
 
   const clearRuntimeResources = () => {
     clearTimers();
-    abortInFlight();
+    cancelActiveCheck?.();
+  };
+
+  const suspend = () => {
+    // 恢复检查进行中 suspended 仍为 true，再次隐藏必须取消这次检查。
+    if (suspended && !cancelActiveCheck) return;
+    epoch += 1;
+    suspended = true;
+    deadlineAtMs = null;
+    clearRuntimeResources();
+    options.onSuspend?.();
   };
 
   const haltInternal = (info: RuntimeLeaseHaltInfo) => {
@@ -240,29 +238,41 @@ export function createRuntimeLeaseMonitor(
 
   const performCheck = (mode: "start" | "poll" | "resume", expectedEpoch: number): Promise<boolean> => {
     // 取消上一个尚未结束的校验请求，防止旧响应乱序回写
-    abortInFlight();
-    if (requestTimeoutTimer !== null) {
-      clearTimeout(requestTimeoutTimer);
-      requestTimeoutTimer = null;
-    }
-
+    cancelActiveCheck?.();
     const controller = new AbortController();
-    activeController = controller;
     let settled = false;
+    let requestTimeoutTimer: ReturnType<typeof setTimeout>;
 
     return new Promise<boolean>((resolve) => {
-      const handleFailure = (result: Extract<RuntimeLeaseCheckResult, { ok: false }>) => {
+      const cancel = () => {
         if (settled) return;
         settled = true;
-        if (activeController === controller) activeController = null;
-        if (requestTimeoutTimer !== null) {
-          clearTimeout(requestTimeoutTimer);
-          requestTimeoutTimer = null;
+        clearTimeout(requestTimeoutTimer);
+        if (cancelActiveCheck === cancel) cancelActiveCheck = null;
+        controller.abort();
+        resolve(false);
+      };
+      cancelActiveCheck = cancel;
+
+      const settleCurrent = (): boolean => {
+        if (settled) return false;
+        if (disposed || !active || epoch !== expectedEpoch || cancelActiveCheck !== cancel) {
+          cancel();
+          return false;
         }
-        if (disposed || !active || epoch !== expectedEpoch) {
-          resolve(false);
-          return;
+        // visibilitychange 可能尚在排队，不能在隐藏页提交检查结果。
+        if (isHidden()) {
+          suspend();
+          return false;
         }
+        settled = true;
+        clearTimeout(requestTimeoutTimer);
+        cancelActiveCheck = null;
+        return true;
+      };
+
+      const handleFailure = (result: Extract<RuntimeLeaseCheckResult, { ok: false }>) => {
+        if (!settleCurrent()) return;
         if (mode === "resume") {
           options.onResuming?.(false);
         }
@@ -303,17 +313,7 @@ export function createRuntimeLeaseMonitor(
       };
 
       const handleSuccess = () => {
-        if (settled) return;
-        settled = true;
-        if (activeController === controller) activeController = null;
-        if (requestTimeoutTimer !== null) {
-          clearTimeout(requestTimeoutTimer);
-          requestTimeoutTimer = null;
-        }
-        if (disposed || !active || epoch !== expectedEpoch) {
-          resolve(false);
-          return;
-        }
+        if (!settleCurrent()) return;
 
         const now = Date.now();
         // 严格防迟到续命：若已过许可上限，直接停止而不是延长
@@ -338,7 +338,6 @@ export function createRuntimeLeaseMonitor(
       };
 
       requestTimeoutTimer = setTimeout(() => {
-        requestTimeoutTimer = null;
         if (settled) return;
         controller.abort();
         handleFailure({
@@ -349,9 +348,10 @@ export function createRuntimeLeaseMonitor(
       }, requestTimeoutMs);
 
       Promise.resolve()
-        .then(() => options.check(controller.signal))
+        .then(() => (settled ? null : options.check(controller.signal)))
         .then(
           (res) => {
+            if (!res) return;
             if (res.ok) handleSuccess();
             else handleFailure(res);
           },
@@ -378,12 +378,7 @@ export function createRuntimeLeaseMonitor(
   const onVisibilityChange = (hidden: boolean) => {
     if (!active || disposed) return;
     if (hidden) {
-      if (suspended) return;
-      epoch += 1;
-      suspended = true;
-      deadlineAtMs = null;
-      clearRuntimeResources();
-      options.onSuspend?.();
+      suspend();
       return;
     }
 

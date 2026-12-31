@@ -410,7 +410,6 @@ export function SiteHeader({
             darkLogoUrl={brand.darkLogoUrl}
             iconUrl={brand.iconUrl}
             brandVersion={brand.brandVersion}
-            effectiveTheme={effectiveTheme}
             className="shrink"
           />
 

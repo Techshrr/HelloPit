@@ -14,7 +14,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { generateSecret, generateSync } from "otplib";
 import { Pool } from "pg";
 import { encryptEnvelope, hashPassword } from "../../src/lib/crypto";
@@ -663,17 +663,17 @@ test.describe.serial("R5.2 补修与 D 系列真实浏览器验收（03 / 04 / 0
     guard.assertClean("r52-04-slow-read-progress");
   });
 
-  test("05 · 运行许可：后台挂起、切前台先核验再恢复及 denied 立即停机", async ({ page }) => {
-    test.setTimeout(90_000);
-    const guard = attachErrorCollector(page);
-    await page.setViewportSize({ width: 1440, height: 900 });
-
+  async function seedRuntimeWork(titleSuffix: string): Promise<{
+    topicId: string;
+    workId: string;
+    versionId: string;
+  }> {
     const tRes = await pool.query<{ id: string }>(
       `INSERT INTO "topics"
          ("category_id", "author_id", "title", "body_md", "body_html", "kind", "status", "published_at", "reply_count", "last_floor", "last_visible_floor")
        VALUES ($1, $2, $3, '运行许可前后台验证。', '<p>运行许可前后台验证。</p>', 'discussion', 'published', now(), 0, 0, NULL)
        RETURNING "id"::text`,
-      [catId, author.id, `R52 运行许可 ${RUN_ID}`],
+      [catId, author.id, `R52 ${titleSuffix} ${RUN_ID}`],
     );
     const topicId = tRes.rows[0]!.id;
     createdTopicIds.push(topicId);
@@ -686,6 +686,7 @@ test.describe.serial("R5.2 补修与 D 系列真实浏览器验收（03 / 04 / 0
     );
     const workId = wRes.rows[0]!.id;
     createdWorkIds.push(workId);
+
     const vRes = await pool.query<{ id: string }>(
       `INSERT INTO "work_versions"
          ("work_id", "label", "tagline", "change_note", "ask", "privacy_note", "runtime_note",
@@ -697,16 +698,80 @@ test.describe.serial("R5.2 补修与 D 系列真实浏览器验收（03 / 04 / 0
        RETURNING "id"::text`,
       [workId, author.id],
     );
+    const versionId = vRes.rows[0]!.id;
     await pool.query(`UPDATE "works" SET "current_version_id" = $2 WHERE "id" = $1`, [
       workId,
-      vRes.rows[0]!.id,
+      versionId,
     ]);
+    return { topicId, workId, versionId };
+  }
 
-    let mode: "allow" | "deny" = "allow";
+  async function setDocumentVisibility(page: Page, state: "hidden" | "visible"): Promise<void> {
+    await page.evaluate((nextState) => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => nextState,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  }
+
+  test("05 · 运行许可：恢复中再隐藏、二次前台恢复、denied 停机及重新校验恢复", async ({ page }) => {
+    test.setTimeout(90_000);
+    const guard = attachErrorCollector(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const { topicId, versionId } = await seedRuntimeWork("运行许可");
+    const statusRoute = `**/api/work-versions/${versionId}/runtime-status`;
+    const panel = page.locator('[data-testid="work-detail-panel"]');
+
+    let phase: "allow" | "holdA" | "holdB" | "deny" = "allow";
     let statusCalls = 0;
-    await page.route(`**/api/work-versions/${vRes.rows[0]!.id}/runtime-status`, async (route) => {
+    let aReceived = false;
+    let bReceived = false;
+    let releaseA!: () => void;
+    let releaseB!: () => void;
+    const gateA = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    const gateB = new Promise<void>((resolve) => {
+      releaseB = resolve;
+    });
+    const failedRequests = new WeakSet<Request>();
+    const onRequestFailed = (req: Request) => {
+      failedRequests.add(req);
+    };
+    page.on("requestfailed", onRequestFailed);
+
+    await page.route(statusRoute, async (route) => {
       statusCalls += 1;
-      if (mode === "deny") {
+      if (phase === "holdA") {
+        aReceived = true;
+        await gateA;
+        if (page.isClosed() || failedRequests.has(route.request())) return;
+        await route
+          .fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: true, data: { allowed: true } }),
+          })
+          .catch(() => {});
+        return;
+      }
+      if (phase === "holdB") {
+        bReceived = true;
+        await gateB;
+        if (page.isClosed() || failedRequests.has(route.request())) return;
+        await route
+          .fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: true, data: { allowed: true } }),
+          })
+          .catch(() => {});
+        return;
+      }
+      if (phase === "deny") {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -720,44 +785,287 @@ test.describe.serial("R5.2 补修与 D 系列真实浏览器验收（03 / 04 / 0
       await route.continue();
     });
 
-    await loginViaUi(page, reader);
-    await page.goto(`${BASE_URL}/t/${topicId}`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "启动体验" }).click();
-    await expect(page.locator('[data-module="paper-wing"]')).toBeVisible({ timeout: 10_000 });
-    const callsBeforeHide = statusCalls;
+    try {
+      await loginViaUi(page, reader);
+      await page.goto(`${BASE_URL}/t/${topicId}`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "启动体验" }).click();
+      await expect(page.locator('[data-module="paper-wing"]')).toBeVisible({ timeout: 10_000 });
 
-    // 切后台暂停：组件立即停止运行态，切回前台时必须先重新请求 runtime-status；被 denied 则立即保持停止
-    const t0 = Date.now();
-    mode = "deny";
-    await page.evaluate(() => {
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        get: () => "hidden",
-      });
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await page.waitForTimeout(200);
-    await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+      // 切后台暂停：组件立即卸载
+      await setDocumentVisibility(page, "hidden");
+      await page.waitForTimeout(200);
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
 
-    await page.evaluate(() => {
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        get: () => "visible",
-      });
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await expect
-      .poll(() => statusCalls, { timeout: 8_000, intervals: [150, 300] })
-      .toBeGreaterThan(callsBeforeHide);
-    await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="work-detail-panel"]')).toContainText(
-      /管理员已实时暂停|运行许可|暂停/,
-    );
-    const resumeElapsedMs = Date.now() - t0;
-    expect(resumeElapsedMs).toBeLessThan(8_000);
-    await maybeShot(page, "r52-05-runtime-lease-denied.png");
+      // 切回前台触发恢复请求 A 并暂挂
+      const callsBeforeA = statusCalls;
+      phase = "holdA";
+      await setDocumentVisibility(page, "visible");
+      await expect
+        .poll(() => aReceived, { timeout: 5_000, intervals: [50, 100] })
+        .toBe(true);
+      expect(statusCalls).toBe(callsBeforeA + 1);
+      await expect(panel).toContainText("正在重新校验运行许可");
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+
+      // A 未返回时再次隐藏，随后放行 A，界面必须保持暂停态不得恢复挂载
+      await setDocumentVisibility(page, "hidden");
+      await page.waitForTimeout(100);
+      releaseA();
+      await page.waitForTimeout(400);
+      await expect(panel).toContainText("正在重新校验运行许可");
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+
+      // 再次回到前台：必须发起新恢复请求 B，B 挂起时仍未挂载，放行后恢复可见
+      const callsBeforeB = statusCalls;
+      phase = "holdB";
+      await setDocumentVisibility(page, "visible");
+      await expect
+        .poll(() => bReceived, { timeout: 5_000, intervals: [50, 100] })
+        .toBe(true);
+      expect(statusCalls).toBe(callsBeforeB + 1);
+      await expect(panel).toContainText("正在重新校验运行许可");
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+      releaseB();
+      await expect(page.locator('[data-module="paper-wing"]')).toBeVisible({ timeout: 8_000 });
+
+      // 再切后台 → 切前台请求 C 返回 denied：立即停机并展示「重新校验并恢复」
+      const t0 = Date.now();
+      const callsBeforeDeny = statusCalls;
+      phase = "deny";
+      await setDocumentVisibility(page, "hidden");
+      await page.waitForTimeout(200);
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+
+      await setDocumentVisibility(page, "visible");
+      await expect
+        .poll(() => statusCalls, { timeout: 8_000, intervals: [150, 300] })
+        .toBe(callsBeforeDeny + 1);
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+      await expect(panel).toContainText(/管理员已实时暂停此作品运行许可/);
+      const recoverBtn = panel.getByRole("button", { name: "重新校验并恢复" });
+      await expect(recoverBtn).toBeVisible();
+      expect(Date.now() - t0).toBeLessThan(8_000);
+      await maybeShot(page, "r52-05-runtime-lease-denied.png");
+
+      // 恢复允许后续校验为 allowed: true，点击「重新校验并恢复」成功恢复运行
+      const callsBeforeRecover = statusCalls;
+      phase = "allow";
+      await recoverBtn.click();
+      await expect
+        .poll(() => statusCalls, { timeout: 8_000, intervals: [150, 300] })
+        .toBeGreaterThan(callsBeforeRecover);
+      await expect(page.locator('[data-module="paper-wing"]')).toBeVisible({ timeout: 10_000 });
+    } finally {
+      releaseA();
+      releaseB();
+      await page.unroute(statusRoute).catch(() => {});
+      page.off("requestfailed", onRequestFailed);
+    }
 
     guard.assertClean("r52-05-runtime-lease");
+  });
+
+  test("05b · 轮询中切后台再回前台：迟到取消不影响恢复请求且 B 8 秒独立超时", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const guard = attachErrorCollector(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const { topicId, versionId } = await seedRuntimeWork("运行许可轮询竞态");
+    const statusRoute = `**/api/work-versions/${versionId}/runtime-status`;
+    const panel = page.locator('[data-testid="work-detail-panel"]');
+
+    let phase: "allow" | "holdPollA" | "holdResumeB" = "allow";
+    let statusCalls = 0;
+    let pollAReceived = false;
+    let resumeBReceived = false;
+    let tBStart = 0;
+    let releaseA!: () => void;
+    let releaseB!: () => void;
+    const gateA = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    const gateB = new Promise<void>((resolve) => {
+      releaseB = resolve;
+    });
+    const failedRequests = new WeakSet<Request>();
+    const onRequestFailed = (req: Request) => {
+      failedRequests.add(req);
+    };
+    page.on("requestfailed", onRequestFailed);
+
+    await page.route(statusRoute, async (route) => {
+      statusCalls += 1;
+      if (phase === "holdPollA") {
+        pollAReceived = true;
+        await gateA;
+        if (page.isClosed()) return;
+        await route
+          .fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: true, data: { allowed: true } }),
+          })
+          .catch(() => {});
+        return;
+      }
+      if (phase === "holdResumeB") {
+        if (!resumeBReceived) {
+          resumeBReceived = true;
+          tBStart = Date.now();
+        }
+        await gateB;
+        if (page.isClosed() || failedRequests.has(route.request())) return;
+        await route
+          .fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: true, data: { allowed: true } }),
+          })
+          .catch(() => {});
+        return;
+      }
+      await route.continue();
+    });
+
+    try {
+      await loginViaUi(page, reader);
+      await page.goto(`${BASE_URL}/t/${topicId}`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "启动体验" }).click();
+      await expect(page.locator('[data-module="paper-wing"]')).toBeVisible({ timeout: 10_000 });
+
+      // 真实等待默认 15s 周期轮询 A 触发并挂起
+      phase = "holdPollA";
+      await expect
+        .poll(() => pollAReceived, { timeout: 22_000, intervals: [200, 400] })
+        .toBe(true);
+      const callsAfterPollA = statusCalls;
+
+      // A 仍挂起时切后台，确认模块卸载后立即切回前台并挂起新恢复请求 B
+      await setDocumentVisibility(page, "hidden");
+      await page.waitForTimeout(200);
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+
+      phase = "holdResumeB";
+      await setDocumentVisibility(page, "visible");
+      await expect
+        .poll(() => resumeBReceived, { timeout: 5_000, intervals: [50, 100] })
+        .toBe(true);
+      expect(statusCalls).toBe(callsAfterPollA + 1);
+
+      // 延迟 ~200ms 后将挂起的 A 迟到释放，确认 B 仍保持等待状态
+      await page.waitForTimeout(200);
+      releaseA();
+      await page.waitForTimeout(300);
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "重新校验并恢复" })).toHaveCount(0);
+      await expect(panel).toContainText("正在重新校验运行许可");
+
+      // 在约 5.2s 处确认仍未提前超时
+      const remainingToMidCheck = Math.max(0, 5_200 - (Date.now() - tBStart));
+      if (remainingToMidCheck > 0) {
+        await page.waitForTimeout(remainingToMidCheck);
+      }
+      await expect(panel.getByRole("button", { name: "重新校验并恢复" })).toHaveCount(0);
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+
+      // 保持 B 永不放行直至 8s 独立超时触发
+      const recoverBtn = panel.getByRole("button", { name: "重新校验并恢复" });
+      await expect(recoverBtn).toBeVisible({ timeout: 9_000 });
+      const timeoutElapsedMs = Date.now() - tBStart;
+      await expect(page.locator('[data-module="paper-wing"]')).toHaveCount(0);
+      await expect(panel).toContainText(/超时/);
+      expect(
+        timeoutElapsedMs,
+        `恢复请求 B 应独立 8 秒超时，实际耗时 ${timeoutElapsedMs}ms`,
+      ).toBeGreaterThanOrEqual(7_500);
+      expect(
+        timeoutElapsedMs,
+        `恢复请求 B 应独立 8 秒超时，实际耗时 ${timeoutElapsedMs}ms`,
+      ).toBeLessThanOrEqual(13_500);
+      await maybeShot(page, "r52-05b-runtime-resume-timeout.png");
+    } finally {
+      releaseA();
+      releaseB();
+      await page.unroute(statusRoute).catch(() => {});
+      page.off("requestfailed", onRequestFailed);
+    }
+
+    guard.assertClean("r52-05b-runtime-resume-timeout");
+  });
+
+  test("05c · 深色模式品牌横标 CSS 即时切换核验", async ({ page }) => {
+    test.setTimeout(30_000);
+    const guard = attachErrorCollector(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+    await dismissCookieBanner(page);
+
+    const header = page.locator("header").first();
+    const darkSwitch = page.getByRole("button", { name: "切换为深色主题" });
+    if (!(await darkSwitch.isVisible({ timeout: 500 }).catch(() => false))) {
+      await page.getByRole("button", { name: "切换为浅色主题" }).click();
+      await page.waitForTimeout(150);
+    }
+
+    const darkLogoCount = await header.locator('[data-brand-logo="dark"]').count();
+    const lightLogoCount = await header.locator('[data-brand-logo="light"]').count();
+    const lightFallbackCount = await header.locator('[data-brand-light-fallback="true"]').count();
+    if (darkLogoCount > 0 && lightLogoCount === 0 && lightFallbackCount > 0) {
+      await expect(header.locator('[data-brand-light-fallback="true"]').first()).toBeVisible();
+    }
+
+    await page.getByRole("button", { name: "切换为深色主题" }).click();
+
+    const logoState = await page.evaluate(() => {
+      const hdr = document.querySelector("header");
+      const light = hdr?.querySelector('[data-brand-logo="light"]') as HTMLImageElement | null;
+      const dark = hdr?.querySelector('[data-brand-logo="dark"]') as HTMLImageElement | null;
+      const lightFallback = hdr?.querySelector(
+        '[data-brand-light-fallback="true"]',
+      ) as HTMLElement | null;
+      return {
+        theme: document.documentElement.dataset.theme ?? "",
+        hasLight: Boolean(light),
+        lightDisplay: light ? getComputedStyle(light).display : "",
+        hasDark: Boolean(dark),
+        darkDisplay: dark ? getComputedStyle(dark).display : "",
+        darkNaturalWidth: dark?.naturalWidth ?? 0,
+        hasLightFallback: Boolean(lightFallback),
+        lightFallbackDisplay: lightFallback ? getComputedStyle(lightFallback).display : "",
+      };
+    });
+    expect(logoState.theme).toBe("dark");
+
+    if (darkLogoCount > 0) {
+      if (logoState.hasLight) {
+        expect(logoState.lightDisplay).toBe("none");
+      } else if (logoState.hasLightFallback) {
+        expect(logoState.lightFallbackDisplay).toBe("none");
+      }
+      expect(logoState.hasDark).toBe(true);
+      expect(logoState.darkDisplay).toBe("block");
+      expect(logoState.darkNaturalWidth).toBeGreaterThan(0);
+    } else {
+      if (logoState.hasLight) {
+        expect(logoState.lightDisplay).toBe("none");
+      }
+      await expect(
+        header
+          .locator(
+            '[data-brand-mark="default"], [data-brand-dark-fallback="true"], [data-brand-text-mode="true"]',
+          )
+          .first(),
+      ).toBeVisible();
+      const brandName = header.locator('[data-brand-name="true"]').first();
+      await expect(brandName).toBeVisible();
+      expect((await brandName.innerText()).trim().length).toBeGreaterThan(0);
+    }
+
+    await page.getByRole("button", { name: "切换为浅色主题" }).click();
+    guard.assertClean("r52-05c-brand-dark-logo");
   });
 
   test("06 · D10 / D11（模拟合成事件） / D12 / D13 / D15 真实浏览器验证", async ({ page }) => {

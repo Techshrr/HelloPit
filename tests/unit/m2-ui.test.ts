@@ -272,6 +272,46 @@ describe("M2-01 SiteBrand 长站名、无图标回退、深色回退与版本参
     expect(withAssetVersion("/icon-192.png", 5)).toBe("/icon-192.png?v=5");
     expect(withAssetVersion("/icon-192.png?foo=1", 5)).toBe("/icon-192.png?foo=1&v=5");
   });
+
+  it("省略 effectiveTheme 且双横标同时配置时输出 eager 的浅/深 CSS 瞬切节点", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SiteBrand, {
+        name: "山野同行",
+        logoUrl: "/api/uploads/10",
+        darkLogoUrl: "/api/uploads/11",
+        brandVersion: 8,
+      }),
+    );
+    const lightImg = html.match(/<img[^>]*data-brand-logo="light"[^>]*>/);
+    const darkImg = html.match(/<img[^>]*data-brand-logo="dark"[^>]*>/);
+    expect(lightImg).not.toBeNull();
+    expect(darkImg).not.toBeNull();
+    expect(lightImg![0]).toContain('src="/api/uploads/10?v=8"');
+    expect(lightImg![0]).toContain('loading="eager"');
+    expect(lightImg![0]).toContain("[html[data-theme=dark]_&amp;]:hidden");
+    expect(darkImg![0]).toContain('src="/api/uploads/11?v=8"');
+    expect(darkImg![0]).toContain('loading="eager"');
+    expect(darkImg![0]).toMatch(/class="(?:[^"]*\s)?hidden(?:\s[^"]*)?"/);
+    expect(darkImg![0]).toContain("[html[data-theme=dark]_&amp;]:block");
+  });
+
+  it("省略 effectiveTheme 且仅配置 darkLogoUrl 时浅色模式渲染 fallback 与深色横标", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SiteBrand, {
+        name: "山野同行",
+        logoUrl: null,
+        darkLogoUrl: "/api/uploads/12",
+        brandVersion: 9,
+      }),
+    );
+    expect(html).toContain('data-brand-light-fallback="true"');
+    expect(html).toContain("[html[data-theme=dark]_&amp;]:hidden");
+    expect(html).toContain('data-brand-logo="dark"');
+    expect(html).toContain('src="/api/uploads/12?v=9"');
+    expect(html).toContain('loading="eager"');
+    expect(html).not.toContain('data-brand-logo="light"');
+    expect(html).not.toContain('data-brand-dark-fallback="true"');
+  });
 });
 
 describe("M2-01/M2-02 RoleTag 楼主与版主无障碍与双身份分离", () => {

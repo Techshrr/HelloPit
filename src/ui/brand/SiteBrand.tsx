@@ -144,16 +144,22 @@ export function SiteBrand({
       {effectiveTheme === "dark" && canShowDarkLogo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          key="dark-logo"
+          data-brand-logo="dark"
           src={resolvedDarkLogo!}
           alt={safeName}
+          loading="eager"
           onError={() => setFailedDarkLogoUrl(resolvedDarkLogo)}
           className={customLogoImgClass}
         />
       ) : effectiveTheme === "light" && canShowLightLogo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          key="light-logo"
+          data-brand-logo="light"
           src={resolvedLogo!}
           alt={safeName}
+          loading="eager"
           onError={() => setFailedLogoUrl(resolvedLogo)}
           className={customLogoImgClass}
         />
@@ -162,17 +168,31 @@ export function SiteBrand({
           {canShowLightLogo ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
+              key="light-logo"
+              data-brand-logo="light"
               src={resolvedLogo!}
               alt={safeName}
+              loading="eager"
               onError={() => setFailedLogoUrl(resolvedLogo)}
               className={cn(customLogoImgClass, "[html[data-theme=dark]_&]:hidden")}
             />
-          ) : null}
+          ) : (
+            <span
+              data-brand-light-fallback="true"
+              className="inline-flex min-w-0 items-center gap-2 [html[data-theme=dark]_&]:hidden"
+            >
+              {renderMark()}
+              {renderText()}
+            </span>
+          )}
           {canShowDarkLogo ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
+              key="dark-logo"
+              data-brand-logo="dark"
               src={resolvedDarkLogo!}
               alt={safeName}
+              loading="eager"
               onError={() => setFailedDarkLogoUrl(resolvedDarkLogo)}
               className={cn("hidden", customLogoImgClass, "[html[data-theme=dark]_&]:block")}
             />

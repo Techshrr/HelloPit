@@ -1507,6 +1507,31 @@ test.describe.serial("R5.1 登录态真实浏览器业务闭环（01–08 & 09.2
       await tl14.getByLabel("复测说明").fill("v1.4 体验流畅，已明显改善。");
       await tl14.getByRole("button", { name: "确认已改善" }).click();
       await expect(tl14).toContainText("已改善", { timeout: 15_000 });
+
+      // R5.2.1 补证：v1.4 发布后，成员再次从 /notifications 真实点击旧版 v1.3 发布通知，仍须打开并运行 v1.3（92px）
+      await memberPage.goto(`${BASE_URL}/notifications`, { waitUntil: "networkidle" });
+      const pubNotifV13Again = memberPage
+        .locator("article", { hasText: `纸翼飞行草稿保真 ${RUN_ID}` })
+        .filter({ hasText: "v1.3" })
+        .filter({ hasNotText: "v1.4" })
+        .first();
+      await expect(pubNotifV13Again).toBeVisible({ timeout: 15_000 });
+      await pubNotifV13Again
+        .getByRole("link", { name: new RegExp(`纸翼飞行草稿保真 ${RUN_ID}`) })
+        .click();
+      await memberPage.waitForURL(
+        new RegExp(`/t/${paperWingTopicId}\\?versionId=${paperWingV13Id}`),
+        { timeout: 15_000 },
+      );
+      const panelV13Again = memberPage.locator('[data-testid="work-detail-panel"]');
+      await expect(panelV13Again).toHaveAttribute("data-active-version-id", paperWingV13Id);
+      await expect(panelV13Again).toHaveAttribute("data-active-version-label", "v1.3");
+      await memberPage.getByRole("button", { name: "启动体验" }).click();
+      const pw13Again = memberPage.locator('[data-module="paper-wing"]');
+      await expect(pw13Again).toBeVisible({ timeout: 10_000 });
+      await expect(pw13Again).toHaveAttribute("data-late-gate-radius", "92");
+      await expect(pw13Again).toHaveAttribute("data-ring4-radius", "92");
+      await expect(pw13Again).toHaveAttribute("data-work-version-id", paperWingV13Id);
     } finally {
       await admin2Ctx.close();
       await memberCtx.close();

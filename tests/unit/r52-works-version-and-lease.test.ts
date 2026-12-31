@@ -162,6 +162,80 @@ describe("R5.2 05：运行许可独立 deadline、超时取消、epoch 防迟到
     vi.useRealTimers();
   });
 
+  it("恢复请求未完成时再次隐藏，即便旧请求成功也要等待下一次前台校验", async () => {
+    const first = createDeferred<RuntimeLeaseCheckResult>();
+    const second = createDeferred<RuntimeLeaseCheckResult>();
+    const signals: AbortSignal[] = [];
+    const onVerified = vi.fn();
+    const monitor = createRuntimeLeaseMonitor({
+      check: (signal) => {
+        signals.push(signal);
+        return signals.length === 1 ? first.promise : second.promise;
+      },
+      onHalt: vi.fn(),
+      onVerified,
+    });
+    try {
+      await monitor.start({ verifiedNow: true });
+      monitor.onVisibilityChange(true);
+      monitor.onVisibilityChange(false);
+      await flushMicrotasks();
+      monitor.onVisibilityChange(true);
+      first.resolve({ ok: true });
+      await flushMicrotasks();
+      expect(monitor.getState().suspended).toBe(true);
+      expect(monitor.getState().deadlineAtMs).toBeNull();
+      expect(signals[0]?.aborted).toBe(true);
+      expect(onVerified).toHaveBeenCalledTimes(1);
+      monitor.onVisibilityChange(false);
+      await flushMicrotasks();
+      expect(signals).toHaveLength(2);
+      expect(monitor.getState().suspended).toBe(true);
+      second.resolve({ ok: true });
+      await flushMicrotasks();
+      expect(onVerified).toHaveBeenCalledTimes(2);
+      expect(monitor.getState().suspended).toBe(false);
+    } finally {
+      monitor.dispose();
+    }
+  });
+
+  it("已取消的轮询迟到返回，不得清除恢复请求自己的八秒超时", async () => {
+    const poll = createDeferred<RuntimeLeaseCheckResult>();
+    const resume = createDeferred<RuntimeLeaseCheckResult>();
+    const signals: AbortSignal[] = [];
+    const onHalt = vi.fn();
+    const monitor = createRuntimeLeaseMonitor({
+      check: (signal) => {
+        signals.push(signal);
+        return signals.length === 1 ? poll.promise : resume.promise;
+      },
+      onHalt,
+    });
+    try {
+      await monitor.start({ verifiedNow: true });
+      await vi.advanceTimersByTimeAsync(15_000);
+      monitor.onVisibilityChange(true);
+      monitor.onVisibilityChange(false);
+      await flushMicrotasks();
+      expect(signals).toHaveLength(2);
+      expect(signals[0]?.aborted).toBe(true);
+      poll.resolve({ ok: false, kind: "network", reason: "上一次请求已取消" });
+      await flushMicrotasks();
+      await vi.advanceTimersByTimeAsync(7_999);
+      expect(onHalt).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signals[1]?.aborted).toBe(true);
+      expect(onHalt).toHaveBeenCalledTimes(1);
+      expect(monitor.getState().active).toBe(false);
+      resume.resolve({ ok: true });
+      await flushMicrotasks();
+      expect(monitor.getState().active).toBe(false);
+    } finally {
+      monitor.dispose();
+    }
+  });
+
   it("默认 45s 截止前保持运行，恰好 45s 立即停止（即使请求一直挂起且单次超时被设长）", async () => {
     const signals: AbortSignal[] = [];
     const onHalt = vi.fn();
