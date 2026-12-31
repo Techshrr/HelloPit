@@ -203,4 +203,4 @@
   验收 Q069 · 执行 extended.csv、roles-draw.csv 全部检查与真实浏览器验证。逐条有证据，未测不能报通过。（RC.3.15 已修复领奖身份误判、完成独立 Worker 自动开奖 11 项闭环及 `code`/`badge`/`physical` 三类奖品覆盖核验，并将 `12b` 纳入 `rc2-user-journeys` 17/17 持续回归，详见 `docs/RC3.15-FINAL-CHECK.md`）
 
 - [x] **M8-04 发布评审与移交** · `ops、qa、STATUS.md`  
-  验收 Q054 · 复核风险、版本、许可、主体、备份和缺口。列出可发布范围与未验项，不执行生产发布。（RC.3.15 最终定向核验见 `docs/RC3.15-FINAL-CHECK.md`；RC.4.1 独立复审整改、真实 6 类附件 + 7/7 配置隔离恢复演练、公网三引擎与 25 张脱敏截图详见 `docs/RC4.1-HARDENING-REPORT.md`；RC.4.2 R5 讨论先行、Markdown 引擎、互动作品与安全体系、公网三引擎 21/21 及 33 张改前/改后脱敏截图详见 `docs/R5-FINAL-DELIVERY.md` 与 `artifacts/rc42-r5/README.md`）
+  验收 Q054 · 复核风险、版本、许可、主体、备份和缺口。列出可发布范围与未验项，不执行生产发布。（RC.3.15 最终定向核验见 `docs/RC3.15-FINAL-CHECK.md`；RC.4.1 独立复审整改、真实 6 类附件 + 7/7 配置隔离恢复演练、公网三引擎与 25 张脱敏截图详见 `docs/RC4.1-HARDENING-REPORT.md`；RC.4.2 R5 讨论先行、Markdown 引擎、互动作品与安全体系、公网三引擎 21/21 及 33 张改前/改后脱敏截图详见 `docs/R5-FINAL-DELIVERY.md` 与 `artifacts/rc42-r5/README.md`；RC.4.2 R5.1 独立复核补修 01–09 + 5 项新捕获生产缺陷、三引擎登录态 7/7、Actions #20 4/4、测试机部署 `2f5d284` 及 14 张脱敏截图详见 `docs/R5.1-REMEDIATION-REPORT.md` 与 `artifacts/rc42-r51/README.md`）

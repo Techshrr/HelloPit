@@ -537,3 +537,20 @@
 - **截图与报告**：`artifacts/rc42-r5/` 共 33 张脱敏截图（7 改前 + 26 改后，全部 `overflow=0` 且逐张 `read_file` 人工复核）；已定稿 `docs/R5-FINAL-DELIVERY.md`、`docs/R5-MARKDOWN-SUPPORT-MATRIX.md`、`docs/R5-WORKS-SECURITY-REPORT.md`、`docs/R5-FEATURE-PARITY-MATRIX.md` 与 `artifacts/rc42-r5/README.md`。
 - **精准清理核验**：`users_cnt=1`（原站长零触碰）、`topics_cnt=0`、`comments_cnt=0`、`works_cnt=0`、`work_versions_cnt=0`、`assets_cnt=3`、`temp_sessions_cnt=0`。
 - **待外部联调（PENDING）**：真实 ClamAV (`clamd`) 与病毒库验收、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、外部 URL 信誉服务、授权镜像仓库与持续异机 WAL 备份、`legal/operator.json` 运营主体签署。
+
+
+## 2026-12-31 22:25 +08:00 · RC.4.2 R5.1 独立复核补修、远端 CI 4/4、实机滚动部署与归档完成
+- **分支 / 提交链**：`feat/rc42-play`（基线 `79948ab` → 候选 `c9de947` → 最终部署候选 **`2f5d2847aa006bea516275c62425f7493545477b`**；**未合并 `main`、未强推、未发 Release、未开放公网注册**）。
+- **纠正 R5 过度概括结论**：保留全部 R5 历史记录，并在 `docs/R5.1-REMEDIATION-REPORT.md` 中纠正 R5 关于跨楼层引用、全页锚点、超长回复续读、作者新版与反馈复测 UI、清空体验撤引用、版本风险举报、外部离站安全及三引擎登录态闭环已全通的过度概括表述。
+- **核心补修（01–09 + 5 项联测新捕获生产缺陷）**：
+  - 01–08：新增 `src/lib/code-cite.ts`、`src/ui/works/WorkVersionDialog.tsx`、幂等 `ensureHtmlAnchorScope`、超长回复自适应 `TopicReadTracker`、宽松草稿 schema、`resolveReportTarget("work_version")` 公开态校验、版本绑定 `/jump/<ref>` 与受控模块 fail-closed、排序栏去溢出（`45/45`）、`/works`/`/discover` 去重与 `/samples` 用户视角文案。
+  - 新捕获并修复的 5 项生产缺陷：① `authorize.ts` `mod:access` 跨区版主越权；② `MarkdownEditor.tsx` 提交后 2s 残余草稿引发 `409`；③ SPA 登录/MFA/One Tap/退出漏调 `clearCsrfCache()` 引发首写 `403`；④ `WorkDetailPanel.tsx` 将 `external_web` 误纳入 `canRun`/`workRuntimeEnabled` 导致已过审外部作品永久无入口；⑤ `proxy.ts`/`(exit)/layout.tsx` 对 `/jump/[ref]` HTML 下发 `no-referrer` 导致表单 `Origin: null` 403（已改 `same-origin`，保留 `/continue` 303 `no-referrer`）。
+  - 修正 Actions #19 空库主键碰撞测试断言（`tests/integration/r51-works-security-and-reports.test.ts:562`）。
+- **验证结果**：
+  - 本地门禁：`verify:contracts`（196/229）、`typecheck` 0 错、`lint` 0 错、`test` 28/28 (243/243)、`test:integration` 24/24 (112/112)、三目标构建全过。
+  - 本地三引擎 `r51-authenticated-journeys.spec.ts`（同一脚本）：WebKit **7/7**（6.5m）、Chromium **7/7**（2.3m）、Firefox **7/7**（3.0m），均 `exit 0` 且 `r51_left=0`；本地三引擎 `r5-acceptance.spec.ts`：**21/21 PASS**。
+  - 远端 CI **[Actions #20](https://github.com/Techshrr/HelloPit/actions/runs/52977041712)**（`2f5d284`）：**4/4 `completed / success`**（含 Phase 3 R5.1 Authenticated E2E 1m57s）。
+  - 测试机 `https://www.hellopit.com`（`hellopit-staging`，零 DB 迁移）：已打 `rollback-r5` 标签并串行更新 `web` (`sha256:62f6b33c...`) 与 `worker` (`sha256:5564506a...`)，7/7 `Up (healthy)`、`healthz=200` / `readyz=200`、DB `users=1, topics=0, works=0, assets=3`、磁盘 `19G/30G (68%, 9.2G 可用)`、可用内存 `5.9Gi`。
+  - 公网只读复验：`r5-acceptance.spec.ts` 首轮 20/21（Chromium `A8` 瞬时 `width=0`，重跑 `1/1 PASS 5.2s`）；排序栏 `45/45`、`/works` `/discover` 各 1 处官方示例入口、`/samples` 用户视角、`/register` 200 受控关闭、6 视口零横向溢出。
+- **截图与归档**：`artifacts/rc42-r51/` 共 14 张脱敏截图（已逐张 `read_file` 复核）与 `README.md`，详报见 `docs/R5.1-REMEDIATION-REPORT.md`；`legal/operator.json` 保持全 `null`。
+- **待外部联调（PENDING）**：真实 ClamAV、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、URL 信誉服务、授权镜像仓库、持续异机 WAL 备份与运营主体签署。
