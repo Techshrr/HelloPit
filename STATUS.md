@@ -554,3 +554,22 @@
   - 公网只读复验：`r5-acceptance.spec.ts` 首轮 20/21（Chromium `A8` 瞬时 `width=0`，重跑 `1/1 PASS 5.2s`）；排序栏 `45/45`、`/works` `/discover` 各 1 处官方示例入口、`/samples` 用户视角、`/register` 200 受控关闭、6 视口零横向溢出。
 - **截图与归档**：`artifacts/rc42-r51/` 共 14 张脱敏截图（已逐张 `read_file` 复核）与 `README.md`，详报见 `docs/R5.1-REMEDIATION-REPORT.md`；`legal/operator.json` 保持全 `null`。
 - **待外部联调（PENDING）**：真实 ClamAV、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、URL 信誉服务、授权镜像仓库、持续异机 WAL 备份与运营主体签署。
+
+
+## 2026-12-31 18:03Z（+08:00 2027-01-01 02:03）· RC.4.2 R5.2 复核补修、全量三引擎 54/54、CI #22 4/4 与实机滚动部署完成
+- **分支 / 提交链**：`feat/rc42-play`（基线 `962430a` → 部署候选 **`832992bca170a75a6744e6828b245569a5a8d755`** → 文档与截图归档提交；**未合并 `main`、未强推、未发 Release、未开放公网注册**）。
+- **核心补修（01–06 + `r52-verifier` 审查修复 + 集成测试捕获真实缺陷）**：
+  - **01**：新增 `src/lib/work-version-link.ts`，通知/时间线/后台与版主台统一 `?versionId=`，兼容旧 `?version=` 并禁猜纯数字歧义，`unavailable`/`ambiguous` 禁套用当前版动作，`pushState` 保留 `history.state` + `popstate`，举报弹窗冻结目标。
+  - **02**：停止拷贝原楼明文进回复 Markdown；`src/lib/code-cite.ts` + `render.ts` 输出带 32 位 SHA-256 摘要的结构化指令与占位 `blockquote.of-code-cite-ref`；新增 `src/modules/community-read/code-cite-resolve.ts` 实时批量按权限/跨帖/屏蔽/摘要解析；摘要/通知/悬浮预览/搜索均剥离指令；**并修复 `moderateCommentVisibility` 递增 `version` 导致隐藏→恢复误判 `stale` 的真实缺陷**（带摘要指令以 128-bit SHA-256 为准，无摘要仍严卡 `version`）；新增只读脚本 `scripts/audit-legacy-code-cites.ts`。
+  - **03**：`submitWorkVersion` 同事务精确替换 `feedback_releases`（区分 `undefined` 与 `[]`），`WorkVersionDialog` 重试始终显式传 `feedbackIds`。
+  - **04**：新增 `src/ui/forum/read-progress-controller.ts` 接入 `TopicReadTracker.tsx`（慢请求后自动补发、指数退避 ≤3 次、`generation` 丢弃旧响应、无条件 keepalive）。
+  - **05**：新增 `src/ui/works/runtime-lease.ts` 接入 `WorkDetailPanel.tsx`（独立 45s Deadline + 8s `AbortController` + `epoch` 防迟到续命 + `denied` 即停 + 前后台切换先核验再恢复）。
+  - **06**：`PaperWingGame.tsx` 导出 `getGateRadiusForIndex` + `data-ring4-radius`/`data-work-version-id`；`r51` 真实点击 `/notifications` 打开 v1.3、滑杆调至 `100`、`features.works=false` `try...finally` 核心流程验证（含 `GiveawayEntryCard` 显式报名）；新增 `tests/e2e/r52-remediation.spec.ts` 覆盖 `03/04/05/D10–D15`（`D11` 明确分列脚本模拟与真实 OS IME）；`.github/workflows/ci.yml` Phase 3 接入 `r52` 并以临时库 `TRUNCATE rate_windows` 隔离防 429。
+- **验证与部署结果**：
+  - 本地门禁：`verify:contracts`（196/229）、`typecheck`/`lint` 0 错、`test` **31/31 (269)**、`test:integration` **26/26 (118)**、三目标构建全过。
+  - 本地三引擎 E2E：**54/54 PASS**（Chromium/Firefox/WebKit 各自的 `r5-acceptance` 7/7 + `r52` 4/4 + `r51` 7/7 全过，零跳过、最终库 `r51_left=0, r52_left=0, topics_total=0`）。
+  - 远端 CI **[Actions #22](https://github.com/Techshrr/HelloPit/actions/runs/53007339619)**（`832992b`）：**4/4 `completed / success`**（Phase 3 2m47s）。
+  - 测试机 `https://www.hellopit.com`（零 DB 迁移）：保留 `rollback-r5` 并打 `rollback-r51`，滚动更新 `web` (`sha256:57445135...`) 与 `worker` (`sha256:bda32bf5...`)，7/7 `Up (healthy)`、`healthz=200`/`readyz=200`、磁盘 `20G/30G (71%, 8.3G 可用)`、可用内存 `5.9Gi`、DB `users=1, topics=0, works=0, assets=3, legacy_cite_hits=0`。
+  - 公网三引擎非破坏性 `r5-acceptance.spec.ts` (`R5_REQUIRE_SAMPLES=1`)：**21/21 PASS**（2.9m，首轮无重跑；排序栏 `45/45`、390px 溢出 `0`）。
+- **归档与备注**：`artifacts/rc42-r52/` 共 12 张脱敏截图（全部 `read_file` 复核；注记深色实站横标为深墨色素材待后台补传浅色 `darkLogoUrl`）；详报见 `docs/R5.2-REMEDIATION-REPORT.md`；`legal/operator.json` 全 `null`，`features.workImageUpload=false`。
+- **PENDING**：真实 ClamAV、URL 信誉、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、授权升级仓库、持续异机 WAL 备份、运营主体签署、真实 OS IME 人工抽检。
