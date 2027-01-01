@@ -34,6 +34,7 @@ export const RESERVED_CONSUMER_GROUPS = [
   "giveaway",
   "privacy",
   "cleanup",
+  "work_media",
 ] as const;
 
 export type ReservedConsumerGroup = (typeof RESERVED_CONSUMER_GROUPS)[number];

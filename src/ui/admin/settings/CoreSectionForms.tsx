@@ -413,7 +413,7 @@ export function SeedSectionForm({
 const FEATURE_GROUPS: ReadonlyArray<{
   title: string;
   description: string;
-  items: ReadonlyArray<{ key: keyof FeaturesSection; label: string; desc: string }>;
+  items: ReadonlyArray<{ key: keyof FeaturesSection; label: string; desc: string; note?: string }>;
 }> = [
   {
     title: "身份与登录",
@@ -455,6 +455,23 @@ const FEATURE_GROUPS: ReadonlyArray<{
       { key: "physicalPrizes", label: "允许实物奖品", desc: "开放实物类奖品及私密收件信息履约流程" },
     ],
   },
+  {
+    title: "互动作品扩展",
+    description: "控制互动作品展区、投稿审核、受控模块运行、精选展位与作品图片安全上传。",
+    items: [
+      { key: "works", label: "互动作品总开关", desc: "关闭后隐藏前台作品与发现入口，历史记录保持只读" },
+      { key: "workSubmissions", label: "允许会员提交作品", desc: "允许登录成员提交作品草稿及新版本进入审核队列" },
+      { key: "workRuntime", label: "允许站内受控模块运行", desc: "启用维护者审过源码与依赖的 4 个固定模块" },
+      { key: "workFeatured", label: "发现页精选展位", desc: "在发现页展示由管理员显式设置的精选作品" },
+      { key: "workSampleGallery", label: "官方体验示例页", desc: "展示官方内置模块体验示例，不含虚构用户或数据" },
+      {
+        key: "workImageUpload",
+        label: "作品图片安全上传",
+        desc: "新上传静态图先隔离、查毒、重编码并经人工复核后展示派生副本",
+        note: "需独立 ClamAV 扫描服务且病毒库龄 ≤ 48 小时；未配置扫描服务时保持关闭并支持纯文字演示与官方模块。",
+      },
+    ],
+  },
 ];
 
 export function FeaturesSectionForm({
@@ -475,14 +492,20 @@ export function FeaturesSectionForm({
         >
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {group.items.map((item) => (
-              <ToggleSwitchRow
-                key={item.key}
-                id={`feat-${item.key}`}
-                label={item.label}
-                description={item.desc}
-                checked={value[item.key]}
-                onChange={(checked) => onChange({ ...value, [item.key]: checked })}
-              />
+              <div key={item.key} className="space-y-1.5">
+                <ToggleSwitchRow
+                  id={`feat-${item.key}`}
+                  label={item.label}
+                  description={item.desc}
+                  checked={value[item.key]}
+                  onChange={(checked) => onChange({ ...value, [item.key]: checked })}
+                />
+                {item.note ? (
+                  <p className="m-0 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-[12px] leading-5 text-[var(--warn-text)]">
+                    {item.note}
+                  </p>
+                ) : null}
+              </div>
             ))}
           </div>
         </SectionGroup>

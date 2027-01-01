@@ -12,6 +12,8 @@ import { listActiveDomainRules, recordLinkTotal } from "./rules";
 
 export const LEGACY_REF_TTL_MS = 10 * 60 * 1000; // 10 分钟
 export const OUTBOUND_CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 分钟
+export const WORK_OUTBOUND_NOTICE =
+  "该链接来自作品版本，本站未进行外部信誉检测。离开本站后目标内容可能变化，请自行判断风险。";
 const OUTBOUND_REF_BYTES = 24; // 192 位随机引用 (> 128 位)
 
 export interface OutboundPageViewModel {
@@ -22,6 +24,7 @@ export interface OutboundPageViewModel {
   backHref: string;
   backLabel: string;
   sourceUnavailableMessage?: string;
+  workNotice?: string;
   urlDigest?: string;
 }
 
@@ -117,6 +120,134 @@ export async function createTemporaryOutboundRef(params: {
 }
 
 /**
+ * 为作品版本（source_type = 'work_version'）幂等查找或创建加密密封外链引用：
+ * - 若该版本已存在指向相同规范 URL 的 active 引用，直接复用；
+ * - 若目标 URL 已变更（或历史密文不可解），先撤回旧 ref（state = 'revoked'）再签发新 ref；
+ * - 有效期不写死 expires_at，而是在打开确认页与最终确认瞬间实时核验作品/域名/版本/7 天复核态。
+ */
+export async function ensureWorkVersionOutboundRef(params: {
+  versionId: string;
+  rawUrl: string;
+  origin: string;
+  db?: DbQueryable;
+  now?: Date;
+}): Promise<{
+  ref: string;
+  hostAscii: string;
+  reused: boolean;
+}> {
+  const now = params.now ?? new Date();
+
+  const runWithDb = async (db: DbQueryable, useAdvisoryLock: boolean) => {
+    const { rules } = await listActiveDomainRules(db, now);
+    const classification = classifyOutbound(params.rawUrl, {
+      origin: params.origin,
+      rules,
+      now,
+    });
+
+    if (classification.decision === "invalid" || classification.decision === "internal") {
+      throw new AppError("VALIDATION_ERROR", {
+        message: classification.reason,
+        details: { reasonCode: classification.reasonCode },
+      });
+    }
+    if (classification.decision === "deny" || !classification.normalizedUrl || !classification.hostAscii) {
+      throw new AppError("OUTBOUND_BLOCKED", {
+        message: classification.reason,
+        details: { reasonCode: classification.reasonCode },
+      });
+    }
+
+    const normalizedUrl = classification.normalizedUrl;
+    const hostAscii = classification.hostAscii;
+
+    if (useAdvisoryLock) {
+      await db.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+        [`outbound_work_version:${params.versionId}`],
+      );
+    }
+
+    const existingRes = await db.query<{
+      id: string;
+      ref: string;
+      sealed_url: string;
+      host_ascii: string;
+    }>(
+      `SELECT "id"::text, "ref", "sealed_url", "host_ascii"
+       FROM "outbound_links"
+       WHERE "source_type" = 'work_version'
+         AND "source_id" = $1
+         AND "state" = 'active'
+       ORDER BY "id" DESC`,
+      [params.versionId],
+    );
+
+    const latest = existingRes.rows[0];
+    if (latest) {
+      let decoded: string | null = null;
+      try {
+        decoded = decryptEnvelope(latest.sealed_url, `outbound_link:${latest.ref}`);
+      } catch {
+        decoded = null;
+      }
+      if (decoded === normalizedUrl) {
+        if (existingRes.rows.length > 1) {
+          const redundantIds = existingRes.rows.slice(1).map((r) => r.id);
+          await db.query(
+            `UPDATE "outbound_links"
+             SET "state" = 'revoked', "version" = "version" + 1, "updated_at" = $2
+             WHERE "id" = ANY($1::bigint[])`,
+            [redundantIds, now],
+          );
+        }
+        return { ref: latest.ref, hostAscii: latest.host_ascii, reused: true };
+      }
+
+      // 目标 URL 变更或密文失效：先撤回全部旧 active 引用，绝不保留旧跳链
+      await db.query(
+        `UPDATE "outbound_links"
+         SET "state" = 'revoked', "version" = "version" + 1, "updated_at" = $2
+         WHERE "source_type" = 'work_version'
+           AND "source_id" = $1
+           AND "state" = 'active'`,
+        [params.versionId, now],
+      );
+    }
+
+    const ref = crypto.randomBytes(OUTBOUND_REF_BYTES).toString("base64url");
+    const sealedUrl = encryptEnvelope(normalizedUrl, `outbound_link:${ref}`).envelope;
+
+    await db.query(
+      `INSERT INTO "outbound_links"
+         ("ref", "source_type", "source_id", "source_version", "sealed_url", "host_ascii", "expires_at", "state", "created_at", "updated_at")
+       VALUES ($1, 'work_version', $2, NULL, $3, $4, NULL, 'active', $5, $5)`,
+      [ref, params.versionId, sealedUrl, hostAscii, now],
+    );
+
+    return { ref, hostAscii, reused: false };
+  };
+
+  if (params.db) {
+    return runWithDb(params.db, false);
+  }
+
+  const client = await getAppPool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await runWithDb(client, true);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
  * 复核引用来源的实时可见性与版本（X030 / X031）。
  * 返回来源返回路径；若来源已删、隐藏、私有或版本已变更，返回 available: false。
  */
@@ -128,11 +259,14 @@ async function checkOutboundSourceVisibility(
     source_id: string | null;
     source_version: string | null;
   },
+  origin: string,
+  now: Date,
 ): Promise<{
   available: boolean;
   backHref: string;
   backLabel: string;
   categoryId: string | null;
+  unavailableMessage?: string;
 }> {
   if (row.source_type === "legacy") {
     return {
@@ -257,6 +391,79 @@ async function checkOutboundSourceVisibility(
     };
   }
 
+  if (row.source_type === "work_version") {
+    const metaRes = await db.query<{
+      version_id: string;
+      topic_id: string;
+      category_id: string;
+      topic_status: string;
+      revoked_at: Date | null;
+    }>(
+      `SELECT v."id"::text AS version_id,
+              w."topic_id"::text AS topic_id,
+              t."category_id"::text AS category_id,
+              t."status" AS topic_status,
+              v."revoked_at"
+       FROM "work_versions" v
+       INNER JOIN "works" w ON w."id" = v."work_id"
+       INNER JOIN "topics" t ON t."id" = w."topic_id"
+       WHERE v."id" = $1
+       LIMIT 1`,
+      [row.source_id],
+    );
+    const meta = metaRes.rows[0];
+    const topicVisible =
+      meta !== undefined && (meta.topic_status === "published" || meta.topic_status === "locked");
+    const backHref = topicVisible ? sanitizeReturnTo(`/t/${meta.topic_id}`, "/") : "/";
+    const backLabel = topicVisible ? "返回原帖" : "返回首页";
+    const categoryId = meta?.category_id ?? null;
+
+    if (!meta) {
+      return {
+        available: false,
+        backHref: "/",
+        backLabel: "返回首页",
+        categoryId: null,
+        unavailableMessage: "作品版本不存在",
+      };
+    }
+
+    // 动态导入避免 works/service -> outbound/service -> works/versions 静态循环引用
+    const { getWorkVersionRuntimeStatus } = await import("@/modules/works/versions");
+    const runtime = await getWorkVersionRuntimeStatus({
+      versionId: row.source_id,
+      appUrl: origin,
+      now,
+    });
+
+    if (!runtime.allowed) {
+      return {
+        available: false,
+        backHref,
+        backLabel,
+        categoryId,
+        unavailableMessage: runtime.reason,
+      };
+    }
+
+    if (meta.revoked_at !== null) {
+      return {
+        available: false,
+        backHref,
+        backLabel,
+        categoryId,
+        unavailableMessage: "该作品版本已被撤销，无法继续访问外部链接",
+      };
+    }
+
+    return {
+      available: true,
+      backHref,
+      backLabel,
+      categoryId,
+    };
+  }
+
   return { available: true, backHref: "/", backLabel: "返回首页", categoryId: null };
 }
 
@@ -334,15 +541,25 @@ export async function resolveOutboundRefForPage(params: {
     };
   }
 
-  // 实时复核来源可见性与版本（绝不泄旧主机）
-  const source = await checkOutboundSourceVisibility(db, row);
+  // 实时复核来源可见性与版本（绝不泄旧主机；状态/策略查询异常时 fail-closed 返回 policy_unavailable）
+  let source: Awaited<ReturnType<typeof checkOutboundSourceVisibility>>;
+  try {
+    source = await checkOutboundSourceVisibility(db, row, params.origin, now);
+  } catch {
+    return {
+      status: "policy_unavailable",
+      backHref: "/",
+      backLabel: "返回首页",
+    };
+  }
   if (!source.available) {
     if (recordStat) await recordLinkTotal("expired", db).catch(() => undefined);
     return {
       status: "unavailable",
       backHref: source.backHref,
       backLabel: source.backLabel,
-      sourceUnavailableMessage: "来源内容已不可见、已删除或已修改，无法继续访问原链接。",
+      sourceUnavailableMessage:
+        source.unavailableMessage ?? "来源内容已不可见、已删除或已修改，无法继续访问原链接。",
     };
   }
 
@@ -416,6 +633,7 @@ export async function resolveOutboundRefForPage(params: {
     classification,
     backHref: source.backHref,
     backLabel: source.backLabel,
+    ...(row.source_type === "work_version" ? { workNotice: WORK_OUTBOUND_NOTICE } : {}),
     urlDigest,
   };
 }
@@ -580,6 +798,18 @@ export async function confirmOutboundContinue(params: {
     });
 
     if (resolved.status !== "ready" || !resolved.classification?.normalizedUrl) {
+      if (resolved.status === "policy_unavailable") {
+        await client.query("ROLLBACK").catch(() => undefined);
+        return {
+          ok: false,
+          status: 503,
+          code: "POLICY_UNAVAILABLE",
+          message: "暂时无法核对链接，请稍后重试。",
+          backHref: resolved.backHref,
+          backLabel: resolved.backLabel,
+        };
+      }
+
       // 消耗挑战，防止重放
       await client.query(
         `UPDATE "auth_challenges" SET "consumed_at" = $2, "updated_at" = now() WHERE "id" = $1`,
@@ -614,16 +844,6 @@ export async function confirmOutboundContinue(params: {
           status: 404,
           code: "SOURCE_UNAVAILABLE",
           message: resolved.sourceUnavailableMessage ?? "来源内容已不可见或已修改。",
-          backHref: resolved.backHref,
-          backLabel: resolved.backLabel,
-        };
-      }
-      if (resolved.status === "policy_unavailable") {
-        return {
-          ok: false,
-          status: 503,
-          code: "POLICY_UNAVAILABLE",
-          message: "暂时无法核对链接，请稍后重试。",
           backHref: resolved.backHref,
           backLabel: resolved.backLabel,
         };

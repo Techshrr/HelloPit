@@ -10,6 +10,7 @@ import {
   TrustedIconSchema,
   UsernameSchema,
 } from "./common";
+import { CommentExperienceSchema, TopicWorkDraftInputSchema, TopicWorkDraftPartialSchema } from "./works";
 import { ParticipationSchema, JoinByReplySchema } from "./roles";
 
 export const ContentStatusSchema = z.enum([
@@ -34,6 +35,7 @@ export const ReportTargetTypeSchema = z.enum([
   "comment",
   "user",
   "giveaway",
+  "work_version",
 ]);
 export const ReportReasonSchema = z.enum([
   "spam",
@@ -53,7 +55,7 @@ export const EditorSignalsSchema = z.strictObject({
 });
 export type EditorSignals = z.infer<typeof EditorSignalsSchema>;
 
-/** 草稿内容（docs/13：baseVersion=0 为新增）。 */
+/** 草稿内容（docs/13：baseVersion=0 为新增；R5.1 增 publishMode/workDraft 持久化）。 */
 export const DraftContentSchema = z.strictObject({
   title: z.string().max(160).optional(),
   body: z.string().max(50_000).optional(),
@@ -61,6 +63,8 @@ export const DraftContentSchema = z.strictObject({
   tagIds: z.array(DecimalIdSchema).max(3).optional(),
   assetIds: z.array(DecimalIdSchema).max(20).optional(),
   aiAssisted: z.boolean().optional(),
+  publishMode: z.enum(["discussion", "work"]).optional(),
+  workDraft: TopicWorkDraftPartialSchema.nullable().optional(),
   baseVersion: z.number().int().min(0),
 });
 export type DraftContent = z.infer<typeof DraftContentSchema>;
@@ -242,7 +246,12 @@ export const ProposeTagRequestSchema = z.strictObject({
 
 export const CreateTopicRequestSchema = z.strictObject({
   title: z.string().trim().min(5).max(120),
-  body: z.string().trim().min(10).max(50_000),
+  /** 正文保留原始缩进、Tab 与行尾硬换行，不在 Zod 阶段执行 trim() */
+  body: z
+    .string()
+    .max(50_000)
+    .refine((v) => [...v].length <= 50_000, "正文不能超过 50,000 个字符")
+    .refine((v) => [...v.trim()].length >= 10, "正文去除首尾空白后至少 10 个字符"),
   categoryId: DecimalIdSchema,
   tagIds: z.array(DecimalIdSchema).max(3),
   assetIds: z.array(DecimalIdSchema).max(10).optional(),
@@ -251,12 +260,18 @@ export const CreateTopicRequestSchema = z.strictObject({
   draftVersion: z.number().int().min(0).optional(),
   turnstile: z.string().trim().min(1).max(2048).optional(),
   signals: EditorSignalsSchema.optional(),
+  work: TopicWorkDraftInputSchema.optional(),
 });
 
 export const UpdateTopicRequestSchema = z
   .strictObject({
     title: z.string().trim().min(5).max(120).optional(),
-    body: z.string().trim().min(10).max(50_000).optional(),
+    body: z
+      .string()
+      .max(50_000)
+      .refine((v) => [...v].length <= 50_000, "正文不能超过 50,000 个字符")
+      .refine((v) => [...v.trim()].length >= 10, "正文去除首尾空白后至少 10 个字符")
+      .optional(),
     categoryId: DecimalIdSchema.optional(),
     tagIds: z.array(DecimalIdSchema).max(3).optional(),
     assetIds: z.array(DecimalIdSchema).max(10).optional(),
@@ -278,7 +293,11 @@ export const TopicCommentsQuerySchema = z.strictObject({
 });
 
 export const CreateCommentRequestSchema = z.strictObject({
-  body: z.string().trim().min(1).max(10_000),
+  body: z
+    .string()
+    .max(10_000)
+    .refine((v) => [...v].length <= 10_000, "回复不能超过 10,000 个字符")
+    .refine((v) => [...v.trim()].length >= 1, "回复不能为空"),
   parentId: DecimalIdSchema.optional(),
   assetIds: z.array(DecimalIdSchema).max(4).optional(),
   aiAssisted: z.boolean(),
@@ -287,10 +306,15 @@ export const CreateCommentRequestSchema = z.strictObject({
   turnstile: z.string().trim().min(1).max(2048).optional(),
   signals: EditorSignalsSchema.optional(),
   participation: JoinByReplySchema.optional(),
+  experience: CommentExperienceSchema.optional(),
 });
 
 export const UpdateCommentRequestSchema = z.strictObject({
-  body: z.string().trim().min(1).max(10_000),
+  body: z
+    .string()
+    .max(10_000)
+    .refine((v) => [...v].length <= 10_000, "回复不能超过 10,000 个字符")
+    .refine((v) => [...v.trim()].length >= 1, "回复不能为空"),
   aiAssisted: z.boolean().optional(),
   assetIds: z.array(DecimalIdSchema).max(4).optional(),
 });
@@ -304,7 +328,11 @@ export const DraftContextParamsSchema = z.strictObject({
 });
 
 export const PreviewRequestSchema = z.strictObject({
-  body: z.string().max(50_000),
+  body: z
+    .string()
+    .max(50_000)
+    .refine((v) => [...v].length <= 50_000, "预览正文不能超过 50,000 个字符"),
+  scopePrefix: z.string().trim().regex(/^[a-z0-9_-]{1,24}$/i).optional(),
 });
 
 export const PutReactionRequestSchema = z.strictObject({

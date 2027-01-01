@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { getAppPool } from "@/db/client";
 import { formatDayInTimeZone, getGrowthRuntimeConfig } from "@/modules/growth";
 import { assertAuthorized, type AuthActor } from "@/modules/identity/authorize";
@@ -8,6 +9,21 @@ export interface OverviewMetricCard {
   label: string;
   value: number | string | null;
   href: string;
+}
+
+export interface AdminBackupHealthDto {
+  source: "status_file" | "releases_fallback";
+  lastStatus: "ok" | "failed" | "unknown";
+  backupAgeMinutes: number | null;
+  scheduledIntervalMinutes: number | null;
+  guaranteedRpoMinutes: number | null;
+  rpoGuaranteeStatus: "meets_target" | "exceeds_target_without_wal" | "unscheduled" | "unknown";
+  diskUsedPercent: number | null;
+  remoteOffsiteStatus: "synced" | "failed" | "pending_unconfigured" | "unknown";
+  alertLevel: "ok" | "info" | "warning" | "critical";
+  lastBackupId: string | null;
+  lastSuccessAt: string | null;
+  rpoExplanation: string;
 }
 
 export interface AdminOverviewDto {
@@ -28,6 +44,7 @@ export interface AdminOverviewDto {
     backupAgeMinutes: number | null;
     lastBackupRef: string | null;
   } | null;
+  backupHealth: AdminBackupHealthDto | null;
   communityOps: {
     todayCheckins: number;
     validEntriesCount: number;
@@ -37,10 +54,146 @@ export interface AdminOverviewDto {
   metrics: OverviewMetricCard[];
 }
 
+const DEFAULT_STALE_BASE_SECONDS = 24 * 60 * 60;
+const STALE_MULTIPLIER = 1.5;
+
+/**
+ * 只读解析 BACKUP_STATUS_FILE 指向的备份健康状态 JSON。
+ * 任何文件缺失、权限或格式异常均返回 null，绝不抛错阻断管理概览。
+ */
+export function readBackupHealthFromStatusFile(params: {
+  statusFilePath?: string;
+  now: Date;
+}): AdminBackupHealthDto | null {
+  const filePath = params.statusFilePath?.trim();
+  if (!filePath) return null;
+
+  let raw: Record<string, unknown>;
+  try {
+    const content = fs.readFileSync(filePath, "utf8");
+    const parsed: unknown = JSON.parse(content);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    raw = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+
+  const lastStatus: AdminBackupHealthDto["lastStatus"] =
+    raw.lastStatus === "ok" || raw.lastStatus === "failed" ? raw.lastStatus : "unknown";
+
+  const lastBackupId = typeof raw.lastBackupId === "string" && raw.lastBackupId.trim()
+    ? raw.lastBackupId.trim()
+    : null;
+
+  const lastSuccessAt = typeof raw.lastSuccessAt === "string" && raw.lastSuccessAt.trim()
+    ? raw.lastSuccessAt.trim()
+    : typeof raw.backupCreatedAt === "string" && raw.backupCreatedAt.trim()
+      ? raw.backupCreatedAt.trim()
+      : null;
+
+  const parsedSuccessMs = lastSuccessAt ? Date.parse(lastSuccessAt) : Number.NaN;
+  const hasValidSuccessTime = Number.isFinite(parsedSuccessMs);
+  const backupAgeMinutes = hasValidSuccessTime
+    ? Math.max(0, Math.floor((params.now.getTime() - parsedSuccessMs) / 60_000))
+    : null;
+  const backupAgeSeconds = hasValidSuccessTime
+    ? Math.max(0, Math.round((params.now.getTime() - parsedSuccessMs) / 1000))
+    : null;
+
+  const scheduledIntervalSeconds =
+    typeof raw.scheduledIntervalSeconds === "number" &&
+    Number.isFinite(raw.scheduledIntervalSeconds) &&
+    raw.scheduledIntervalSeconds > 0
+      ? Math.round(raw.scheduledIntervalSeconds)
+      : null;
+  const scheduledIntervalMinutes =
+    scheduledIntervalSeconds !== null ? Math.round(scheduledIntervalSeconds / 60) : null;
+
+  const guaranteedRpoSeconds =
+    typeof raw.guaranteedRpoSeconds === "number" &&
+    Number.isFinite(raw.guaranteedRpoSeconds) &&
+    raw.guaranteedRpoSeconds > 0
+      ? Math.round(raw.guaranteedRpoSeconds)
+      : null;
+  const guaranteedRpoMinutes =
+    guaranteedRpoSeconds !== null ? Math.round(guaranteedRpoSeconds / 60) : null;
+
+  const rpoGuaranteeStatus: AdminBackupHealthDto["rpoGuaranteeStatus"] =
+    raw.rpoGuaranteeStatus === "meets_target" ||
+    raw.rpoGuaranteeStatus === "exceeds_target_without_wal" ||
+    raw.rpoGuaranteeStatus === "unscheduled"
+      ? raw.rpoGuaranteeStatus
+      : "unknown";
+
+  const diskUsedPercent =
+    typeof raw.diskUsedPercent === "number" && Number.isFinite(raw.diskUsedPercent)
+      ? Math.min(100, Math.max(0, Math.round(raw.diskUsedPercent * 10) / 10))
+      : null;
+
+  const remoteObj =
+    raw.remoteOffsite && typeof raw.remoteOffsite === "object" && !Array.isArray(raw.remoteOffsite)
+      ? (raw.remoteOffsite as Record<string, unknown>)
+      : null;
+  const remoteOffsiteStatus: AdminBackupHealthDto["remoteOffsiteStatus"] =
+    remoteObj?.status === "synced" ||
+    remoteObj?.status === "failed" ||
+    remoteObj?.status === "pending_unconfigured"
+      ? remoteObj.status
+      : "unknown";
+
+  const staleThresholdSeconds = Math.round(
+    (scheduledIntervalSeconds ?? DEFAULT_STALE_BASE_SECONDS) * STALE_MULTIPLIER,
+  );
+  const isStale = backupAgeSeconds !== null && backupAgeSeconds > staleThresholdSeconds;
+
+  let alertLevel: AdminBackupHealthDto["alertLevel"] = "ok";
+  if (
+    lastStatus === "failed" ||
+    !hasValidSuccessTime ||
+    isStale ||
+    (diskUsedPercent !== null && diskUsedPercent >= 90)
+  ) {
+    alertLevel = "critical";
+  } else if (
+    (diskUsedPercent !== null && diskUsedPercent >= 80) ||
+    remoteOffsiteStatus === "failed"
+  ) {
+    alertLevel = "warning";
+  } else if (
+    remoteOffsiteStatus === "pending_unconfigured" ||
+    rpoGuaranteeStatus === "exceeds_target_without_wal" ||
+    rpoGuaranteeStatus === "unscheduled"
+  ) {
+    alertLevel = "info";
+  }
+
+  const rpoExplanation =
+    typeof raw.rpoExplanation === "string" && raw.rpoExplanation.trim()
+      ? raw.rpoExplanation.trim()
+      : "备份样本年龄仅代表最近一次快照新鲜度，不等同于持续可保证 RPO。";
+
+  return {
+    source: "status_file",
+    lastStatus,
+    backupAgeMinutes,
+    scheduledIntervalMinutes,
+    guaranteedRpoMinutes,
+    rpoGuaranteeStatus,
+    diskUsedPercent,
+    remoteOffsiteStatus,
+    alertLevel,
+    lastBackupId,
+    lastSuccessAt: hasValidSuccessTime ? lastSuccessAt : null,
+    rpoExplanation,
+  };
+}
+
 /**
  * 后台仪表盘（GET /api/admin/overview）：
  * - 版主仅看其有效辖区分类数据（category_id IN (...)）
- * - 管理员/所有者看全站统计 + 退信/任务积压/备份年龄 + 社区运营指标
+ * - 管理员/所有者看全站统计 + 退信/任务积压/备份健康 + 社区运营指标
  * - 所有数值下钻到对应队列筛选 URL
  */
 export async function getAdminOverview(params: {
@@ -148,6 +301,7 @@ export async function getAdminOverview(params: {
   const activeUsers7d = Number(activeUsersRes.rows[0]?.cnt ?? "0");
 
   let adminOps: AdminOverviewDto["adminOps"] = null;
+  let backupHealth: AdminOverviewDto["backupHealth"] = null;
   let communityOps: AdminOverviewDto["communityOps"] = null;
 
   if (isGlobal) {
@@ -193,17 +347,46 @@ export async function getAdminOverview(params: {
       ),
     ]);
 
-    const latestBackup = backupRes.rows[0];
-    const backupAgeMinutes = latestBackup?.finished_at
-      ? Math.max(0, Math.floor((now.getTime() - latestBackup.finished_at.getTime()) / 60_000))
-      : null;
+    const statusFileHealth = readBackupHealthFromStatusFile({
+      statusFilePath: process.env.BACKUP_STATUS_FILE,
+      now,
+    });
+
+    if (statusFileHealth) {
+      backupHealth = statusFileHealth;
+    } else {
+      const latestBackup = backupRes.rows[0];
+      const fallbackAgeMinutes = latestBackup?.finished_at
+        ? Math.max(0, Math.floor((now.getTime() - latestBackup.finished_at.getTime()) / 60_000))
+        : null;
+      backupHealth = {
+        source: "releases_fallback",
+        lastStatus: "unknown",
+        backupAgeMinutes: fallbackAgeMinutes,
+        scheduledIntervalMinutes: null,
+        guaranteedRpoMinutes: null,
+        rpoGuaranteeStatus: "unscheduled",
+        diskUsedPercent: null,
+        remoteOffsiteStatus: "unknown",
+        alertLevel:
+          fallbackAgeMinutes !== null && fallbackAgeMinutes > 24 * 60 * 1.5
+            ? "critical"
+            : "info",
+        lastBackupId: latestBackup?.backup_ref ?? null,
+        lastSuccessAt: latestBackup?.finished_at
+          ? latestBackup.finished_at.toISOString()
+          : null,
+        rpoExplanation:
+          "未接入定时备份状态文件（BACKUP_STATUS_FILE），以下仅回退展示 releases 表记录的快照时间，不可作为持续 RPO 达标证据。",
+      };
+    }
 
     adminOps = {
       bouncedMailCount: Number(mailBouncedRes.rows[0]?.cnt ?? "0"),
       deadJobCount: Number(jobsRes.rows[0]?.dead_cnt ?? "0"),
       retryJobCount: Number(jobsRes.rows[0]?.retry_cnt ?? "0"),
-      backupAgeMinutes,
-      lastBackupRef: latestBackup?.backup_ref ?? null,
+      backupAgeMinutes: backupHealth.backupAgeMinutes,
+      lastBackupRef: backupHealth.lastBackupId,
     };
 
     communityOps = {
@@ -245,6 +428,7 @@ export async function getAdminOverview(params: {
     openReportsCount,
     activeUsers7d,
     adminOps,
+    backupHealth,
     communityOps,
     metrics,
   };

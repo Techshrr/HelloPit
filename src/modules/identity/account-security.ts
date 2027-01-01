@@ -2,14 +2,22 @@ import { getAppPool } from "@/db/client";
 import { generateToken, hashToken } from "@/lib/crypto";
 import { AppError } from "@/lib/http/errors";
 import type { AuthProvider, UserRole } from "@/contracts/auth";
-import { confirmMfaEnrollment, prepareMfaEnrollment } from "./mfa";
+import {
+  confirmMfaEnrollment,
+  generateTotpSetup,
+  prepareMfaEnrollment,
+  regenerateRecoveryCodesInTx,
+  replaceMfaFactorWithRotation,
+} from "./mfa";
 import {
   decryptChallengeJson,
+  encryptChallengeJson,
   recordSecurityAuditAndNotify,
 } from "./oauth-common";
 import { isPrivilegedRole } from "./session";
 
 const MFA_ENROLL_CHALLENGE_TTL_MS = 10 * 60 * 1000;
+const MFA_ROTATE_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 
 export interface LinkedIdentitySummary {
   provider: AuthProvider;
@@ -459,6 +467,293 @@ export async function disableMfaForUser(params: {
 
     await client.query("COMMIT");
     return { ok: true };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+function mfaRotateChallengeAad(userId: string, digest: string): string {
+  return `auth_challenge:mfa_rotate:${userId}:${digest}`;
+}
+
+/**
+ * 为已启用 MFA 的用户发起「无缝重绑验证器」（POST /api/auth/mfa/rotate）：
+ * - 要求 5 分钟内近期认证
+ * - 新密钥加密暂存在 auth_challenges(kind='mfa_rotate')，绝不修改现有 mfa_factors，中途取消零风险
+ */
+export async function startMfaRotationForUser(params: {
+  userId: string;
+  recentlyElevated: boolean;
+  browserHash?: string | null;
+  now?: Date;
+}): Promise<{
+  challengeId: string;
+  secret: string;
+  otpauthUrl: string;
+  qrCodeDataUrl: string;
+  expiresAt: string;
+}> {
+  if (!params.recentlyElevated) {
+    throw new AppError("REAUTH_REQUIRED", {
+      message: "重新绑定二步验证需要 5 分钟内完成近期认证",
+    });
+  }
+
+  const pool = getAppPool();
+  const now = params.now ?? new Date();
+  const userRes = await pool.query<{
+    email: string;
+    username: string;
+    auth_epoch: number;
+    mfa_enabled: boolean;
+  }>(
+    `SELECT
+       u."email",
+       u."username",
+       u."auth_epoch",
+       EXISTS (
+         SELECT 1 FROM "mfa_factors" m
+         WHERE m."user_id" = u."id" AND m."enabled_at" IS NOT NULL
+       ) AS mfa_enabled
+     FROM "users" u
+     WHERE u."id" = $1`,
+    [params.userId],
+  );
+  const user = userRes.rows[0];
+  if (!user) {
+    throw new AppError("UNAUTHORIZED", { message: "用户不存在" });
+  }
+  if (!user.mfa_enabled) {
+    throw new AppError("MFA_REQUIRED", {
+      message: "当前尚未启用二步验证，请直接使用首次绑定流程",
+    });
+  }
+
+  const bundle = await generateTotpSetup({
+    userId: params.userId,
+    accountLabel: user.email || user.username,
+  });
+
+  const challengeId = generateToken(24);
+  const digest = hashToken(challengeId);
+  const expiresAt = new Date(now.getTime() + MFA_ROTATE_CHALLENGE_TTL_MS);
+  const sealedPayload = encryptChallengeJson(
+    { sealedSecret: bundle.sealedSecret },
+    mfaRotateChallengeAad(params.userId, digest),
+  );
+
+  // 作废该用户先前未完成的新验证器重绑挑战，仅保留最新一份
+  await pool.query(
+    `UPDATE "auth_challenges"
+     SET "consumed_at" = $2, "updated_at" = $2
+     WHERE "user_id" = $1 AND "kind" = 'mfa_rotate' AND "consumed_at" IS NULL`,
+    [params.userId, now],
+  );
+
+  await pool.query(
+    `INSERT INTO "auth_challenges"
+       ("digest", "kind", "user_id", "browser_hash", "sealed_payload", "epoch",
+        "expires_at", "consumed_at", "created_at", "updated_at")
+     VALUES ($1, 'mfa_rotate', $2, $3, $4, $5, $6, NULL, $7, $7)`,
+    [
+      digest,
+      params.userId,
+      params.browserHash ?? null,
+      sealedPayload,
+      user.auth_epoch,
+      expiresAt,
+      now,
+    ],
+  );
+
+  return {
+    challengeId,
+    secret: bundle.secret,
+    otpauthUrl: bundle.otpauthUrl,
+    qrCodeDataUrl: bundle.qrCodeDataUrl,
+    expiresAt: expiresAt.toISOString(),
+  };
+}
+
+/**
+ * 确认无缝重绑验证器（POST /api/auth/mfa/rotate/confirm）：
+ * - 校验新验证器 6 位 TOTP 后，单事务原子替换 mfa_factors.sealed_secret、更新 last_step、
+ *   重生成 10 枚新恢复码、撤销全部旧会话并递增 auth_epoch、写入 mfa.rotate 审计日志。
+ */
+export async function confirmMfaRotationForUser(params: {
+  userId: string;
+  challengeId: string;
+  totp: string;
+  recentlyElevated: boolean;
+  browserHash?: string | null;
+  requestId: string;
+  now?: Date;
+}): Promise<{
+  recoveryCodes: string[];
+  revokedSessions: number;
+  requiresRelogin: true;
+}> {
+  if (!params.recentlyElevated) {
+    throw new AppError("REAUTH_REQUIRED", {
+      message: "确认重绑二步验证需要 5 分钟内完成近期认证",
+    });
+  }
+
+  const now = params.now ?? new Date();
+  const digest = hashToken(params.challengeId);
+  const client = await getAppPool().connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const userRes = await client.query<{ auth_epoch: number }>(
+      `SELECT "auth_epoch" FROM "users" WHERE "id" = $1 FOR UPDATE`,
+      [params.userId],
+    );
+    const user = userRes.rows[0];
+    if (!user) {
+      throw new AppError("UNAUTHORIZED", { message: "用户不存在" });
+    }
+
+    const chRes = await client.query<{
+      id: string;
+      browser_hash: string | null;
+      sealed_payload: string | null;
+      epoch: number | null;
+      consumed_at: Date | null;
+      expires_at: Date;
+    }>(
+      `SELECT "id"::text, "browser_hash", "sealed_payload", "epoch", "consumed_at", "expires_at"
+       FROM "auth_challenges"
+       WHERE "digest" = $1
+         AND "kind" = 'mfa_rotate'
+         AND "user_id" = $2
+       FOR UPDATE`,
+      [digest, params.userId],
+    );
+    const ch = chRes.rows[0];
+    if (
+      !ch ||
+      !ch.sealed_payload ||
+      ch.consumed_at !== null ||
+      ch.expires_at.getTime() <= now.getTime()
+    ) {
+      throw new AppError("TOKEN_EXPIRED", {
+        message: "二步验证重绑挑战无效或已过期，请重新发起重绑",
+      });
+    }
+    if (params.browserHash && ch.browser_hash && ch.browser_hash !== params.browserHash) {
+      throw new AppError("FORBIDDEN", {
+        message: "重绑确认必须在发起重绑的同一浏览器中完成",
+      });
+    }
+    if (ch.epoch !== null && ch.epoch !== user.auth_epoch) {
+      throw new AppError("TOKEN_EXPIRED", {
+        message: "账号安全状态已变更，请重新发起二步验证重绑",
+      });
+    }
+
+    const payload = decryptChallengeJson<{ sealedSecret: string }>(
+      ch.sealed_payload,
+      mfaRotateChallengeAad(params.userId, digest),
+    );
+    if (!payload.sealedSecret) {
+      throw new AppError("TOKEN_EXPIRED", {
+        message: "重绑挑战载荷无效，请重新发起",
+      });
+    }
+
+    const rotated = await replaceMfaFactorWithRotation({
+      userId: params.userId,
+      newSealedSecret: payload.sealedSecret,
+      totp: params.totp,
+      challengeId: `mfa_rotate:${ch.id}`,
+      now,
+      client,
+    });
+
+    await client.query(
+      `UPDATE "auth_challenges"
+       SET "consumed_at" = $2, "updated_at" = $2
+       WHERE "id" = $1 AND "consumed_at" IS NULL`,
+      [ch.id, now],
+    );
+
+    await recordSecurityAuditAndNotify({
+      userId: params.userId,
+      action: "mfa.rotate",
+      target: `user:${params.userId}`,
+      maskedDiff: {
+        revokedSessions: rotated.revokedSessions,
+        authEpoch: rotated.authEpoch,
+      },
+      requestId: params.requestId,
+      summary: "已无缝更换 TOTP 二步验证器、重置 10 枚恢复码并撤销全部旧设备会话",
+      client,
+    });
+
+    await client.query("COMMIT");
+    return {
+      recoveryCodes: rotated.recoveryCodes,
+      revokedSessions: rotated.revokedSessions,
+      requiresRelogin: true,
+    };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * 重新生成 10 枚单次恢复码（POST /api/auth/mfa/recovery-codes）：
+ * - 要求 5 分钟内近期认证 + 当前有效 6 位 TOTP
+ * - 原子替换 10 枚恢复码，仅返回一次明文，写审计 mfa.recovery_codes.regenerate
+ */
+export async function regenerateRecoveryCodesForUser(params: {
+  userId: string;
+  totp: string;
+  recentlyElevated: boolean;
+  sessionId: string;
+  requestId: string;
+  now?: Date;
+}): Promise<{ recoveryCodes: string[] }> {
+  if (!params.recentlyElevated) {
+    throw new AppError("REAUTH_REQUIRED", {
+      message: "重新生成恢复码需要 5 分钟内完成近期认证",
+    });
+  }
+
+  const now = params.now ?? new Date();
+  const client = await getAppPool().connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const result = await regenerateRecoveryCodesInTx({
+      userId: params.userId,
+      totp: params.totp,
+      challengeId: `mfa_regen_codes:${params.sessionId}`,
+      now,
+      client,
+    });
+
+    await recordSecurityAuditAndNotify({
+      userId: params.userId,
+      action: "mfa.recovery_codes.regenerate",
+      target: `user:${params.userId}`,
+      maskedDiff: { count: result.recoveryCodes.length },
+      requestId: params.requestId,
+      summary: "已重新生成 10 枚二步验证单次恢复码（旧恢复码已失效）",
+      client,
+    });
+
+    await client.query("COMMIT");
+    return { recoveryCodes: result.recoveryCodes };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;

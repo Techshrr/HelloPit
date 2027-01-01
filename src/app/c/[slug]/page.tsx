@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { Bookmark, Clock3, MessagesSquare, PenLine, ShieldCheck } from "lucide-react";
+import {
+  Bookmark,
+  MessageCircleQuestion,
+  MessagesSquare,
+  PenLine,
+  ShieldCheck,
+  UserCheck,
+} from "lucide-react";
 import {
   listTopicsForBoard,
   normalizeTopicSort,
@@ -15,6 +22,10 @@ import { Badge, buttonClasses, ErrorState } from "@/ui/primitives";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 
 export const dynamic = "force-dynamic";
+
+function buildComposeHref(categorySlug?: string): string {
+  return categorySlug ? `/new?category=${encodeURIComponent(categorySlug)}` : "/new";
+}
 
 export async function generateMetadata({
   params,
@@ -75,6 +86,17 @@ export default async function CategoryBoardPage({
 
   const cat = board.activeCategory;
   const basePath = `/c/${encodeURIComponent(cat.slug)}`;
+  const composeHref = buildComposeHref(cat.slug);
+  const isEmptyBoard = pageParsed.ok && board.kind === "ok" && board.items.length === 0;
+  const publicFeatures = {
+    growth: brand.config.features.growth,
+    checkin: brand.config.features.checkin,
+    tasks: brand.config.features.tasks,
+    rankings: brand.config.features.rankings,
+    giveaways: brand.config.features.giveaways,
+    works: brand.config.features.works,
+  };
+
   const categories = board.categories.map((c) => ({
     slug: c.slug,
     name: c.name,
@@ -82,26 +104,53 @@ export default async function CategoryBoardPage({
     href: `/c/${encodeURIComponent(c.slug)}`,
   }));
 
+  // 与首页保持统一左栏导航结构（移除与排序栏重复的「最新发布」）
   const quickNav: ForumQuickNavItem[] = [
-    { id: "all", label: "全部讨论", href: "/", icon: <MessagesSquare className="h-[18px] w-[18px]" strokeWidth={1.8} /> },
-    { id: "latest", label: "最新发布", href: "/?sort=latest", icon: <Clock3 className="h-[18px] w-[18px]" strokeWidth={1.8} /> },
-    { id: "bookmarks", label: "我的收藏", href: "/bookmarks", icon: <Bookmark className="h-[18px] w-[18px]" strokeWidth={1.8} /> },
+    {
+      id: "all",
+      label: "全部讨论",
+      href: "/",
+      icon: <MessagesSquare className="h-[18px] w-[18px]" strokeWidth={1.8} />,
+    },
+    {
+      id: "participated",
+      label: "我参与的",
+      href: auth
+        ? "/?filter=participated"
+        : `/login?returnTo=${encodeURIComponent("/?filter=participated")}`,
+      icon: <UserCheck className="h-[18px] w-[18px]" strokeWidth={1.8} />,
+    },
+    {
+      id: "unanswered",
+      label: "暂未回复",
+      href: "/?filter=unanswered",
+      icon: <MessageCircleQuestion className="h-[18px] w-[18px]" strokeWidth={1.8} />,
+    },
+    {
+      id: "bookmarks",
+      label: "我的收藏",
+      href: "/bookmarks",
+      icon: <Bookmark className="h-[18px] w-[18px]" strokeWidth={1.8} />,
+    },
   ];
 
+  // 空态时由主区空态承接唯一主发帖按钮，右栏不重复渲染
   const sidebar = (
     <>
-      <Link
-        href={`/new?category=${encodeURIComponent(cat.slug)}`}
-        className={buttonClasses({
-          variant: "primary",
-          size: "lg",
-          fullWidth: true,
-          className: "hidden min-[850px]:inline-flex",
-        })}
-      >
-        <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
-        <span>在此分类发帖</span>
-      </Link>
+      {!isEmptyBoard ? (
+        <Link
+          href={composeHref}
+          className={buttonClasses({
+            variant: "primary",
+            size: "lg",
+            fullWidth: true,
+            className: "hidden min-[850px]:inline-flex",
+          })}
+        >
+          <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+          <span>在此分类发帖</span>
+        </Link>
+      ) : null}
 
       {board.categoryModerators && board.categoryModerators.length > 0 ? (
         <section aria-label="本区版主名录" className="of-panel p-4">
@@ -166,26 +215,16 @@ export default async function CategoryBoardPage({
     </div>
   );
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   if (!pageParsed.ok) {
     return (
       <ForumHomeFrame
-        brand={brandProps}
+        brand={brand}
         user={toHeaderUser(auth)}
         quickNav={quickNav}
         categories={categories}
         activeKey={cat.slug}
         sidebar={sidebar}
+        features={publicFeatures}
       >
         <div className="of-panel">
           {headerSlot}
@@ -202,12 +241,13 @@ export default async function CategoryBoardPage({
   if (board.kind === "out_of_range") {
     return (
       <ForumHomeFrame
-        brand={brandProps}
+        brand={brand}
         user={toHeaderUser(auth)}
         quickNav={quickNav}
         categories={categories}
         activeKey={cat.slug}
         sidebar={sidebar}
+        features={publicFeatures}
       >
         <div className="of-panel">
           {headerSlot}
@@ -230,12 +270,13 @@ export default async function CategoryBoardPage({
 
   return (
     <ForumHomeFrame
-      brand={brandProps}
+      brand={brand}
       user={toHeaderUser(auth)}
       quickNav={quickNav}
       categories={categories}
       activeKey={cat.slug}
       sidebar={sidebar}
+      features={publicFeatures}
     >
       <TopicListView
         basePath={basePath}
@@ -244,6 +285,7 @@ export default async function CategoryBoardPage({
         totalPages={board.totalPages}
         topics={board.items}
         showCategory={false}
+        composeHref={composeHref}
         headerSlot={headerSlot}
         emptyTitle="该分区还没有主题"
         emptyDescription="欢迎在此分区发布第一篇讨论。"

@@ -20,12 +20,27 @@ export {
 } from "./time";
 
 export {
+  extractCodeBlocksFromMarkdown,
+  hydrateCodeCitationsBatch,
+  hydrateCodeCitationsInHtml,
+  resolveCodeCitationsPure,
+} from "./code-cite-resolve";
+
+export type {
+  CodeCiteSourceRecord,
+  CodeCiteSourceStore,
+  CodeCiteViewerContext,
+  ExtractedCodeBlock,
+} from "./code-cite-resolve";
+
+export {
   getCategoriesAndPopularTags,
   getDraftByContext,
   getTopicDetailView,
   getTopicForEdit,
   listMyDrafts,
   listTopicsForBoard,
+  locateCommentPage,
 } from "./topics";
 
 export type {
@@ -37,6 +52,7 @@ export type {
   FloorEntry,
   FloorPlaceholderItem,
   FloorSummaryCard,
+  LocateCommentPageResult,
   ModeratorDirectoryEntry,
   PageParseResult,
   TagItem,

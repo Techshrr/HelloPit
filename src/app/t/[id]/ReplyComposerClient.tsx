@@ -6,6 +6,25 @@ import { useRouter } from "next/navigation";
 import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
 import { buttonClasses, useToast } from "@/ui/primitives";
+import {
+  buildCodeCiteDirective,
+  computeCodeCiteDigest,
+  type CodeCiteKind,
+} from "@/lib/code-cite";
+import { ExperienceCitationBar, type ExperienceSnapshot } from "@/ui/works";
+
+export interface CiteCodeEventDetail {
+  topicId: string;
+  sourceKind?: CodeCiteKind;
+  sourceId?: string;
+  floor?: number | null;
+  revision: number;
+  blockIndex: number;
+  startLine: number;
+  endLine: number;
+  lang?: string;
+  snippet?: string;
+}
 
 export function ReplyFloorButton({
   topicId,
@@ -36,14 +55,18 @@ export function ReplyFloorButton({
 export function ReplyComposerClient({
   topicId,
   isAuthenticated,
+  viewerId = null,
   locked,
+  registrationAvailable = false,
   parentId,
   parentFloor,
   onClearParent,
 }: {
   topicId: string;
   isAuthenticated: boolean;
+  viewerId?: string | null;
   locked: boolean;
+  registrationAvailable?: boolean;
   parentId?: string;
   parentFloor?: number;
   onClearParent?: () => void;
@@ -56,6 +79,20 @@ export function ReplyComposerClient({
     id: string;
     floor: number;
   } | null>(() => (parentId && parentFloor ? { id: parentId, floor: parentFloor } : null));
+  const [insertRequest, setInsertRequest] = React.useState<{ seq: number; text: string } | null>(
+    null,
+  );
+  const [citedExperience, setCitedExperience] = React.useState<ExperienceSnapshot | null>(null);
+  const insertSeqRef = React.useRef(0);
+  const prevViewerIdRef = React.useRef<string | null>(viewerId);
+
+  // 切换登录账号时清空待发体验引用，避免跨账号串显
+  React.useEffect(() => {
+    if (prevViewerIdRef.current !== viewerId) {
+      prevViewerIdRef.current = viewerId;
+      setCitedExperience(null);
+    }
+  }, [viewerId]);
 
   // 监听楼层卡片触发的「回复 #N」自定义事件，避免将整页改为 Client Component
   React.useEffect(() => {
@@ -70,9 +107,92 @@ export function ReplyComposerClient({
         if (textarea) textarea.focus();
       }
     };
+
+    // 监听代码阅读器派发的「引用选中行到回复」自定义事件
+    const onCiteCode = (event: Event) => {
+      const custom = event as CustomEvent<CiteCodeEventDetail>;
+      const detail = custom.detail;
+      if (!detail || detail.topicId !== topicId) return;
+      if (!isAuthenticated || locked) {
+        push({
+          tone: "info",
+          title: locked ? "当前主题已锁定，无法引用回复" : "请先登录后再引用代码回复",
+        });
+        return;
+      }
+
+      const sourceKind: CodeCiteKind = detail.sourceKind ?? "t";
+      const sourceId = detail.sourceId ?? topicId;
+      // R5.2：回复 Markdown 仅保存结构化引用指令与内容摘要，严禁拷贝原楼代码明文；
+      // 编辑器预览通过 /api/preview 实时解析高亮展示。
+      let citationText: string;
+      try {
+        citationText = buildCodeCiteDirective({
+          topicId,
+          kind: sourceKind,
+          contentId: sourceId,
+          revision: detail.revision,
+          blockIndex: detail.blockIndex,
+          startLine: detail.startLine,
+          endLine: detail.endLine,
+          ...(sourceKind === "c" && detail.floor ? { floor: detail.floor } : {}),
+          ...(detail.snippet !== undefined
+            ? { digest: computeCodeCiteDigest(detail.snippet) }
+            : {}),
+        });
+      } catch {
+        push({ tone: "danger", title: "无法生成代码引用", description: "引用参数无效，请重新选择代码行。" });
+        return;
+      }
+
+      insertSeqRef.current += 1;
+      setInsertRequest({ seq: insertSeqRef.current, text: citationText });
+
+      const el = document.getElementById("reply-editor");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    };
+
+    // 监听作品体验记录派发的「引用到回复」自定义事件（冻结快照，不随新一局变化）
+    const onCiteExperience = (event: Event) => {
+      const custom = event as CustomEvent<{ topicId: string; snapshot: ExperienceSnapshot }>;
+      if (!custom.detail || custom.detail.topicId !== topicId) return;
+      if (!isAuthenticated || locked) {
+        push({
+          tone: "info",
+          title: locked
+            ? "当前主题已锁定，无法附加体验引用"
+            : "请先登录后再附加体验引用（登录后请重新选择本地记录）",
+        });
+        return;
+      }
+      setCitedExperience(custom.detail.snapshot);
+      push({ tone: "success", title: "已附加体验参数快照，回复正文不会被覆盖" });
+    };
+
+    // 清空该作品本地体验记录时同步撤销待发体验引用（保留回复正文与已发回复）
+    const onClearExperience = (event: Event) => {
+      const custom = event as CustomEvent<{ topicId?: string; workId?: string }>;
+      if (!custom.detail || custom.detail.topicId !== topicId) return;
+      setCitedExperience((prev) => {
+        if (!prev) return null;
+        if (custom.detail.workId && prev.workId !== custom.detail.workId) return prev;
+        return null;
+      });
+    };
+
     window.addEventListener("openforum:reply-to", onSelectParent);
-    return () => window.removeEventListener("openforum:reply-to", onSelectParent);
-  }, [topicId]);
+    window.addEventListener("openforum:cite-code", onCiteCode);
+    window.addEventListener("openforum:cite-experience", onCiteExperience);
+    window.addEventListener("openforum:clear-experience", onClearExperience);
+    return () => {
+      window.removeEventListener("openforum:reply-to", onSelectParent);
+      window.removeEventListener("openforum:cite-code", onCiteCode);
+      window.removeEventListener("openforum:cite-experience", onCiteExperience);
+      window.removeEventListener("openforum:clear-experience", onClearExperience);
+    };
+  }, [topicId, isAuthenticated, locked, push]);
 
   if (locked) {
     return (
@@ -93,12 +213,14 @@ export function ReplyComposerClient({
           >
             登录回复
           </Link>
-          <Link
-            href="/register"
-            className={buttonClasses({ variant: "secondary", size: "sm" })}
-          >
-            注册账号
-          </Link>
+          {registrationAvailable ? (
+            <Link
+              href="/register"
+              className={buttonClasses({ variant: "secondary", size: "sm" })}
+            >
+              注册账号
+            </Link>
+          ) : null}
         </div>
       </div>
     );
@@ -130,9 +252,17 @@ export function ReplyComposerClient({
         ) : null}
       </div>
 
+      <ExperienceCitationBar
+        citation={citedExperience}
+        onRemove={() => setCitedExperience(null)}
+        disabled={submitting}
+      />
+
       <MarkdownEditor
         key={draftContext}
         draftContext={draftContext}
+        scopePrefix={`c-${effectiveParentFloor ?? "new"}`}
+        compact
         uploadPurpose="comment"
         maxImages={4}
         minLength={1}
@@ -140,7 +270,9 @@ export function ReplyComposerClient({
         submitLabel="发表回复"
         submitting={submitting}
         errorText={errorText}
-        placeholder="写下你的观点或解答（支持 Markdown 与 Ctrl/Cmd+Enter 快捷提交，中文输入法组合态下禁用快捷提交）…"
+        insertRequest={insertRequest}
+        onClearInsertRequest={() => setInsertRequest(null)}
+        placeholder="写下你的观点或解答（支持 Markdown、Ctrl/⌘+K 插链接、Ctrl/⌘+Enter 发布，中文输入法组合态禁用快捷键）…"
         onSubmit={async ({ body, aiAssisted, assetIds, draftId, draftVersion }) => {
           setErrorText(null);
           setSubmitting(true);
@@ -154,10 +286,12 @@ export function ReplyComposerClient({
             method: "POST",
             idempotencyKey: makeIdempotencyKey("reply"),
             body: {
-              body: body.trim(),
+              // 正文原样提交，不做 trim()
+              body,
               aiAssisted,
               assetIds,
               ...(effectiveParentId ? { parentId: effectiveParentId } : {}),
+              ...(citedExperience ? { experience: citedExperience.input } : {}),
               ...(draftId ? { draftId } : {}),
               ...(draftVersion > 0 ? { draftVersion } : {}),
             },
@@ -171,6 +305,7 @@ export function ReplyComposerClient({
           }
 
           setActiveParent(null);
+          setCitedExperience(null);
           if (res.data.status === "pending_review") {
             push({
               tone: "info",

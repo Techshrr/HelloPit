@@ -19,6 +19,7 @@ export interface GiveawayDetailClientProps {
   detail: PublicGiveawayDetail;
   initialParticipation: ParticipationDto | null;
   currentUserId: string | null;
+  giveawaysEnabled?: boolean;
   results: ReadonlyArray<{
     maskedTicket: string;
     maskedName?: string;
@@ -40,6 +41,7 @@ export function GiveawayDetailClient({
   detail,
   initialParticipation,
   currentUserId,
+  giveawaysEnabled = true,
   results,
 }: GiveawayDetailClientProps) {
   const router = useRouter();
@@ -494,6 +496,10 @@ export function GiveawayDetailClient({
               </div>
             ) : null}
           </div>
+        ) : state === "open" && !giveawaysEnabled ? (
+          <p className="m-0 text-[14px] text-[var(--muted)]">
+            站点当前暂停抽奖报名，历史开奖公示与已中奖用户的领奖权益不受影响。
+          </p>
         ) : state === "open" ? (
           mode === "button" ? (
             currentUserId ? (

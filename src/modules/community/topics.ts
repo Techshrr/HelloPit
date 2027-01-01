@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
 import { assertIfMatch } from "@/lib/http/security";
+import { hydrateCodeCitationsInHtml } from "@/modules/community-read/code-cite-resolve";
 import {
   assertAuthorized,
   authorize,
@@ -15,7 +16,9 @@ import { persistRiskSignal } from "@/modules/moderation/scoring";
 import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import { enqueueNotification } from "@/modules/notifications/service";
 import { recordTaskEvent } from "@/modules/tasks/service";
+import { createWorkDraftForTopic } from "@/modules/works/versions";
 import type { TopicDto } from "@/contracts/forum";
+import type { TopicWorkDraftInput } from "@/contracts/works";
 import {
   assertMandatoryConsentsAccepted,
   createRiskReviewCase,
@@ -23,6 +26,7 @@ import {
 } from "./guard";
 import { getEffectiveRuntimeSection } from "./runtime-settings";
 import {
+  RENDER_VERSION,
   applyOutboundJumpMap,
   createOutboundLinks,
   renderMarkdown,
@@ -51,15 +55,17 @@ export function validateTopicTitle(raw: string): string {
 }
 
 export function validateTopicBody(raw: string): string {
-  const trimmed = raw.trim();
-  const len = countCodePoints(trimmed);
-  if (len < 10 || len > 50_000) {
+  // 仅允许将 CRLF 归一化为 LF，保留首行四空格缩进、Tab 与末尾硬换行
+  const normalized = raw.replace(/\r\n/g, "\n");
+  const trimmedLen = countCodePoints(normalized.trim());
+  const totalLen = countCodePoints(normalized);
+  if (trimmedLen < 10 || totalLen > 50_000) {
     throw new AppError("VALIDATION_ERROR", {
       message: "正文长度须为 10–50000 个字符且不能为纯空白",
       details: { field: "body", min: 10, max: 50_000 },
     });
   }
-  return trimmed;
+  return normalized;
 }
 
 async function resolveAndValidateTagIds(
@@ -235,6 +241,7 @@ export interface CreateTopicInput {
   draftVersion?: number;
   signals?: unknown;
   turnstile?: string | null;
+  work?: TopicWorkDraftInput;
 }
 
 /**
@@ -311,11 +318,11 @@ export async function createTopic(params: {
 
     const insertRes = await client.query<{ id: string; version: string }>(
       `INSERT INTO "topics"
-         ("category_id", "author_id", "title", "body_md", "body_html", "toc", "kind", "status",
+         ("category_id", "author_id", "title", "body_md", "body_html", "toc", "render_version", "kind", "status",
           "locked", "featured", "demoted", "ai_assisted", "last_floor", "reply_count", "last_visible_floor",
           "last_bump_at", "published_at", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8,
-               false, false, $9, $10, 0, 0, NULL, $11, $11, $12, $12)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9,
+               false, false, $10, $11, 0, 0, NULL, $12, $12, $13, $13)
        RETURNING "id"::text, "version"::text`,
       [
         cat.id,
@@ -324,6 +331,7 @@ export async function createTopic(params: {
         bodyMd,
         rendered.html,
         JSON.stringify(rendered.toc),
+        RENDER_VERSION,
         kind,
         topicStatus,
         riskResult.demoted,
@@ -335,6 +343,22 @@ export async function createTopic(params: {
 
     const topicId = insertRes.rows[0]!.id;
     const version = Number(insertRes.rows[0]!.version);
+
+    // 可选互动作品扩展草稿（默认普通讨论无此字段；受 works && workSubmissions 双开关门控）
+    if (params.input.work) {
+      if (!featuresCfg.works || !featuresCfg.workSubmissions) {
+        throw new AppError("FORBIDDEN", {
+          message: "当前站点未开启互动作品投稿功能",
+        });
+      }
+      await createWorkDraftForTopic(client, {
+        topicId,
+        actorId,
+        draft: params.input.work,
+        appUrl: params.appUrl,
+        now,
+      });
+    }
 
     // 持久化四维风控评分信号
     await persistRiskSignal(client, {
@@ -766,10 +790,17 @@ export async function getTopicDetail(params: {
   const publicStatus =
     row.status === "removed" ? "withdrawn" : row.status === "locked" ? "published" : row.status;
 
+  const hydratedBodyHtml = await hydrateCodeCitationsInHtml(row.body_html, {
+    topicId: row.id,
+    viewerId: params.viewer.id,
+    viewerRole: params.viewer.role,
+    db,
+  });
+
   return {
     id: row.id,
     title: row.title,
-    bodyHtml: row.body_html,
+    bodyHtml: hydratedBodyHtml,
     bodyMd: row.body_md,
     toc: Array.isArray(row.toc) ? row.toc : [],
     kind: row.kind,
@@ -1014,6 +1045,7 @@ export async function updateTopic(params: {
            "body_md" = $3,
            "body_html" = $4,
            "toc" = $5::jsonb,
+           "render_version" = CASE WHEN $10 THEN $11 ELSE "render_version" END,
            "category_id" = $6,
            "ai_assisted" = $7,
            "version" = $8,
@@ -1029,6 +1061,8 @@ export async function updateTopic(params: {
         nextAiAssisted,
         String(nextVersion),
         now,
+        bodyChanged,
+        RENDER_VERSION,
       ],
     );
 

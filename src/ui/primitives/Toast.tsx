@@ -143,7 +143,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 onClick={() => dismiss(item.id)}
                 aria-label="关闭提示"
                 title="关闭"
-                className="of-press -mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] text-[var(--muted)] of-hover-surface cursor-pointer"
+                className="of-press -mr-1.5 -mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[5px] text-[var(--muted)] of-hover-surface cursor-pointer"
               >
                 <X className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
               </button>

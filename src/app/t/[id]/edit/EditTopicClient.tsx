@@ -106,7 +106,8 @@ export function EditTopicClient({
               ifMatchVersion: version,
               body: {
                 title: title.trim(),
-                body: body.trim(),
+                // 正文原样提交，保留首行四空格缩进、Tab 与硬换行
+                body,
                 categoryId,
                 tagIds: initialTagIds,
                 aiAssisted,

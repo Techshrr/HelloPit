@@ -16,27 +16,16 @@ export default async function GrowthPage() {
 
   const overview = await getGrowthOverview(auth.user.id);
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/growth">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/growth">
       <main id="main-content" className="of-container max-w-[960px] py-6 space-y-4">
         <div className="space-y-2">
           <h1 className="m-0 text-[22px] font-semibold leading-8 text-[var(--text)]">
             成长中心
           </h1>
-          <GrowthSubNav active="growth" />
+          <GrowthSubNav active="growth" features={brand.config.features} />
         </div>
-        <GrowthOverviewClient initial={overview} />
+        <GrowthOverviewClient initial={overview} features={brand.config.features} />
       </main>
     </AppFrame>
   );

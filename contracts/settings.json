@@ -54,7 +54,13 @@
     "rankings": true,
     "giveaways": false,
     "memberGiveaways": false,
-    "physicalPrizes": false
+    "physicalPrizes": false,
+    "works": false,
+    "workSubmissions": false,
+    "workRuntime": false,
+    "workFeatured": false,
+    "workSampleGallery": false,
+    "workImageUpload": false
   },
   "community": {
     "topicsPerPage": 35,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
+import { clearCsrfCache } from "@/ui/forum/api-client";
 import { Button, Field, Input } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
 
@@ -72,6 +73,7 @@ export function ChallengeClient({ hasMfaCookie = false }: { hasMfaCookie?: boole
         return;
       }
       sessionStorage.removeItem("of_mfa_challenge");
+      clearCsrfCache();
       router.push(json.data?.redirect ?? "/");
       router.refresh();
     } catch {

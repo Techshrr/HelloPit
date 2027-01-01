@@ -89,6 +89,8 @@ export default async function RootLayout({
   return (
     <html lang={brand.locale || "zh-CN"} suppressHydrationWarning>
       <head>
+        {/* eslint-disable-next-line @next/next/no-css-tags */}
+        <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
         <script
           nonce={nonce}
           suppressHydrationWarning

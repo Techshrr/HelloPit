@@ -528,6 +528,79 @@ export async function listUserTasks(
   };
 }
 
+/**
+ * 任务中心暂停期间的只读历史查询：仅返回本人已完成（claimed）记录，不派发新实例、不修改状态。
+ */
+export async function listUserTaskHistoryReadOnly(
+  userId: string,
+  params: { page?: number; pageSize?: number } = {},
+): Promise<{ items: TaskListItemDto[]; page: number; pageSize: number; hasMore: boolean; total: number }> {
+  const pool = getAppPool();
+  const page = Math.max(1, params.page ?? 1);
+  const pageSize = Math.max(1, Math.min(50, params.pageSize ?? 20));
+  const offset = (page - 1) * pageSize;
+
+  const [countRes, rowsRes] = await Promise.all([
+    pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count
+       FROM "task_instances"
+       WHERE "user_id" = $1 AND "state" = 'claimed'`,
+      [userId],
+    ),
+    pool.query<{
+      id: string;
+      task_key: string;
+      period: string;
+      progress: number;
+      snapshot: Record<string, unknown>;
+      state: TaskInstanceState;
+      expires_at: Date | null;
+    }>(
+      `SELECT
+         "id"::text,
+         "task_key",
+         "period",
+         "progress",
+         "snapshot",
+         "state",
+         "expires_at"
+       FROM "task_instances"
+       WHERE "user_id" = $1 AND "state" = 'claimed'
+       ORDER BY "claimed_at" DESC NULLS LAST, "id" DESC
+       LIMIT $2 OFFSET $3`,
+      [userId, pageSize, offset],
+    ),
+  ]);
+
+  const total = Number(countRes.rows[0]?.count ?? "0");
+  const items: TaskListItemDto[] = rowsRes.rows.map((r) => {
+    const snap = r.snapshot ?? {};
+    const periodType = (snap.periodType as TaskPeriodType | undefined) ?? "once";
+    return {
+      id: r.id,
+      slug: r.task_key,
+      title: String(snap.title ?? r.task_key),
+      periodType,
+      period: r.period,
+      target: Number(snap.target ?? 1),
+      progress: r.progress,
+      rewardXp: Number(snap.xp ?? 0),
+      badgeSlug: typeof snap.badgeSlug === "string" ? snap.badgeSlug : null,
+      expiresAt: r.expires_at ? r.expires_at.toISOString() : null,
+      state: r.state,
+      action: null,
+    };
+  });
+
+  return {
+    items,
+    page,
+    pageSize,
+    hasMore: offset + items.length < total,
+    total,
+  };
+}
+
 export interface ClaimTaskResultDto {
   id: string;
   state: "claimed" | "already_claimed";

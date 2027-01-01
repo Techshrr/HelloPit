@@ -51,7 +51,7 @@
 ## 2026-12-26 21:41 +08:00 · 规范暂停断点（触发 5 小时额度 10% 保护线）
 - **暂停原因**：Gemini 5 小时额度降至 **`10%`**（重置时间 `2026-12-26T17:29:14Z` / 北京时间 `2026-12-27 01:29`）；同时 `verifier`（原切至第三方 `claude-opus-5-5-high`）报 `RESOURCE_EXHAUSTED (429): 5-hour third-party usage limit reached`。严格遵守“5 小时额度剩 10% 规范暂停”指令，停止派发新任务与耗时构建/测试。
 - **环境与 Git 断点**：
-  - 工作目录：`d:\Project\www.hellopit.com`
+  - 工作目录：本地工作目录
   - 分支 / HEAD：`main` / `9ec104a`（已提交 Wave 0–2 全部通过独立验收的代码）
   - 已完成且已独立验收（14/77 工作包）：
     - Wave 0：`M0-01 ~ M0-04`（`Q001–Q004 PASS`，commit `98804a8` + `dd65af3`）
@@ -86,7 +86,7 @@
 ## 2026-12-26 22:19 +08:00 · 规范暂停断点（触发 5 小时额度 9% 保护线）
 - **暂停原因**：Gemini 5 小时额度降至 **`9%`**（低于 10% 红线，重置时间 `2026-12-26T18:47:13Z` / 北京时间 `2026-12-27 02:47`）；且 `monitor`、`verifier` 被外部环境切至第三方 Claude 模型后报 `RESOURCE_EXHAUSTED (429): Third-party quota reached`。严格遵守“5 小时额度剩 10% 规范暂停”指令，停止派发新任务与耗时构建/测试。
 - **环境与 Git 断点**：
-  - 工作目录：`d:\Project\www.hellopit.com`
+  - 工作目录：本地工作目录
   - 分支 / HEAD：`main` / `bf01b86`（已提交 Wave 0–3 全部通过独立验收的代码）
   - 已完成且已独立验收提交（22 / 77 工作包）：
     - Wave 0：`M0-01 ~ M0-04`（`Q001–Q004 PASS`，`98804a8` + `dd65af3`）
@@ -128,7 +128,7 @@
   3. `prepareCommentGiveawayEntry` / `finalizeCommentGiveawayEntry` / `settlePendingCommentEntryOnPublish` / `onCommentEditedForGiveaway` → `src/modules/community/comments.ts` 及 `/api/topics/[id]/comments`
 - 实时额度：Gemini 5 小时额度剩余 **`12%`**（逼近 10% 保护线，重置时间 `2026-12-26T19:25:10Z` / 北京时间 `2026-12-27 03:25`）。不足以安全启动下一波次（Wave 5A），现主动在干净基线 `d980261` 处规范暂停。
 - **当前无损断点**：
-  - 工作目录：`d:\Project\www.hellopit.com` · 分支：`main` · HEAD：`d980261`（工作树 clean，无远端）
+  - 工作目录：本地工作目录 · 分支：`main` · HEAD：`d980261`（工作树 clean，无远端）
   - 已完成且已独立验收提交：**40 / 77 工作包**（M0–M4 全量通过！）
     - Wave 0：`M0-01 ~ M0-04`（`Q001–Q004 PASS`，`98804a8` + `dd65af3`）
     - Wave 1：`M1-01 ~ M1-05`（`Q005–Q009 PASS`，`4954281`）
@@ -157,7 +157,7 @@
 ## 2026-12-28 13:00 +08:00 · 规范暂停断点（Gemini 额度 13% 逼近 10% 红线）
 - **暂停原因**：Gemini 5 小时额度降至 **`13%`**（重置时间 `2026-12-28T08:01:36Z` / 北京时间 `16:01`），且 `verifier`（原误切至第三方 `claude-opus-5-5-high`）报 `RESOURCE_EXHAUSTED (429)`；`admin-core-api` 亦处于 `waiting` 停下状态。为严守 10% 保护线，立即保存完整断点并暂停，不执行耗时全量验收。
 - **环境与 Git 断点**：
-  - 工作目录：`d:\Project\www.hellopit.com` · 分支：`main` · HEAD：`e4b7e0a`（无远端）
+  - 工作目录：本地工作目录 · 分支：`main` · HEAD：`e4b7e0a`（无远端）
   - 已完成且已独立验收提交：**51 / 77 工作包**（M0–M4 全部 + Wave 5A 全部）
   - 隔离 Docker 服务：`openforum-postgres` (5434)、`openforum-redis` (6381)、`openforum-meilisearch` (7702)、`openforum-mailpit` (1027/8027) 全部 `healthy`。
 - **未提交工作树（Wave 5B 已落盘待收尾与独立验收，共 20 个未跟踪条目，`TASKS.md` 中 M5-01, M5-06~10 保持 `[ ]`）**：
@@ -182,7 +182,7 @@
 ## 2026-12-28 13:35 +08:00 · 规范暂停断点（触发 5 小时额度 5%–7% 保护线）
 - **暂停原因**：Gemini 5 小时额度降至 **`7%`**（`swarm{action:"models"}` 实时查询，随后系统告警提示 `gemini-helium-high` 仅剩 **`5%`**，均已跌破 10% 红线，重置时间 `2026-12-28T10:02:56Z` / 北京时间 `18:02:56`）；同时系统自动切至第三方 Claude 模型的 `verifier`（`claude-opus-5-5-high`）与 `monitor`（`claude-sonnet-5-5-low`）均报 `RESOURCE_EXHAUSTED (429): Third-party quota reached`。当前全部实现 worker（`search-seo-geo`、`privacy-outbound`）均已 `waiting` 静默（0 token 消耗）。
 - **环境与 Git 断点**：
-  - 工作目录：`d:\Project\www.hellopit.com` · 分支：`main` · HEAD：`51c7104`（无远端）
+  - 工作目录：本地工作目录 · 分支：`main` · HEAD：`51c7104`（无远端）
   - 已完成且独立验收提交：**57 / 77 工作包**（M0–M5 全量）
   - 隔离 Docker 服务：`openforum-postgres` (5434)、`openforum-redis` (6381)、`openforum-meilisearch` (7702)、`openforum-mailpit` (1027/8027) 运行中，零触碰外部项目。
 - **未提交工作树（Wave 6 共 40 个未跟踪条目，无越界修改共享文件，`TASKS.md` 中 M6 保持 `[ ]`）**：
@@ -373,7 +373,7 @@
 ## 2026-12-29 17:48 +08:00 · 规范暂停断点（触发 5 小时额度 3% 保护线 · RC.3.9–RC.3.14 Wave C）
 - **暂停原因**：Gemini 全系列 5 小时可用额度从 `23%` 骤降至 **`3%`**（低于 `10%` 保护红线；重置时间 `2026-12-29T14:22:33Z` / 北京时间 **`22:22`**）。严禁切换 Claude 模型，立即规范暂停并保存无损断点。
 - **环境与 Git 状态**：
-  - 工作目录：`d:\Project\www.hellopit.com`
+  - 工作目录：本地工作目录
   - 分支 / 基线：`fix/rc22-ci-brand` / 基线 `261d9c615960435a03e81cb631288d3709d10696`（GitHub Actions #6 `52476524908` 4/4 Job SUCCESS）
   - **本地工作树全部 RC.3.9–RC.3.14 改动尚未 `git commit` / `git push`**；`legal/operator.json` 保持全 `null` 未改。
   - 原开发容器 `openforum-{postgres,redis,meilisearch,mailpit}`（端口 `5434/6381/7702/1027,8027`）完好运行；**隔离验证容器** `openforum-rc314-{postgres,redis,meilisearch,mailpit}`（端口 `15437/16384/17705/11030,18030`）与网络 `openforum-rc314-net` 仍在运行供 `rc312-community-e2e` 使用（验收收尾后由主控销毁）。
@@ -447,3 +447,146 @@
 - **加密备份与隔离恢复演练**：每日 `03:15 UTC` cron 与 logrotate 就绪；实跑加密备份 `openforum-backup-2026-12-29T21-03-59-709Z-acc45b`（96K）与配置快照；隔离库 `openforum_restore_drill` 解密恢复 `86/86` 表一致，**RPO 7s / RTO 1.756s**，演练库已清理。
 - **交付文档与截图**：新增 `docs/RC4-STAGING-{DEPLOYMENT,VERIFICATION,OPERATIONS}.md`、`docs/RC4-PROVIDER-STATUS.md` 及 `artifacts/rc4-staging/`（8 张脱敏截图）。
 - **边界与待办**：外部第三方凭据（Google OAuth/One Tap、GitHub OAuth、Turnstile、正式 SMTP、Cloudflare R2、授权镜像仓库）与真实运营主体签署仍为 `PENDING`，当前**不满足正式公开运营条件**，未发布 Release、未开启 `site.public=true`。
+
+
+## 2026-12-30 20:26 +08:00 · RC.4.1 规范暂停断点（接近 5 小时额度 10% 保护线）
+- **暂停原因**：Gemini 全系列 5 小时额度降至 **`12%`**（距 10% 保护线仅 2%，重置时间 `2026-12-30T14:27:15Z` / 北京时间 `22:27`）。严格遵守“5 小时额度剩 10% 规范暂停、永久禁用 Claude”规则，在完成阶段 1–2 本地全绿构建后立即安全落盘并暂停。
+- **环境与 Git 断点**：
+  - 工作目录：本地工作目录
+  - 修复分支：`fix/rc41-hardening`（基于 `main` / `c5cc0a95bd03e72d65fde92b778f54832868684b`，GitHub Actions #10 4/4 全绿）
+  - 服务器：`34.84.207.197`（`https://www.hellopit.com`，`/opt/hellopit-docker`），当前仍运行旧版 `80b86ca`（7 容器全 healthy），**尚未执行升级部署**
+  - **服务器变更前基线与回滚备份已就绪**：
+    - 采样时间：`2026-12-30T12:04:57Z`，内存 `1.3Gi / 7.7Gi`（`6.5Gi` 可用），Swap `916Ki / 2.0Gi`，磁盘 `11G / 30G`（`40%`，`17G` 可用）
+    - 前序加密备份：`openforum-backup-2026-12-30T12-05-03-608Z-4b6545`（86 表，`logical_pg`，加密，耗时 `1168ms`，`disk_use=40%`）
+  - **HelloPit 品牌资产核查**：已只读扫描 `C:\Users\17927\Documents\LOGO` 全部 30 个子目录及递归文件，无任何 HelloPit 正式源文件；未重绘替代，保留后台 `/admin/appearance` 上传能力。
+  - **Swarm 清理**：`rc41-legal-auth-owner`、`rc41-pagination-flags`、`rc41-ui-polish`、`rc41-backup-ops` 均已完工并回收，仅保留 `monitor`。
+- **已完成并已本地全绿通过的内容（113 个变更条目）**：
+  1. **P0 法律文档防泄漏与发布校验**：`getPublicLegalDocument` 移除模板公开回退，未发布显示中文「暂未发布」空态；删除前台 `English` 切换与页脚 `SHA-256`；新增 `validateLegalDocumentForPublish` 与 `GET /api/admin/legal?mode=template` 后台预览（自动注入站点名/简介/有效联系邮箱/域名，禁虚构主体）。
+  2. **P0 统一注册可用性（fail-closed）与 Mailpit/SMTP 诚实区分**：新增 `src/modules/mail/delivery-status.ts` 与 `src/modules/identity/registration-availability.ts`；修复 `/register` fail-open；强制三份中文必选文档（`terms`、`privacy`、`guidelines`）齐全；区分 `real_smtp` / `local_mailpit` / `unconfigured`，`staging`/`production` 默认关闭对普通访客的 Mailpit 自助承诺（保留 `ALLOW_MAILPIT_SELF_SERVICE=1` 受控自测开关）；同步接入 `/api/auth/context`、`/register`、`/invite/[code]`、OAuth/One Tap 新用户、`/complete-signup`、`/forgot-password`。
+  3. **P1 站长正式交接能力**：新增 `POST /api/auth/mfa/rotate`、`POST /api/auth/mfa/rotate/confirm`、`POST /api/auth/mfa/recovery-codes`（要求 5m 近期认证，中途取消不破坏现有 MFA），`SecurityClient.tsx` 增加无缝重绑、重新生成 10 枚恢复码与 6 步「站长正式交接检查清单」（保留现有测试站长凭据不变）。
+  4. **P1 全站分页完整性**：新增 `src/lib/pagination.ts`；补齐 `/giveaways`、`/me/giveaways` + `/api/account/giveaways`、`/ruling`、`/tasks`、`/giveaways/new`（消除 `LIMIT 30`）、`/settings/invites`、`/settings/privacy/confirm`、`/api/account/blocks`、`/following`、`/u/[username]`、`/bookmarks`、`/growth/history`、`/notifications`、`/me/posts`、`/rankings`、`/search` 以及 `ModWorkbenchClient`、`TagsView`、`CategoriesView`、`BadgesView`、`AnnouncementsView`、`TasksView` 分页控件与超页提示。
+  5. **P1 功能开关与前台一致性**：登录页无 OAuth 时移除第三方文案；`/search` 显式区分 `site_private`、服务故障、降级模式、无结果并删除「标签 slug」；抽奖双开关（`giveaways`/`memberGiveaways`）联动并保留历史与合法领奖权益；签到/补签/任务/排行榜开关联动与 `revalidatePath("/", "layout")` 即时失效。
+  6. **UI/UX 精修（Impeccable + Emil）**：移除「新站点不预置任何模拟帖子」等开发说明；首页空态隐藏右栏重复「发布主题」主按钮；合并首页右栏重复成长/签到/榜单入口并接入 `features` 开关；精修 `AuthShell`、`Badge`/`RoleTag`/`HonorBadge`、暗色焦点环、`prefers-reduced-motion` 与 320px/390px 触控热区。
+  7. **P0 备份恢复 RPO/RTO 口径修正与运维告警脚本**：拆分 `backupCreatedAt`/`backupAgeSeconds`/`scheduledBackupIntervalSeconds`/`walArchivingEnabled`/`guaranteedRpoSeconds`/`rpoGuaranteeStatus`/`restoreScriptDurationSeconds`/`fullServiceRecoveryNote`/`remoteOffsite`；成功/失败原子写 `status.json`；本机路径禁冒充异机；新增 `ops/backup/check-backup-health.ts` 与 `ops/runbooks/staging-backup{,-healthcheck}.sh`（7 项必需配置全打包，适配 2C8G30GB 每 6 小时备份保留 7 天）；`overview.ts` + `OverviewView.tsx` 实时呈现备份健康。
+  8. **契约与测试同步**：更新 `contracts/openapi.json`、`contracts/routes.def`、`src/contracts/{auth,registry}.ts`、`scripts/verify-contracts.ts`、`tests/unit/m1-contracts.test.ts`（`183 paths / 213 operations`）；更新 `tests/integration/m3-oauth-account.test.ts` 补齐 `guidelines` 夹具；新增 `tests/unit/ops-backup-restore.test.ts`（6 用例）与 `tests/unit/rc41-hardening.test.ts`（13 用例）。
+- **已实测通过命令（全部 exit 0）**：
+  - `pnpm verify:contracts`：`PASS: 183 paths / 213 operations / 213 unique operationIds, 16 settings sections, 0 conflicts, 0 z.any().`
+  - `pnpm typecheck`：0 errors
+  - `pnpm lint`：0 errors / 0 warnings
+  - `pnpm test`：25/25 测试文件，206/206 用例通过
+  - `pnpm build`：Next.js 16.5.3 Turbopack 生产构建通过
+  - `pnpm worker:build`：200 文件 / 171 文件 694 处 ESM 重写通过
+  - `pnpm updater:build`：14 文件 / 5 文件 10 处 ESM 重写通过
+- **未验证与恢复后精确下一步**：
+  1. 额度重置后先查看本次推送 `fix/rc41-hardening` 触发的 GitHub Actions 运行结果（若有失败先修复）。
+  2. 本地补跑 `pnpm test:integration`、Docker 三目标镜像构建与新增 `tests/e2e/rc41-hardening.spec.ts`（覆盖法律未发布/校验、注册 fail-closed、分页超单页、功能开关、站长 MFA 重绑与交接清单）及 Chromium/Firefox/WebKit 回归。
+  3. SSH 登录 `34.84.207.197`（密钥 `~/.ssh/openforum_rc4_ed25519`）部署 `fix/rc41-hardening` 至 `/opt/hellopit-docker`：重建 `web`/`worker`/`updater` 与工具镜像，挂载 `BACKUP_STATUS_FILE=/data/backups/status.json`（注意 `0640`/属主可读），部署新版 `/usr/local/sbin/openforum-staging-backup{,-healthcheck}.sh` 与 `0 */6 * * *` / `15 * * * *` cron（先 `bash -n` 校验语法），核查 `/etc/openforum-staging` 与 `.env` 权限 `700`/`600`。
+  4. **真实附件 + 完整 7 项配置加密备份恢复演练**：写入 `rc41-drill/` 多类附件（PNG/JPEG/头像/Logo/>1MB），实测加密备份与 cron 执行 + 健康检查告警阈值演练，在独立隔离库 `openforum_rc41_restore_drill` 与临时目录 `/tmp/rc41-restore-uploads` 恢复并逐表/逐文件 SHA-256 核验，记录精确 RPO/RTO 字段，随后清理演练库与临时附件。
+  5. **公网真机验收（`https://www.hellopit.com`）**：先截空状态图，再写入 `rc41_verify_*` 自然中文测试数据（含超单页主题/抽奖/任务）覆盖 `320/390/768/1024/1440/1920px`、浅暗色、键盘、200% 缩放，脱敏截图存入 `artifacts/rc41-staging/` 并逐张 `read_file` 复核，随后精准清理测试数据并采集部署后资源占用对比。
+  6. 撰写 `docs/RC4.1-HARDENING-REPORT.md`，更新 `TASKS.md`、`docs/RC4-STAGING-{OPERATIONS,VERIFICATION}.md`、`docs/RC4-PROVIDER-STATUS.md` 与 QA 矩阵，脱敏扫描后常规推送至远端 CI 4/4 全绿，按 12 项清单汇报（暂不合并 `main`、不发 Release、不开放公众注册）。
+
+
+## 2026-12-30 21:01 +08:00 · RC.4.1 服务器部署、备份恢复演练与公网真机验收完成
+- **分支 / 基线**：`fix/rc41-hardening`（代码提交 `1134218ce9641b1da1f1ce3817511c21bfa15ebe`，基于 `main` `c5cc0a95bd03e72d65fde92b778f54832868684b`；未合并 `main`、未发 Release、未开放公众注册）。
+- **远端 CI #12（`1134218`）**：`https://github.com/Techshrr/HelloPit/actions/runs/52751959266` — **`quality` / `integration` / `docker` / `e2e` 4/4 `completed / success`**。
+- **服务器切换与权限收紧**：清理先前漏传 `-p hellopit-staging` 误建的空 `hellopit-docker` 堆栈（无引用），保留 `rollback-80b86ca` 回滚镜像；`hellopit-staging` 全部 7 容器切换至 RC.4.1 新版镜像且健康（`/api/healthz` 200、`/api/readyz` 200，PG `2ms` / Redis `7ms`）。部署后内存 `1.3Gi / 7.7Gi`（`6.5Gi` 可用）、Swap `1.3Mi / 2.0Gi`、磁盘 `13G / 30G`（`45%`，`16G` 可用）。
+- **备份恢复演练与告警**：安装新版 `openforum-staging-backup.sh`（收紧 `openforum-backup-*` 为 `700`/`600`、`backups_data/_data` 为 `711 root:root`、`status.json` `644`）与 `openforum-staging-backup-healthcheck.sh` 及 `0 */6 * * *` / `15 * * * *` cron；模拟 Cron（`env -i`）耗时 4s（`backup.ts` 970ms）、7/7 配置快照 `complete=true`；6 类真实附件（99B–1.26MB）在隔离库 `openforum_rc41_restore_drill` 与 `/tmp/rc41-restore-uploads` 解密恢复：`86/86` 表一致、`6/6` 附件一致且宿主机 `sha256sum` `diff -u` 100% 匹配；准确 RPO/RTO 口径：`backupAgeSeconds=6s`（仅样本新鲜度）、`scheduledBackupIntervalSeconds=21600s`、`walArchivingEnabled=false`、`guaranteedRpoSeconds=21600s`（`exceeds_target_without_wal`）、`restoreScriptDurationSeconds=2.051s`、`remoteOffsite="pending_unconfigured"`；真实健康检查 `exit 0`、模拟过期/失败 `exit 2` (`critical`)；`web` 容器实测仅能读取 `/data/backups/status.json`，列目录与读快照均 `Permission denied`。
+- **公网三引擎与真机双态验收**：`E2E_EXTERNAL_SERVER=1 E2E_BASE_URL=https://www.hellopit.com` 实跑 `tests/e2e/rc41-hardening.spec.ts` **15/15 PASS**（`1.0m`）；采集 `artifacts/rc41-staging/` 25 张脱敏截图（10 空态 + 12 有内容前台 + 3 站长后台，全部 `status=200 overflow=0 consoleErr=0 5xx=0 forbidden=[]`）；验证 6 视口（`320/390/768/1024/1440/1920`）零溢出、Tab `2px solid` 焦点环、暗色切换、200% 缩放等效 `720px` 零溢出、首页/`/giveaways`/`/ruling`/`/rankings` 超单页分页无重复；补拍无遮挡中文「确认违规/已驳回」与四类抽奖方式标签截图；精准清理全部 `941000000000–941999999999` 临时验收数据并还原 `features`（`users=1`、`topics=0`、`giveaways=0`、`rulings=0`、`owner_sessions=0`、`site.public=false`、`giveaways=false`、`memberGiveaways=false`）。
+- **文档与归档**：新增 `docs/RC4.1-HARDENING-REPORT.md` 与 `artifacts/rc41-staging/README.md`，同步更新 `docs/RC4-STAGING-{OPERATIONS,VERIFICATION}.md`、`docs/RC4-PROVIDER-STATUS.md`、`TASKS.md` 与 `qa/provider-matrix.csv`。
+- **边界与待办**：外部真实凭据（OAuth/One Tap/Turnstile/正式 SMTP/R2/授权镜像仓库/异机存储/持续 WAL 归档）、运营主体签署与 HelloPit 正式 Logo 源文件仍为 `PENDING`。正式站长接管时须按 `/settings/security` 交接清单轮换邮箱、密码、MFA 与 10 枚恢复码。
+
+
+## 2026-12-31 05:10 +08:00 · RC.4.2 R5 规范暂停断点（触发 5 小时额度 10% 保护红线）
+- **暂停原因**：`gemini-helium-xhigh` 5 小时额度降至 **`10%`**（`gemini-4-neon-xhigh` 前一次检查 `13%`），重置时间 `2026-12-31T00:48:26Z`（北京时间 `2026-12-31 08:48`）。严格遵守“5 小时额度剩 10% 规范暂停”指令，立即停止后续部署与长命令。**永久禁用 Claude。**
+- **Git 断点**：
+  - 工作目录：本地工作目录
+  - 分支：`feat/rc42-play`（基于 `fix/rc41-hardening` @ `c8bc9af193d23cd88b5b12248546f05807045fcf`，**未合并 `main`、未发 Release、未开放公网注册**）
+  - Wave 1 提交：`37c744d`（讨论先行、Markdown 引擎、Shiki 45 语言按需懒加载、KaTeX 本地字体与 MathML、静态 Mermaid PNG、A1–A10 修复、`cmdk` 命令面板、增量迁移 `0003`）
+  - Wave 2 已推送代码提交：**`759b07aa1b8f2362a3173c9b3248ed41264f0f02`**（已推送 `origin/feat/rc42-play`）
+  - 本地仅新增 3 份报告初稿（`docs/R5-MARKDOWN-SUPPORT-MATRIX.md`、`docs/R5-WORKS-SECURITY-REPORT.md`、`docs/R5-FEATURE-PARITY-MATRIX.md`）及本断点记录（未推送，避免额外触发 CI 浪费额度）。
+- **已验证通过（均为 exit 0）**：
+  - Wave 2 三路开发（`r5-works-backend` / `r5-works-interactive-ui` / `r5-works-admin-mod`）及独立只读审查员 `r5-verifier`（#243，发现 2 个 P0、7 个 P1 与 P2，均已全部修复并 `kill` 回收；当前 Swarm 仅保留 `monitor` waiting）。
+  - 契约同步：`contracts/openapi.json`、`contracts/routes.def`、`src/contracts/registry.ts`、`scripts/verify-contracts.ts`、`tests/unit/m1-contracts.test.ts` 已同步至 **196 paths / 229 operations / 229 unique operationIds**，`verify:contracts` PASS。
+  - 向后兼容关键修复：`src/contracts/settings.ts` 中 6 个 R5 新增 `features` 开关已补 `.default(false)`，消除旧库 `site.settings_validation_fallback` 风险。
+  - 脱敏与跨平台修复：`tests/unit/r5-markdown.test.ts` 移除硬编码本机路径（改可选 `process.env.R5_SPEC_DIR` + 自包含等价夹具），内置模式与外部原样本模式均 **9/9 PASS**；`src`/`tests`/`scripts` 零本机绝对路径残留。
+  - 完整门禁 `task-5329`：`verify:contracts` PASS、`tsc --noEmit` 0 error、`eslint .` 0 error（唯一 warning `Clock3` 已在 `759b07a` 前删除）、`vitest` 单测 **27/27 文件、230/230 通过**、PG 集成全过（含 `r5-discussion-works.test.ts` 2/2，测试库 `users_left = 0`、`works_left = 0`）、`next build` / `worker:build` / `updater:build` 全 exit 0。
+  - 本地 Playwright 三引擎 `tests/e2e/r5-acceptance.spec.ts`：**21/21 PASS**（Chromium / Firefox / WebKit，59.2s；注：`759b07a` 提交前已加固深色切换与 `/credits`、`/c/general` 覆盖，待 CI `e2e` 与实机复验）。
+- **远端 GitHub Actions（`759b07aa1b8f2362a3173c9b3248ed41264f0f02`）**：
+  - Run：`https://github.com/Techshrr/HelloPit/actions/runs/52838078621`
+  - `Contracts, Typecheck, Lint, Unit & Builds`：**`completed / success`**
+  - `Migrations, Seed & PG Integration Tests`：**`completed / success`**
+  - `Docker Compose & 3-Target Image Builds`：**`completed / success`**
+  - `Playwright Core & Real User Journey Regression`：截至暂停时为 **`in_progress`**（`Install Playwright Chromium` 步骤运行中）。
+- **授权测试机（`https://www.hellopit.com`，`-p hellopit-staging`）当前状态（未变动，完全健康）**：
+  - 仍运行 `c8bc9af`（`fix/rc41-hardening`），7/7 容器 `Up (healthy)`，`/api/readyz` = `200` (`1.2.0-rc4`)，可用内存 `6.5Gi`，可用磁盘 `16G`（45%），`openforum-staging-backup` Cron 完整保留。
+  - 已完成部署前保护：已打 `hellopit-staging-{web,worker,updater}:rollback-rc41` 镜像 tag；已导出 17 行原 `settings-before.jsonl` 至 `/opt/hellopit-backups/rc42-pre/`（`700`/`600`）。
+  - 预备品牌资产已渲染至本地临时会话 scratch 品牌目录（**未入库**）（`horizontal-light/dark.png` 2179×417、`icon-light/dark.png` 417×417、`favicon/` 全套）。
+  - **重要预判风险**：`Dockerfile` 的 `web` 目标仅安装了 `font-droid-nonlatin`，未安装 `fontconfig`/`fc-cache`；部署后**务必**在新建 `web` 容器内实测 `sharp` 渲染含中文节点的 Mermaid PNG，若出现豆腐块立即补齐 `fontconfig` + `fc-cache -f` 并重走 CI。
+- **额度重置后精确恢复顺序**：
+  1. 先查 `https://api.github.com/repos/Techshrr/HelloPit/actions/runs/52838078621/jobs`：确认 `e2e` Job 最终结论（若失败读日志修复并推送 `origin/feat/rc42-play`；若 4/4 `success` 直接进下一步）。
+  2. Wave 3B（预置 SSH 免密登录，禁 `docker exec -i` 吞 stdin）：在 `/opt/hellopit-docker` 拉取 `origin/feat/rc42-play`（精确过绿 SHA）→ 用 `openforum_migrator` 执行 `0003_rc42_play_and_reading.sql` 并复核 `ops/db/roles.sql` → 串行构建 `web`/`worker`/`updater` → 在新 `web` 镜像内实测中文 Mermaid PNG 清晰无豆腐块 → 启动 7 容器至全部 `Up (healthy)` → 核验 `/api/healthz` 与 `/api/readyz` 版本为 `1.2.0-rc4.2`，保持 `workImageUpload=false`、注册关闭、第三方 PENDING。
+  3. Wave 3C：通过测试机 `/api/uploads`（`purpose=brand`）与站点外观配置上传 scratch 中的 4 张透明 PNG 与 Favicon，应用 `HelloPit` 品牌（主色 `#2458A6`）；实拍切回 `OpenForum` 默认名与 40 字无图标后再恢复 `HelloPit`；开启 `works` + `workRuntime` + `workSampleGallery`（保持 `workImageUpload=false`），在 `https://www.hellopit.com` 跑真机多视口/双态验收（含 `R5_REQUIRE_SAMPLES=1`、320/390/768/1024/1440/1920px、未滚动首屏+长图+浅暗+200% 缩放+Cookie 双态、改后截图存入 `artifacts/rc42-r5/`），随后精准清理全部临时测试数据与会话。
+  4. Wave 3D：`read_file` 逐张人工视觉复核截图 → 补全 `artifacts/rc42-r5/README.md`、`docs/R5-FINAL-DELIVERY.md`，回填 `docs/R5-{MARKDOWN-SUPPORT-MATRIX,WORKS-SECURITY-REPORT,FEATURE-PARITY-MATRIX}.md`、`TASKS.md`、`qa/` → 脱敏扫描 → 提交推送 `origin/feat/rc42-play` → 同步测试机工作副本 → 等待最终 HEAD CI 4/4 `success` → 汇报最终交付并附完成标记。
+
+
+## 2026-12-31 05:56 +08:00 · RC.4.2 R5 实机验收、视觉复核精修与脱敏归档完成
+- **分支 / 基线**：`feat/rc42-play`（基于 `fix/rc41-hardening` @ `c8bc9af193d23cd88b5b12248546f05807045fcf`；未合并 `main`、未强推、未发 Release、未开放公网注册）。
+- **代码提交链**：`37c744d` (Wave 1) → `759b07a` (Wave 2 + `r5-verifier` 修复) → `871715e` (CI `52842506314` 4/4 `success`) → `48a6761` (正文列表符号 + 320px 横标宽度 + `r5-acceptance.spec.ts` 选择器稳固，公网三引擎 **21/21 PASS**) → `aee524c` (KaTeX 块级公式去重 + 320px 无图标超长短名截断)。
+- **授权测试机（`https://www.hellopit.com`，`hellopit-staging`）**：已热切 `aee524c`（`hellopit-staging-web` `sha256:5cc8144c7ea821db90fbfd98b9cf64002aa3c1352bda9ae190de9e08a4df4b36`），7/7 容器 `Up (healthy)`，总表数 `93`，`/api/healthz` & `/api/readyz` 均 `200`（`1.2.0-rc4.2`，PG `17ms` / Redis `9ms`）；可用内存 `6.1Gi`，磁盘 `18G/30G`（`64%`，`11G` 可用）；`/etc/cron.d/openforum-staging-backup` 与 `rollback-rc41`/`rollback-80b86ca` tag 完好。
+- **品牌与双态配置**：经真实 `/api/uploads`（`purpose=brand`）上传 `HelloPit` 浅/深横标与图标（资产 `6`/`7`/`8`，匿名 200 WebP）并发布 `site`/`brand`（保持 `public=false`、`accent=slate`）；`features` 开启 `works`/`workSubmissions`/`workRuntime`/`workFeatured`/`workSampleGallery=true`，严守 `workImageUpload=false`（2C8G 不强装 ClamAV）。另实拍 `OpenForum` 默认态、40 字/长短名 320px 截断态与 `works=false` 纯论坛回退态。
+- **截图与报告**：`artifacts/rc42-r5/` 共 33 张脱敏截图（7 改前 + 26 改后，全部 `overflow=0` 且逐张 `read_file` 人工复核）；已定稿 `docs/R5-FINAL-DELIVERY.md`、`docs/R5-MARKDOWN-SUPPORT-MATRIX.md`、`docs/R5-WORKS-SECURITY-REPORT.md`、`docs/R5-FEATURE-PARITY-MATRIX.md` 与 `artifacts/rc42-r5/README.md`。
+- **精准清理核验**：`users_cnt=1`（原站长零触碰）、`topics_cnt=0`、`comments_cnt=0`、`works_cnt=0`、`work_versions_cnt=0`、`assets_cnt=3`、`temp_sessions_cnt=0`。
+- **待外部联调（PENDING）**：真实 ClamAV (`clamd`) 与病毒库验收、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、外部 URL 信誉服务、授权镜像仓库与持续异机 WAL 备份、`legal/operator.json` 运营主体签署。
+
+
+## 2026-12-31 22:25 +08:00 · RC.4.2 R5.1 独立复核补修、远端 CI 4/4、实机滚动部署与归档完成
+- **分支 / 提交链**：`feat/rc42-play`（基线 `79948ab` → 候选 `c9de947` → 最终部署候选 **`2f5d2847aa006bea516275c62425f7493545477b`**；**未合并 `main`、未强推、未发 Release、未开放公网注册**）。
+- **纠正 R5 过度概括结论**：保留全部 R5 历史记录，并在 `docs/R5.1-REMEDIATION-REPORT.md` 中纠正 R5 关于跨楼层引用、全页锚点、超长回复续读、作者新版与反馈复测 UI、清空体验撤引用、版本风险举报、外部离站安全及三引擎登录态闭环已全通的过度概括表述。
+- **核心补修（01–09 + 5 项联测新捕获生产缺陷）**：
+  - 01–08：新增 `src/lib/code-cite.ts`、`src/ui/works/WorkVersionDialog.tsx`、幂等 `ensureHtmlAnchorScope`、超长回复自适应 `TopicReadTracker`、宽松草稿 schema、`resolveReportTarget("work_version")` 公开态校验、版本绑定 `/jump/<ref>` 与受控模块 fail-closed、排序栏去溢出（`45/45`）、`/works`/`/discover` 去重与 `/samples` 用户视角文案。
+  - 新捕获并修复的 5 项生产缺陷：① `authorize.ts` `mod:access` 跨区版主越权；② `MarkdownEditor.tsx` 提交后 2s 残余草稿引发 `409`；③ SPA 登录/MFA/One Tap/退出漏调 `clearCsrfCache()` 引发首写 `403`；④ `WorkDetailPanel.tsx` 将 `external_web` 误纳入 `canRun`/`workRuntimeEnabled` 导致已过审外部作品永久无入口；⑤ `proxy.ts`/`(exit)/layout.tsx` 对 `/jump/[ref]` HTML 下发 `no-referrer` 导致表单 `Origin: null` 403（已改 `same-origin`，保留 `/continue` 303 `no-referrer`）。
+  - 修正 Actions #19 空库主键碰撞测试断言（`tests/integration/r51-works-security-and-reports.test.ts:562`）。
+- **验证结果**：
+  - 本地门禁：`verify:contracts`（196/229）、`typecheck` 0 错、`lint` 0 错、`test` 28/28 (243/243)、`test:integration` 24/24 (112/112)、三目标构建全过。
+  - 本地三引擎 `r51-authenticated-journeys.spec.ts`（同一脚本）：WebKit **7/7**（6.5m）、Chromium **7/7**（2.3m）、Firefox **7/7**（3.0m），均 `exit 0` 且 `r51_left=0`；本地三引擎 `r5-acceptance.spec.ts`：**21/21 PASS**。
+  - 远端 CI **[Actions #20](https://github.com/Techshrr/HelloPit/actions/runs/52977041712)**（`2f5d284`）：**4/4 `completed / success`**（含 Phase 3 R5.1 Authenticated E2E 1m57s）。
+  - 测试机 `https://www.hellopit.com`（`hellopit-staging`，零 DB 迁移）：已打 `rollback-r5` 标签并串行更新 `web` (`sha256:62f6b33c...`) 与 `worker` (`sha256:5564506a...`)，7/7 `Up (healthy)`、`healthz=200` / `readyz=200`、DB `users=1, topics=0, works=0, assets=3`、磁盘 `19G/30G (68%, 9.2G 可用)`、可用内存 `5.9Gi`。
+  - 公网只读复验：`r5-acceptance.spec.ts` 首轮 20/21（Chromium `A8` 瞬时 `width=0`，重跑 `1/1 PASS 5.2s`）；排序栏 `45/45`、`/works` `/discover` 各 1 处官方示例入口、`/samples` 用户视角、`/register` 200 受控关闭、6 视口零横向溢出。
+- **截图与归档**：`artifacts/rc42-r51/` 共 14 张脱敏截图（已逐张 `read_file` 复核）与 `README.md`，详报见 `docs/R5.1-REMEDIATION-REPORT.md`；`legal/operator.json` 保持全 `null`。
+- **待外部联调（PENDING）**：真实 ClamAV、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、URL 信誉服务、授权镜像仓库、持续异机 WAL 备份与运营主体签署。
+
+
+## 2026-12-31 18:03Z（+08:00 2027-01-01 02:03）· RC.4.2 R5.2 复核补修、全量三引擎 54/54、CI #22 4/4 与实机滚动部署完成
+- **分支 / 提交链**：`feat/rc42-play`（基线 `962430a` → 部署候选 **`832992bca170a75a6744e6828b245569a5a8d755`** → 文档与截图归档提交；**未合并 `main`、未强推、未发 Release、未开放公网注册**）。
+- **核心补修（01–06 + `r52-verifier` 审查修复 + 集成测试捕获真实缺陷）**：
+  - **01**：新增 `src/lib/work-version-link.ts`，通知/时间线/后台与版主台统一 `?versionId=`，兼容旧 `?version=` 并禁猜纯数字歧义，`unavailable`/`ambiguous` 禁套用当前版动作，`pushState` 保留 `history.state` + `popstate`，举报弹窗冻结目标。
+  - **02**：停止拷贝原楼明文进回复 Markdown；`src/lib/code-cite.ts` + `render.ts` 输出带 32 位 SHA-256 摘要的结构化指令与占位 `blockquote.of-code-cite-ref`；新增 `src/modules/community-read/code-cite-resolve.ts` 实时批量按权限/跨帖/屏蔽/摘要解析；摘要/通知/悬浮预览/搜索均剥离指令；**并修复 `moderateCommentVisibility` 递增 `version` 导致隐藏→恢复误判 `stale` 的真实缺陷**（带摘要指令以 128-bit SHA-256 为准，无摘要仍严卡 `version`）；新增只读脚本 `scripts/audit-legacy-code-cites.ts`。
+  - **03**：`submitWorkVersion` 同事务精确替换 `feedback_releases`（区分 `undefined` 与 `[]`），`WorkVersionDialog` 重试始终显式传 `feedbackIds`。
+  - **04**：新增 `src/ui/forum/read-progress-controller.ts` 接入 `TopicReadTracker.tsx`（慢请求后自动补发、指数退避 ≤3 次、`generation` 丢弃旧响应、无条件 keepalive）。
+  - **05**：新增 `src/ui/works/runtime-lease.ts` 接入 `WorkDetailPanel.tsx`（独立 45s Deadline + 8s `AbortController` + `epoch` 防迟到续命 + `denied` 即停 + 前后台切换先核验再恢复）。
+  - **06**：`PaperWingGame.tsx` 导出 `getGateRadiusForIndex` + `data-ring4-radius`/`data-work-version-id`；`r51` 真实点击 `/notifications` 打开 v1.3、滑杆调至 `100`、`features.works=false` `try...finally` 核心流程验证（含 `GiveawayEntryCard` 显式报名）；新增 `tests/e2e/r52-remediation.spec.ts` 覆盖 `03/04/05/D10–D15`（`D11` 明确分列脚本模拟与真实 OS IME）；`.github/workflows/ci.yml` Phase 3 接入 `r52` 并以临时库 `TRUNCATE rate_windows` 隔离防 429。
+- **验证与部署结果**：
+  - 本地门禁：`verify:contracts`（196/229）、`typecheck`/`lint` 0 错、`test` **31/31 (269)**、`test:integration` **26/26 (118)**、三目标构建全过。
+  - 本地三引擎 E2E：**54/54 PASS**（Chromium/Firefox/WebKit 各自的 `r5-acceptance` 7/7 + `r52` 4/4 + `r51` 7/7 全过，零跳过、最终库 `r51_left=0, r52_left=0, topics_total=0`）。
+  - 远端 CI **[Actions #22](https://github.com/Techshrr/HelloPit/actions/runs/53007339619)**（`832992b`）：**4/4 `completed / success`**（Phase 3 2m47s）。
+  - 测试机 `https://www.hellopit.com`（零 DB 迁移）：保留 `rollback-r5` 并打 `rollback-r51`，滚动更新 `web` (`sha256:57445135...`) 与 `worker` (`sha256:bda32bf5...`)，7/7 `Up (healthy)`、`healthz=200`/`readyz=200`、磁盘 `20G/30G (71%, 8.3G 可用)`、可用内存 `5.9Gi`、DB `users=1, topics=0, works=0, assets=3, legacy_cite_hits=0`。
+  - 公网三引擎非破坏性 `r5-acceptance.spec.ts` (`R5_REQUIRE_SAMPLES=1`)：**21/21 PASS**（2.9m，首轮无重跑；排序栏 `45/45`、390px 溢出 `0`）。
+- **归档与备注**：`artifacts/rc42-r52/` 共 12 张脱敏截图（全部 `read_file` 复核；注记深色实站横标为深墨色素材待后台补传浅色 `darkLogoUrl`）；详报见 `docs/R5.2-REMEDIATION-REPORT.md`；`legal/operator.json` 全 `null`，`features.workImageUpload=false`。
+- **PENDING**：真实 ClamAV、URL 信誉、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、授权升级仓库、持续异机 WAL 备份、运营主体签署、真实 OS IME 人工抽检。
+
+
+## 2026-12-31 22:05Z（+08:00 2027-01-01 06:05）· RC.4.2 R5.2.1 合并前补丁与验收完成（停留在 `feat/rc42-play` 待复审）
+- **分支 / 提交链**：`feat/rc42-play`（相对 `origin/main` `c5cc0a9` 领先 15、落后 0，`merge-tree` 零冲突，PR 数 `0`）：R5.2 基线 `7f334a7` → R5.2.1 候选 **`1ddc7a3aa424923abc36b12b66532a2f1a903cee`** → 文档与截图归档提交（零运行时代码差异）。**未合并 `main`、未强推、未创建 Release、未开放公众注册**。
+- **补丁与修复**：
+  - 仓库外 `02-verify.mjs`（Node `v24.22.1`）补丁前 **5/9（4 失败）** → 应用 `01-runtime-resume.patch`（`runtime-lease.ts`、`WorkDetailPanel.tsx`、`r52-works-version-and-lease.test.ts`）后 **9/9 PASS**（未入库外部补丁，未改 45s/15s/8s 常量）。
+  - 定位深色横标融入背景真实根因：`SiteHeader.tsx:413` 显式传 `effectiveTheme` 绕过了 `SiteBrand.tsx` 双 `<img>` CSS 瞬切（实站 DB 已配置纯白反白横标 Asset `7` `2048×392 avgRGB=[255,255,255]`，零资产改动）。已移除该传参，为浅/深 `<img>` 增加 `key`/`data-brand-logo`/`loading="eager"` 及仅暗色横标时的 `data-brand-light-fallback="true"`，并补 2 条 SSR 单测。
+  - 新增真实浏览器回归：`r52-remediation.spec.ts` `05` 升级、`05b`（15s 轮询迟到取消不影响 B 独立 8s 超时）、`05c`（深色横标 CSS 瞬切，已按 `r521-verifier` 修复 1 P1 + 2 P2）；`r51-authenticated-journeys.spec.ts` `04` 末尾补证 `v1.4` 发布后成员再次点击 `v1.3` 发布通知验 `92px`。
+- **验证与部署**：
+  - 本地门禁：`02-verify.mjs` **9/9**、`verify:contracts`（196/229）、`typecheck`/`lint` 0 错、`test` **31/31 (273/273)**、`test:integration` **26/26 (118/118)**、三目标构建与 `docker compose config --quiet` 全过。
+  - 本地三引擎 E2E：**60/60 PASS**（Chromium `7+6+7` / Firefox `7+6+7` / WebKit `7+6+7`，首轮零失败零跳过，残留 `0/0`）。
+  - 远端 CI **[Actions #24](https://github.com/Techshrr/HelloPit/actions/runs/53042055352)**（`1ddc7a3`）：**4/4 `completed / success`**（Phase 3 3m09s）。
+  - 测试机备份校验：以精确 cron 环境变量生成 `openforum-backup-2026-12-31T21-36-13-335Z-665099`（94 表、3 附件、配置 7/7、巡检 `exit 0`），`SHA256SUMS` 与 `OFBK` AES-256-GCM 只读解密通过（`users=1, settings=31, assets=3, topics=0, comments=0, works=0, audit=15`；3/3 附件逐字节 SHA-256 一致）。
+  - 测试机滚动部署：打 `hellopit-staging-web:rollback-r52`（保留 `rollback-r51`/`r5`/`rc41`/`80b86ca`），仅重建 `web`（`sha256:14c5131f...`，`worker`/`updater` 未变），7/7 `Up (healthy)`、`local`/`https` `healthz`/`readyz` 200、磁盘 `21G/30G`（余 `7.4G`, 74%）、可用内存 `5.8Gi`、DB 零污染。
+  - 公网三引擎 `r5-acceptance`：**21/21 PASS**（1m48s）；320/390/1440px 切深色 0ms 瞬切 `lightDisplay=none` / `darkDisplay=block` / `naturalWidth=2048` / `overflowX=0`；8 张脱敏截图（2 张本地 + 6 张公网）全部 `read_file` 复核通过。
+- **报告与结论**：见 `docs/R5.2.1-PREMERGE-REPORT.md` 与 `artifacts/rc42-r521/README.md`（含 PR 标题/正文/回退说明与第三方盘点）。**能否合并代码**：可合并（待审阅 PR）；**能否开放公众注册**：暂不可（待法律签署与外部真实服务联调）。
+- **PENDING**：真实 ClamAV、URL 信誉、Google/GitHub OAuth、One Tap、Turnstile、正式 SMTP、S3/R2、授权升级仓库、持续异机 WAL 备份、运营主体签署（`legal/operator.json` 全 `null`）、真实 OS IME 与剪贴板权限弹窗人工抽检。

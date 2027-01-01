@@ -4,16 +4,24 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { TurnstileWidget } from "@/ui/auth";
-import { Button, Field, Input } from "@/ui/primitives";
+import { Button, buttonClasses, Field, Input } from "@/ui/primitives";
 
 export function ForgotPasswordClient({
+  initialMailAvailable = false,
+  initialUnavailableMessage = null,
   turnstileEnabled = false,
   turnstileSiteKey = null,
 }: {
+  initialMailAvailable?: boolean;
+  initialUnavailableMessage?: string | null;
   turnstileEnabled?: boolean;
   turnstileSiteKey?: string | null;
 }) {
   const [csrf, setCsrf] = useState("");
+  const [mailAvailable, setMailAvailable] = useState(initialMailAvailable);
+  const [unavailableMessage, setUnavailableMessage] = useState<string | null>(
+    initialUnavailableMessage,
+  );
   const [email, setEmail] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [loading, setLoading] = useState(false);
@@ -23,15 +31,34 @@ export function ForgotPasswordClient({
   useEffect(() => {
     fetch("/api/auth/context", { credentials: "same-origin", cache: "no-store" })
       .then((res) => res.json())
-      .then((json: { ok: boolean; data?: { csrf: string } }) => {
-        if (json.ok && json.data?.csrf) setCsrf(json.data.csrf);
-      })
+      .then(
+        (json: {
+          ok: boolean;
+          data?: {
+            csrf: string;
+            passwordResetAvailable?: boolean;
+            passwordResetUnavailableMessage?: string | null;
+          };
+        }) => {
+          if (!json.ok || !json.data) return;
+          if (json.data.csrf) setCsrf(json.data.csrf);
+          if (typeof json.data.passwordResetAvailable === "boolean") {
+            setMailAvailable(json.data.passwordResetAvailable);
+            setUnavailableMessage(
+              json.data.passwordResetAvailable
+                ? null
+                : (json.data.passwordResetUnavailableMessage ??
+                  "当前环境暂未启用外部邮件投递服务，请联系站点管理员协助重置密码。"),
+            );
+          }
+        },
+      )
       .catch(() => {});
   }, []);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (loading) return;
+    if (loading || !mailAvailable) return;
     setError(null);
     setLoading(true);
     try {
@@ -91,9 +118,52 @@ export function ForgotPasswordClient({
     );
   }
 
+  // 邮件投递不可用时仅渲染一段清晰中文说明 + 可执行下一步，不渲染整套灰化禁用表单
+  if (!mailAvailable) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div
+          role="status"
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-6 text-[var(--warn-text)]"
+        >
+          {unavailableMessage ??
+            "当前环境暂未启用外部邮件投递服务，请联系站点管理员协助重置密码。"}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/login"
+            className={buttonClasses({
+              variant: "primary",
+              size: "md",
+              className: "flex-1 justify-center",
+            })}
+          >
+            返回登录
+          </Link>
+          <Link
+            href="/"
+            className={buttonClasses({
+              variant: "secondary",
+              size: "md",
+              className: "flex-1 justify-center",
+            })}
+          >
+            返回首页
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <Field id="forgot-email" label="注册邮箱" required hint="为了保护账号隐私，我们不会透露邮箱是否已注册">
+      <Field
+        id="forgot-email"
+        label="注册邮箱"
+        required
+        hint="为了保护账号隐私，我们不会透露邮箱是否已注册"
+      >
         {(p) => (
           <Input
             {...p}
@@ -124,7 +194,13 @@ export function ForgotPasswordClient({
         </div>
       )}
 
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        fullWidth
+        loading={loading}
+      >
         发送重置邮件
       </Button>
 

@@ -120,6 +120,7 @@ export const CASE_KIND_LABELS: Record<string, string> = {
   report_comment: "评论举报",
   report_user: "用户举报",
   report_giveaway: "抽奖举报",
+  report_work_version: "作品版本风险",
   spam: "疑似灌水",
   invite_review: "候补邀请审核",
   invite_coordination: "异常邀请",

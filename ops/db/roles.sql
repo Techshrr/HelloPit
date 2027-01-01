@@ -69,3 +69,41 @@ GRANT DELETE ON TABLE
   public."risk_signals",
   public."link_totals"
 TO openforum_cleaner;
+
+-- RC.4.2 R5 新增表权限（幂等补充，确保全量重跑 roles.sql 时维持最小权限）
+DO $$
+BEGIN
+  IF to_regclass('public.works') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+      public."topic_read_states",
+      public."works",
+      public."work_versions",
+      public."work_media_assets",
+      public."comment_experiences",
+      public."work_feedbacks",
+      public."feedback_releases",
+      public."work_module_controls"
+    TO openforum_app;
+    GRANT USAGE, SELECT ON SEQUENCE
+      public."topic_read_states_id_seq",
+      public."works_id_seq",
+      public."work_versions_id_seq",
+      public."work_media_assets_id_seq",
+      public."comment_experiences_id_seq",
+      public."work_feedbacks_id_seq",
+      public."feedback_releases_id_seq",
+      public."work_module_controls_id_seq"
+    TO openforum_app;
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE
+      public."topic_read_states",
+      public."works",
+      public."work_versions",
+      public."work_media_assets",
+      public."comment_experiences",
+      public."work_feedbacks",
+      public."feedback_releases",
+      public."work_module_controls"
+    FROM openforum_cleaner;
+  END IF;
+END
+$$;

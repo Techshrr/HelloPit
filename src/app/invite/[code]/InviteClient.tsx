@@ -11,14 +11,22 @@ export function InviteClient({
   initialValid,
   expiresAt,
   remainingUses,
+  initialRegistrationAvailable = false,
+  initialUnavailableMessage = null,
 }: {
   initialCode: string;
   initialValid: boolean;
   expiresAt?: string;
   remainingUses?: number;
+  initialRegistrationAvailable?: boolean;
+  initialUnavailableMessage?: string | null;
 }) {
   const router = useRouter();
   const [csrf, setCsrf] = useState("");
+  const [registrationAvailable, setRegistrationAvailable] = useState(initialRegistrationAvailable);
+  const [unavailableMessage, setUnavailableMessage] = useState<string | null>(
+    initialUnavailableMessage,
+  );
   const [code, setCode] = useState(initialCode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(
@@ -32,15 +40,34 @@ export function InviteClient({
     }
     fetch("/api/auth/context", { credentials: "same-origin", cache: "no-store" })
       .then((res) => res.json())
-      .then((json: { ok: boolean; data?: { csrf: string } }) => {
-        if (json.ok && json.data?.csrf) setCsrf(json.data.csrf);
-      })
+      .then(
+        (json: {
+          ok: boolean;
+          data?: {
+            csrf: string;
+            registrationAvailable?: boolean;
+            registrationUnavailableMessage?: string | null;
+          };
+        }) => {
+          if (!json.ok || !json.data) return;
+          if (json.data.csrf) setCsrf(json.data.csrf);
+          if (typeof json.data.registrationAvailable === "boolean") {
+            setRegistrationAvailable(json.data.registrationAvailable);
+            setUnavailableMessage(
+              json.data.registrationAvailable
+                ? null
+                : (json.data.registrationUnavailableMessage ??
+                  "当前站点暂未开放新用户注册，已有账号仍可正常登录。"),
+            );
+          }
+        },
+      )
       .catch(() => {});
   }, []);
 
   async function handleValidate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (loading) return;
+    if (loading || !registrationAvailable) return;
     setError(null);
     setLoading(true);
     try {
@@ -72,6 +99,15 @@ export function InviteClient({
 
   return (
     <form onSubmit={handleValidate} className="space-y-4">
+      {!registrationAvailable ? (
+        <div
+          role="status"
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-5 text-[var(--warn-text)]"
+        >
+          {unavailableMessage ?? "当前站点暂未开放新用户注册，已有账号仍可正常登录。"}
+        </div>
+      ) : null}
+
       {initialValid && expiresAt && (
         <div className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-3.5 py-2.5 text-[13px] leading-5 text-[var(--text)]">
           <CheckCircle2
@@ -101,6 +137,7 @@ export function InviteClient({
             type="text"
             autoComplete="off"
             spellCheck={false}
+            disabled={!registrationAvailable}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="输入专属邀请码"
@@ -119,14 +156,27 @@ export function InviteClient({
         </div>
       )}
 
-      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
-        保留邀请资格并继续注册
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        fullWidth
+        loading={loading}
+        disabled={!registrationAvailable}
+      >
+        {registrationAvailable ? "保留邀请资格并继续注册" : "当前暂未开放注册"}
       </Button>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]">
-        <Link href="/waitlist" className="no-underline hover:text-[var(--text)] hover:underline">
-          没有邀请码，申请候补
-        </Link>
+        {registrationAvailable ? (
+          <Link href="/waitlist" className="no-underline hover:text-[var(--text)] hover:underline">
+            没有邀请码，申请候补
+          </Link>
+        ) : (
+          <Link href="/" className="no-underline hover:text-[var(--text)] hover:underline">
+            返回首页
+          </Link>
+        )}
         <Link href="/login" className="no-underline hover:text-[var(--text)] hover:underline">
           已有账号登录
         </Link>

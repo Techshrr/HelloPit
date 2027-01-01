@@ -17,9 +17,11 @@ const TYPE_TABS = [
 export function TasksClient({
   initialItems,
   initialType,
+  readOnly = false,
 }: {
   initialItems: TaskListItemDto[];
   initialType?: "once" | "day" | "lifetime" | "claimed";
+  readOnly?: boolean;
 }) {
   const [items, setItems] = React.useState(initialItems);
   const [claimingId, setClaimingId] = React.useState<string | null>(null);
@@ -60,26 +62,28 @@ export function TasksClient({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {TYPE_TABS.map((tab) => {
-          const active = initialType === tab.type;
-          const href = tab.type ? `/tasks?type=${tab.type}` : "/tasks";
-          return (
-            <Link
-              key={tab.key}
-              href={href}
-              aria-current={active ? "page" : undefined}
-              className={`of-press inline-flex min-h-[38px] items-center rounded-[var(--radius-control)] border px-3 text-[13px] no-underline ${
-                active
-                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on)]"
-                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] of-hover-surface"
-              }`}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </div>
+      {!readOnly ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {TYPE_TABS.map((tab) => {
+            const active = initialType === tab.type;
+            const href = tab.type ? `/tasks?type=${tab.type}` : "/tasks";
+            return (
+              <Link
+                key={tab.key}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={`of-press inline-flex min-h-[38px] items-center rounded-[var(--radius-control)] border px-3 text-[13px] no-underline ${
+                  active
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on)]"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)] of-hover-surface"
+                }`}
+              >
+                {tab.label}
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
 
       {feedback ? (
         <div
@@ -98,8 +102,12 @@ export function TasksClient({
         {items.length === 0 ? (
           <div className="p-6">
             <EmptyState
-              title="当前页签暂无任务"
-              description="可切换其他页签查看进行中或已完成的任务。"
+              title={readOnly ? "暂无历史已完成任务" : "当前页签暂无任务"}
+              description={
+                readOnly
+                  ? "任务中心当前已暂停，此处仅保留你的历史已完成记录。"
+                  : "可切换其他页签查看进行中或已完成的任务。"
+              }
             />
           </div>
         ) : (
@@ -152,7 +160,7 @@ export function TasksClient({
                 </div>
 
                 <div className="shrink-0 flex items-center gap-2">
-                  {item.state === "claimable" ? (
+                  {!readOnly && item.state === "claimable" ? (
                     <Button
                       variant="primary"
                       size="sm"
@@ -173,7 +181,7 @@ export function TasksClient({
                     <span className="text-[13px] text-[var(--danger)]">
                       已撤销
                     </span>
-                  ) : item.action ? (
+                  ) : !readOnly && item.action ? (
                     <Link
                       href={item.action}
                       className="of-press of-hover-surface inline-flex min-h-[38px] items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] font-medium text-[var(--text)] no-underline"

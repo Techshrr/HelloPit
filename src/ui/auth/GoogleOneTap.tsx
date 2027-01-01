@@ -74,6 +74,8 @@ export interface GoogleOneTapProps {
   isAuthenticated: boolean;
   /** 由父页面传入已获取的 CSRF 令牌，避免并发重复请求 /api/auth/context 覆写 Cookie */
   csrfToken?: string;
+  /** 登录完成后的站内回跳路径（仅传查询参数给服务端，仍由服务端 sanitizeReturnTo 二次校验） */
+  returnTo?: string;
   onRedirect?: (path: string) => void;
   onError?: (message: string) => void;
   /** 仅用于展示低干扰状态说明（如用户关闭、浏览器拦截或暂不可用） */
@@ -92,11 +94,16 @@ export function GoogleOneTap({
   enabled,
   isAuthenticated,
   csrfToken,
+  returnTo = "/",
   onRedirect,
   onError,
   onStatusChange,
 }: GoogleOneTapProps) {
   const startedRef = React.useRef(false);
+  const safeReturnTo =
+    returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")
+      ? returnTo
+      : "/";
 
   React.useEffect(() => {
     if (!enabled || !clientId || isAuthenticated) return;
@@ -188,12 +195,17 @@ export function GoogleOneTap({
             if (!response?.credential) return;
             void (async () => {
               try {
-                const verifyRes = await fetch("/api/auth/google/onetap", {
+                const endpoint =
+                  safeReturnTo !== "/"
+                    ? `/api/auth/google/onetap?returnTo=${encodeURIComponent(safeReturnTo)}`
+                    : "/api/auth/google/onetap";
+                const verifyRes = await fetch(endpoint, {
                   method: "POST",
                   credentials: "same-origin",
                   headers: {
                     "Content-Type": "application/json",
                     "X-CSRF-Token": challengeData.csrf,
+                    ...(safeReturnTo !== "/" ? { "X-Return-To": safeReturnTo } : {}),
                   },
                   body: JSON.stringify({
                     challengeId: challengeData.challengeId,
@@ -263,7 +275,7 @@ export function GoogleOneTap({
     return () => {
       cancelled = true;
     };
-  }, [clientId, csrfToken, enabled, isAuthenticated, onError, onRedirect, onStatusChange]);
+  }, [clientId, csrfToken, enabled, isAuthenticated, onError, onRedirect, onStatusChange, safeReturnTo]);
 
   return null;
 }

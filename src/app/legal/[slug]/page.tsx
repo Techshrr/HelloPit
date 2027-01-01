@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
-import { isLegalLocale, isLegalSlug, type LegalLocale } from "@/modules/legal/templates";
-import { getPublicLegalDocument } from "@/modules/privacy";
+import { isLegalSlug } from "@/modules/legal/templates";
+import { getPublicLegalDocument } from "@/modules/privacy/legal-admin";
 import { AppFrame } from "@/ui/layout/AppFrame";
-import { LegalDocumentView } from "@/ui/legal";
+import { LegalDocumentView } from "@/ui/legal/LegalDocumentView";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +32,7 @@ export default async function LegalSlugPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ locale?: string; revision?: string }>;
+  searchParams: Promise<{ revision?: string }>;
 }) {
   const [{ slug }, query, auth, brand] = await Promise.all([
     params,
@@ -45,13 +45,13 @@ export default async function LegalSlugPage({
     notFound();
   }
 
-  const locale: LegalLocale = query.locale && isLegalLocale(query.locale) ? query.locale : "zh-CN";
   const revisionNum = query.revision ? Number.parseInt(query.revision, 10) : undefined;
-  const validRevision = revisionNum && Number.isInteger(revisionNum) && revisionNum >= 1 ? revisionNum : undefined;
+  const validRevision =
+    revisionNum && Number.isInteger(revisionNum) && revisionNum >= 1 ? revisionNum : undefined;
 
   const { document: doc, revisions } = await getPublicLegalDocument({
     slug,
-    locale,
+    locale: "zh-CN",
     revision: validRevision,
   });
 
@@ -62,7 +62,6 @@ export default async function LegalSlugPage({
           document={doc}
           revisions={revisions}
           basePath={`/legal/${slug}`}
-          currentLocale={locale}
         />
       </main>
     </AppFrame>

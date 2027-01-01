@@ -17,6 +17,10 @@ import { startGitHubOAuth } from "@/modules/identity/github";
 import { startGoogleOAuth } from "@/modules/identity/google";
 import { readPublicRegistrationContext } from "@/modules/identity/registration";
 import {
+  evaluateRegistrationAvailability,
+  toRegistrationUnavailableError,
+} from "@/modules/identity/registration-availability";
+import {
   BROWSER_COOKIE_TTL_SECONDS,
   CSRF_COOKIE_TTL_SECONDS,
   buildOpaqueCookieHeader,
@@ -54,6 +58,15 @@ export const POST = withApiHandler<{ provider: string }>(
     }
     const parsed = OAuthStartRequestSchema.parse(body);
     const returnTo = sanitizeReturnTo(parsed.returnTo, "/");
+
+    // 若明确从注册入口发起 OAuth，注册不可用时提前 fail-closed 拦截（不阻断已有账号登录）
+    const flowParam = new URL(request.url).searchParams.get("flow");
+    if (parsed.intent === "login" && flowParam === "register") {
+      const availability = await evaluateRegistrationAvailability();
+      if (!availability.available) {
+        throw toRegistrationUnavailableError(availability);
+      }
+    }
 
     const cookiePolicy = resolveSessionCookiePolicy({ appUrl });
     const browser = resolveBrowserBinding(request, cookiePolicy);

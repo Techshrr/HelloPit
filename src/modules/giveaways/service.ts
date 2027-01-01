@@ -1240,18 +1240,7 @@ export async function listPublicGiveaways(params: {
      LEFT JOIN "topics" t ON t."id" = g."topic_id"
      WHERE g."state" = ANY($1::text[])
        AND (g."topic_id" IS NULL OR t."status" = 'published')
-     ORDER BY
-       CASE g."state"
-         WHEN 'open' THEN 1
-         WHEN 'scheduled' THEN 2
-         WHEN 'frozen' THEN 3
-         WHEN 'paused' THEN 4
-         WHEN 'drawn' THEN 5
-         WHEN 'fulfilling' THEN 6
-         ELSE 7
-       END ASC,
-       g."closes_at" ASC,
-       g."id" DESC
+     ORDER BY g."created_at" DESC, g."id" DESC
      LIMIT $2 OFFSET $3`,
     [targetStates, pageSize, offset],
   );

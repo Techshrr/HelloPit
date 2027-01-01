@@ -6,6 +6,7 @@ import { createGrowthConsumer } from "./growth";
 import { createMailConsumer } from "./mail";
 import { createPrivacyConsumer } from "./privacy";
 import { createSearchConsumer } from "./search";
+import { createWorkMediaScanConsumer } from "./work-media-scan";
 import {
   RESERVED_CONSUMER_GROUPS,
   type JobContext,
@@ -57,6 +58,7 @@ export { createCheckinConsumer } from "./checkin";
 export { runGiveawaySchedulerTick, createGiveawayConsumer } from "./giveaway";
 export { runPrivacySchedulerTick, createPrivacyConsumer } from "./privacy";
 export { runCleanupSchedulerTick, createCleanupConsumer } from "./cleanup";
+export { createWorkMediaScanConsumer, type WorkMediaScanConsumerOptions } from "./work-media-scan";
 
 /**
  * 可插拔 Outbox Job / Consumer 注册表。
@@ -121,6 +123,7 @@ export function createDefaultJobRegistry(
     giveaway: createGiveawayConsumer,
     privacy: createPrivacyConsumer,
     cleanup: createCleanupConsumer,
+    work_media: createWorkMediaScanConsumer,
   };
 
   for (const group of RESERVED_CONSUMER_GROUPS) {

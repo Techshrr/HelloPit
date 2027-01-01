@@ -3,7 +3,8 @@
 - **部署目录**：`/opt/hellopit-docker`
 - **Compose 项目名**：`hellopit-staging`
 - **受保护运维区**：`/etc/openforum-staging`（`chmod 700`，含 `.key` 与私密凭据说明，**不进 Git**）
-- **备份目录**：`/var/backups/openforum`（`chmod 700`，与加密密钥物理分离）
+- **备份目录（RC.4.1 更新）**：`/var/lib/docker/volumes/hellopit-staging_backups_data/_data`（`chmod 711 root:root`；子目录 `config-snapshots` 与 `openforum-backup-*` 均 `chmod 700 root:root`、密文文件 `chmod 600`；仅脱敏 `status.json` 为 `644` 供只读挂载的 `web` 容器 uid 1001 读取，历史 `/var/backups/openforum` 旧快照保留不删）
+- **工具镜像**：`openforum-tools:rc41`
 - **反向代理配置**：`/etc/caddy/Caddyfile`
 
 ---
@@ -51,20 +52,28 @@ docker run --rm --network hellopit-staging_app_net \
 
 ---
 
-## 二、加密备份策略（适配 30 GB 系统盘）
+## 二、加密备份与健康检查策略（RC.4.1 更新，适配 2C8G30GB）
 
-- **定时任务**：`/etc/cron.d/openforum-staging-backup`（每日 `03:15 UTC` 自动执行）
-- **备份脚本**：`/usr/local/sbin/openforum-staging-backup.sh`（`chmod 700`）
-- **日志与轮转**：`/var/log/openforum-backup.log`，由 `/etc/logrotate.d/openforum-staging` 管理（`su root syslog`, weekly, rotate 8, compress, copytruncate）
-- **加密方式与密钥分离**：
+- **定时任务**：`/etc/cron.d/openforum-staging-backup`
+  - 每 6 小时执行加密备份：`0 */6 * * * root /usr/local/sbin/openforum-staging-backup.sh`（`BACKUP_SCHEDULE_INTERVAL_SECONDS=21600`）
+  - 每小时执行健康巡检：`15 * * * * root /usr/local/sbin/openforum-staging-backup-healthcheck.sh`（存在 critical 告警时返回 **exit 2**，写入 `/var/log/openforum-backup-health.log`）
+- **备份与巡检脚本**：`/usr/local/sbin/openforum-staging-backup.sh`、`/usr/local/sbin/openforum-staging-backup-healthcheck.sh`（均 `chmod 700`）
+- **日志与轮转**：`/var/log/openforum-backup.log`、`/var/log/openforum-backup-health.log`，由 `/etc/logrotate.d/openforum-staging` 管理
+- **加密方式与最小权限隔离**：
   - 数据库与附件：`AES-256-GCM`（`ops/backup/backup.ts`，密钥位于 `/etc/openforum-staging/backup.key` `chmod 600`）
-  - 配置文件快照（`.env` + `/etc/caddy/Caddyfile`）：`OpenSSL AES-256-CBC + PBKDF2`（存至 `/var/backups/openforum/config-snapshots/`）
+  - 配置文件快照（**全部 7 项部署必需配置**：`.env`、`compose.override.yml`、`legal/operator.json`、`Caddyfile`、`cron.d`、`logrotate.d`、`openforum-staging-backup.sh`）：`OpenSSL AES-256-CBC + PBKDF2`（存至 `config-snapshots/` 并附 `snapshot-manifest.json`）
+  - 卷目录属主 `root:root` (`711`)、快照子目录 `700`、密文文件 `600`；`web` 容器仅能读取脱敏 `status.json`（`644`），无法列目录或读取快照密文。
+- **RPO / RTO 准确口径**：
+  - 未启用持续 WAL 归档（`walArchivingEnabled=false`），实际可保证 RPO = 计划备份间隔 **`21600s`（6 小时）**，超出 900s（15 分钟）目标；单次备份后立即恢复的 `backupAgeSeconds` 仅代表样本新鲜度，绝不可作为持续 15 分钟 RPO 达标证据。
+  - `restoreScriptDurationSeconds` 仅代表恢复脚本程序耗时，不包含停服、拉取备份/离线密钥、重放删除墓碑、清空会话/队列、对账、重建索引与切流。
+  - 异机备份当前未配置（`remoteOffsite.status="pending_unconfigured"`），严禁把本机目录冒充异机备份。
 - **磁盘空间与保留策略**：
   - 默认保留最近 **7 天**备份；
   - 若 `/` 使用率达到 **≥ 80%**，自动裁剪仅保留最新 **3 份**备份，防止 30 GB 系统盘写满。
-- **手动触发一次备份**：
+- **手动触发一次备份与健康巡检**：
   ```bash
   sudo /usr/local/sbin/openforum-staging-backup.sh
+  sudo /usr/local/sbin/openforum-staging-backup-healthcheck.sh
   sudo tail -n 30 /var/log/openforum-backup.log
   ```
 
@@ -113,7 +122,7 @@ docker run --rm --network hellopit-staging_app_net \
 
 - **严禁**随意执行全局 `docker system prune -a --volumes`（避免误删持久卷或运行镜像）。
 - 仅在构建新镜像后允许执行 `docker builder prune -f` 释放悬空构建缓存。
-- 重点关注阈值：`df -h /` 使用率 > 80%、`free -h` 可用内存 < 1 GB、最近备份间隔 > 26 小时、`/api/readyz` 返回非 200 或 5xx 比率 > 1%。
+- 重点关注阈值：`df -h /` 使用率 > 80%、`free -h` 可用内存 < 1 GB、最近备份间隔 > 9 小时（`21600s × 1.5 = 32400s`，健康检查返回 `exit 2`）、`/api/readyz` 返回非 200 或 5xx 比率 > 1%。
 
 ---
 

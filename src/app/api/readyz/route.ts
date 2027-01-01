@@ -1,4 +1,4 @@
-import { runReadinessChecks } from "@/lib/health/checks";
+import { getAppVersion, runReadinessChecks } from "@/lib/health/checks";
 import { apiOk, withApiHandler } from "@/lib/http/response";
 import { NextResponse } from "next/server";
 
@@ -16,7 +16,7 @@ export const GET = withApiHandler(
       return apiOk(
         {
           status: snapshot.status,
-          version: process.env.APP_VERSION ?? "0.1.0-m0",
+          version: getAppVersion(),
           checks: snapshot.checks,
         },
         requestId,

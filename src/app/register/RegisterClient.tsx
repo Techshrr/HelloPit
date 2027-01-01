@@ -5,10 +5,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { GoogleOneTap, OAuthButtons, TurnstileWidget } from "@/ui/auth";
-import { Button, Field, Input } from "@/ui/primitives";
+import { clearCsrfCache } from "@/ui/forum/api-client";
+import { Button, buttonClasses, Field, Input } from "@/ui/primitives";
 
 export function RegisterClient({
-  initialMode = "open",
+  initialMode = "closed",
+  initialAvailable = false,
+  initialUnavailableReason = null,
+  initialUnavailableMessage = null,
   initialInvite = "",
   oneTapEnabled = false,
   googleClientId = null,
@@ -16,6 +20,9 @@ export function RegisterClient({
   turnstileSiteKey = null,
 }: {
   initialMode?: "open" | "hybrid" | "invite_only" | "closed";
+  initialAvailable?: boolean;
+  initialUnavailableReason?: string | null;
+  initialUnavailableMessage?: string | null;
   initialInvite?: string;
   oneTapEnabled?: boolean;
   googleClientId?: string | null;
@@ -25,6 +32,13 @@ export function RegisterClient({
   const router = useRouter();
   const [csrf, setCsrf] = useState("");
   const [mode, setMode] = useState<"open" | "hybrid" | "invite_only" | "closed">(initialMode);
+  const [available, setAvailable] = useState(initialAvailable);
+  const [unavailableMessage, setUnavailableMessage] = useState<string | null>(
+    initialUnavailableMessage,
+  );
+  const [unavailableReason, setUnavailableReason] = useState<string | null>(
+    initialUnavailableReason,
+  );
   const [methods, setMethods] = useState<string[]>(["password"]);
   const [email, setEmail] = useState("");
   const [invite, setInvite] = useState(initialInvite);
@@ -47,24 +61,44 @@ export function RegisterClient({
             csrf: string;
             methods?: string[];
             registrationMode: "open" | "hybrid" | "invite_only" | "closed";
+            registrationAvailable?: boolean;
+            registrationUnavailableReason?: string | null;
+            registrationUnavailableMessage?: string | null;
           };
         }) => {
           if (!alive || !json.ok || !json.data) return;
           setCsrf(json.data.csrf);
-          setMode(json.data.registrationMode);
+          const nextAvailable =
+            typeof json.data.registrationAvailable === "boolean"
+              ? json.data.registrationAvailable
+              : json.data.registrationMode !== "closed";
+          setAvailable(nextAvailable);
+          setMode(nextAvailable ? json.data.registrationMode : "closed");
+          setUnavailableReason(json.data.registrationUnavailableReason ?? null);
+          setUnavailableMessage(
+            nextAvailable
+              ? null
+              : (json.data.registrationUnavailableMessage ??
+                "当前站点暂未开放新用户注册，已有账号仍可正常登录。"),
+          );
           if (Array.isArray(json.data.methods)) {
             setMethods(json.data.methods);
           }
           if (
-            json.data.registrationMode === "invite_only" ||
-            json.data.registrationMode === "hybrid"
+            nextAvailable &&
+            (json.data.registrationMode === "invite_only" ||
+              json.data.registrationMode === "hybrid")
           ) {
             setShowInvite(true);
           }
         },
       )
       .catch(() => {
-        if (alive) setError("无法初始化安全上下文，请刷新页面重试");
+        if (alive) {
+          setAvailable(false);
+          setMode("closed");
+          setError("无法初始化安全上下文，请刷新页面重试");
+        }
       });
     return () => {
       alive = false;
@@ -73,7 +107,7 @@ export function RegisterClient({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (loading) return;
+    if (loading || !available || mode === "closed") return;
     setError(null);
     setLoading(true);
     try {
@@ -145,32 +179,64 @@ export function RegisterClient({
     );
   }
 
+  const registrationBlocked = !available || mode === "closed";
+
+  // 不可用时仅渲染一段清晰中文说明 + 可执行下一步，避免重复解释与整套灰化禁用表单
+  if (registrationBlocked) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div
+          role="status"
+          data-unavailable-reason={unavailableReason ?? "registration_closed"}
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-6 text-[var(--warn-text)]"
+        >
+          {unavailableMessage ?? "当前站点暂未开放新用户注册，已有账号仍可正常登录。"}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/login"
+            className={buttonClasses({
+              variant: "primary",
+              size: "md",
+              className: "flex-1 justify-center",
+            })}
+          >
+            返回登录
+          </Link>
+          <Link
+            href="/"
+            className={buttonClasses({
+              variant: "secondary",
+              size: "md",
+              className: "flex-1 justify-center",
+            })}
+          >
+            返回首页
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const googleEnabled = methods.includes("google");
   const githubEnabled = methods.includes("github");
-  const hasOAuth = mode !== "closed" && (googleEnabled || githubEnabled);
+  const hasOAuth = googleEnabled || githubEnabled;
 
   return (
     <div className="space-y-5">
       <GoogleOneTap
-        enabled={oneTapEnabled && Boolean(googleClientId) && mode !== "closed"}
+        enabled={oneTapEnabled && Boolean(googleClientId)}
         clientId={googleClientId}
         csrfToken={csrf}
         isAuthenticated={false}
         onRedirect={(target) => {
+          clearCsrfCache();
           router.push(target);
           router.refresh();
         }}
         onError={(msg) => setError(msg)}
       />
-
-      {mode === "closed" && (
-        <div
-          role="status"
-          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2.5 text-[13px] leading-5 text-[var(--warn-text)]"
-        >
-          当前站点已暂停新用户注册，已有账号仍可正常登录。
-        </div>
-      )}
 
       {mode === "hybrid" && (
         <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2.5 text-[13px] leading-5 text-[var(--muted)]">
@@ -277,7 +343,6 @@ export function RegisterClient({
           size="lg"
           fullWidth
           loading={loading}
-          disabled={mode === "closed"}
         >
           发送验证邮件
         </Button>

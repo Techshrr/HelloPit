@@ -20,6 +20,7 @@ const APPEAL_CASE_KIND_ZH: Record<string, string> = {
   report_comment: "评论举报",
   report_user: "用户举报",
   report_giveaway: "活动举报",
+  report_work_version: "作品版本风险",
   report_outbound: "外链举报",
   invite_review: "候补邀请审核",
   topic_request: "楼主管理申请",

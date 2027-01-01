@@ -55,6 +55,8 @@ export interface TopicRowItem {
   authorLevel: number | null;
   replyCount: number;
   lastVisibleFloor: number | null;
+  lastReadFloor?: number;
+  hasUnread?: boolean;
   lastActivityIso: string;
   lastActivityLabel: string;
   lastActivityAbs: string;
@@ -96,6 +98,8 @@ export interface TopicBoardResult {
   categoryModerators?: ModeratorDirectoryEntry[];
   activeTag?: TagItem | null;
   viewerFollowing?: boolean;
+  unanswered?: boolean;
+  participated?: boolean;
 }
 
 export interface TocHeading {
@@ -122,6 +126,7 @@ export interface FloorSummaryCard {
 export interface FloorCommentItem {
   available: true;
   id: string;
+  version: number;
   floor: number;
   parentId: string | null;
   parentFloor: number | null;
@@ -194,6 +199,7 @@ export interface TopicDetailViewModel {
   viewerCanResolveQa: boolean;
   viewerCanEdit: boolean;
   viewerCanWithdraw: boolean;
+  viewerLastReadFloor?: number;
   page: number;
   pageSize: number;
   totalPages: number;
@@ -205,6 +211,10 @@ export interface TopicDetailViewModel {
   summaries: FloorSummaryCard[];
   floors: FloorEntry[];
 }
+
+export type LocateCommentPageResult =
+  | { status: "ok"; page: number; floor: number; version: number }
+  | { status: "unavailable" };
 
 export interface DraftListItem {
   id: string;

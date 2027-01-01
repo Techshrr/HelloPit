@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { Bookmark, Clock3, Hash, MessagesSquare, PenLine } from "lucide-react";
+import { Bookmark, Hash, MessagesSquare, PenLine } from "lucide-react";
 import {
   listTopicsForBoard,
   normalizeTopicSort,
@@ -83,7 +83,6 @@ export default async function TagBoardPage({
   }));
   const quickNav: ForumQuickNavItem[] = [
     { id: "all", label: "全部讨论", href: "/", icon: <MessagesSquare className="h-[18px] w-[18px]" strokeWidth={1.8} /> },
-    { id: "latest", label: "最新发布", href: "/?sort=latest", icon: <Clock3 className="h-[18px] w-[18px]" strokeWidth={1.8} /> },
     { id: "bookmarks", label: "我的收藏", href: "/bookmarks", icon: <Bookmark className="h-[18px] w-[18px]" strokeWidth={1.8} /> },
   ];
 
@@ -118,17 +117,6 @@ export default async function TagBoardPage({
     </div>
   );
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
-
   const sidebar = (
     <Link
       href="/new"
@@ -147,7 +135,7 @@ export default async function TagBoardPage({
   if (!pageParsed.ok) {
     return (
       <ForumHomeFrame
-        brand={brandProps}
+        brand={brand}
         user={toHeaderUser(auth)}
         quickNav={quickNav}
         categories={categories}
@@ -169,7 +157,7 @@ export default async function TagBoardPage({
   if (board.kind === "out_of_range") {
     return (
       <ForumHomeFrame
-        brand={brandProps}
+        brand={brand}
         user={toHeaderUser(auth)}
         quickNav={quickNav}
         categories={categories}
@@ -197,7 +185,7 @@ export default async function TagBoardPage({
 
   return (
     <ForumHomeFrame
-      brand={brandProps}
+      brand={brand}
       user={toHeaderUser(auth)}
       quickNav={quickNav}
       categories={categories}

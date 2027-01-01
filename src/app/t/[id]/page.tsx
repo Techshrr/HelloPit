@@ -12,7 +12,17 @@ import {
   Pin,
   Sparkles,
 } from "lucide-react";
-import { getTopicDetailView, parseStrictPageParam } from "@/modules/community-read";
+import { getAppPool } from "@/db/client";
+import { redirect } from "next/navigation";
+import { parseCodeCiteToken } from "@/lib/code-cite";
+import { buildWorkVersionHref } from "@/lib/work-version-link";
+import { ensureHtmlAnchorScope } from "@/modules/community/render";
+import {
+  getTopicDetailView,
+  hydrateCodeCitationsBatch,
+  locateCommentPage,
+  parseStrictPageParam,
+} from "@/modules/community-read";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { AppFrame } from "@/ui/layout/AppFrame";
 import { DetailShell } from "@/ui/layout/DetailShell";
@@ -21,8 +31,14 @@ import {
   AcceptAnswerButton,
   FloorPreviewLink,
   FollowToggleButton,
+  JumpToLatestReplyButton,
+  MobileTocButton,
+  NewRepliesBanner,
   ProseWithCopy,
   ReactionActionBar,
+  ReadingReturnBar,
+  TopicReadTracker,
+  TopicSourceToggle,
 } from "@/ui/forum";
 import {
   Badge,
@@ -37,6 +53,17 @@ import { getActiveTopicGiveaway } from "@/modules/giveaways/service";
 import { getMyGiveawayParticipation } from "@/modules/giveaways/participation";
 import { getTopicActions, listTopicUpdates } from "@/modules/topic-roles/service";
 import { GiveawayEntryCard, TopicAuthorToolbar } from "@/ui/giveaways";
+import {
+  FeedbackTimeline,
+  WorkDetailPanel,
+  type CommentFeedbackData,
+  type WorkDetailData,
+} from "@/ui/works";
+import {
+  getWorkDetail,
+  listExperiencesForComments,
+  listWorkFeedbackTimelines,
+} from "@/modules/works";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 import {
   buildCanonicalUrl,
@@ -111,21 +138,37 @@ export default async function TopicDetailPage({
   const pageParsed = parseStrictPageParam(sp.page);
   const onlyOpRaw = Array.isArray(sp.only_op) ? sp.only_op[0] : sp.only_op;
   const onlyOp = onlyOpRaw === "1";
+  const citeRaw = Array.isArray(sp.cite) ? sp.cite[0] : sp.cite;
+  const citeParam = typeof citeRaw === "string" && citeRaw.trim() ? citeRaw.trim().slice(0, 160) : null;
+  const parsedCite = parseCodeCiteToken(citeParam);
+  let citeUnavailableNotice: string | null = null;
 
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
+  if (parsedCite && parsedCite.kind === "c") {
+    const located = await locateCommentPage({
+      topicId: id,
+      commentId: parsedCite.contentId,
+      onlyOp,
+      viewerId: auth?.user.id ?? null,
+      viewerRole: auth?.user.role ?? null,
+    });
+    if (located.status === "unavailable") {
+      citeUnavailableNotice = "所引用的回复已删除、隐藏、被屏蔽或你无权查看，无法定位或展示原文。";
+    } else if (pageParsed.ok && located.page !== pageParsed.page) {
+      const targetSp = new URLSearchParams();
+      if (located.page > 1) targetSp.set("page", String(located.page));
+      if (onlyOp) targetSp.set("only_op", "1");
+      if (citeParam) targetSp.set("cite", citeParam);
+      redirect(`/t/${encodeURIComponent(id)}?${targetSp.toString()}#code-${citeParam}`);
+    }
+  } else if (parsedCite && parsedCite.kind === "t" && parsedCite.contentId !== id) {
+    citeUnavailableNotice = "该代码引用指向其他主题，未在当前页面自动定位。";
+  } else if (citeParam && !parsedCite) {
+    citeUnavailableNotice = "该代码引用链接格式无效或缺少来源标识，无法可靠确认归属原楼。";
+  }
 
   if (!pageParsed.ok) {
     return (
-      <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+      <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/">
         <div className="of-container py-8">
           <div className="of-panel">
             <ErrorState
@@ -163,7 +206,7 @@ export default async function TopicDetailPage({
         : `/t/${encodeURIComponent(id)}${onlyOp ? "?only_op=1" : ""}`;
 
     return (
-      <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+      <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/">
         <div className="of-container py-8">
           <div className="of-panel">
             <ErrorState
@@ -195,6 +238,18 @@ export default async function TopicDetailPage({
         })()
       : null;
 
+  const latestVisibleFloor = topic.lastVisibleFloor;
+  const latestReplyPage =
+    latestVisibleFloor && latestVisibleFloor > 0
+      ? Math.max(1, Math.ceil(latestVisibleFloor / topic.pageSize))
+      : 1;
+  const latestReplyHref = latestVisibleFloor
+    ? `${basePath}${latestReplyPage > 1 ? `?page=${latestReplyPage}` : ""}#floor-${latestVisibleFloor}`
+    : `${basePath}#replies`;
+  const visibleFloorNumbers = topic.floors
+    .filter((entry) => entry.available)
+    .map((entry) => entry.floor);
+
   const actorForRoles = auth
     ? {
         id: auth.user.id,
@@ -205,13 +260,194 @@ export default async function TopicDetailPage({
       }
     : null;
 
-  const [topicUpdates, activeGiveaway, viewerActions] = await Promise.all([
-    listTopicUpdates(topic.id).catch(() => []),
-    getActiveTopicGiveaway(topic.id).catch(() => null),
-    actorForRoles
-      ? getTopicActions({ topicId: topic.id, actor: actorForRoles }).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  const worksEnabled = Boolean(brand.config.features.works);
+  const workRuntimeEnabled = worksEnabled && Boolean(brand.config.features.workRuntime);
+  const requestedVersionId = Array.isArray(sp.versionId) ? sp.versionId[0] : sp.versionId;
+  const requestedVersionLabel = Array.isArray(sp.version) ? sp.version[0] : sp.version;
+  const visibleCommentIds = topic.floors
+    .filter((entry) => entry.available)
+    .map((entry) => entry.id);
+
+  const [topicUpdatesRaw, activeGiveaway, viewerActions, workDetailRaw, experienceMap] =
+    await Promise.all([
+      listTopicUpdates(topic.id).catch(() => []),
+      getActiveTopicGiveaway(topic.id).catch(() => null),
+      actorForRoles
+        ? getTopicActions({ topicId: topic.id, actor: actorForRoles }).catch(() => null)
+        : Promise.resolve(null),
+      getWorkDetail({
+        topicId: topic.id,
+        actor: actorForRoles ?? { id: null, role: "guest" as const },
+      }).catch(() => null),
+      listExperiencesForComments(visibleCommentIds).catch(() => new Map()),
+    ]);
+
+  const hydratedUpdateHtmls =
+    topicUpdatesRaw.length > 0
+      ? await hydrateCodeCitationsBatch(
+          topicUpdatesRaw.map((u) => u.bodyHtml),
+          {
+            topicId: topic.id,
+            viewerId: auth?.user.id ?? null,
+            viewerRole: auth?.user.role ?? null,
+          },
+        ).catch(() => topicUpdatesRaw.map((u) => u.bodyHtml))
+      : [];
+  const topicUpdates = topicUpdatesRaw.map((u, idx) => ({
+    ...u,
+    bodyHtml: hydratedUpdateHtmls[idx] ?? u.bodyHtml,
+  }));
+
+  if (parsedCite && parsedCite.kind === "u" && !topicUpdates.some((u) => u.id === parsedCite.contentId)) {
+    citeUnavailableNotice = "所引用的楼主追加说明不存在、已删除或不可见，无法定位原文。";
+  }
+
+  const feedbackByCommentId = new Map<string, CommentFeedbackData>();
+  if (workDetailRaw) {
+    const versionLabelMap = new Map(workDetailRaw.versions.map((v) => [v.id, v.label]));
+    const timelines = await listWorkFeedbackTimelines(workDetailRaw.id).catch(() => []);
+    for (const fb of timelines) {
+      feedbackByCommentId.set(fb.commentId, {
+        id: fb.id,
+        commentId: fb.commentId,
+        workId: workDetailRaw.id,
+        originVersionId: fb.originVersionId,
+        originVersionLabel: fb.originVersionId
+          ? (versionLabelMap.get(fb.originVersionId) ?? null)
+          : null,
+        authorState: fb.authorState,
+        authorNote: fb.authorNote,
+        releases: fb.releases.map((rel) => ({
+          id: `${fb.id}-${rel.workVersionId}`,
+          workVersionId: rel.workVersionId,
+          versionLabel: rel.versionLabel,
+          releaseNote: rel.releaseNote,
+          reviewerResult: rel.reviewerResult,
+          reviewerNote: rel.reviewerNote,
+          reviewedAt: rel.reviewedAt,
+          versionHref: buildWorkVersionHref(topic.id, { versionId: rel.workVersionId }),
+        })),
+      });
+    }
+  }
+
+  const workPanelData: WorkDetailData | null = workDetailRaw
+    ? {
+        id: workDetailRaw.id,
+        topicId: workDetailRaw.topicId,
+        kind: workDetailRaw.kind,
+        displayStatus: workDetailRaw.displayStatus,
+        currentVersionId: workDetailRaw.currentVersionId,
+        disabledReason: workDetailRaw.disabledReason,
+        allowedActions: {
+          canRun: workDetailRaw.allowedActions.canRun,
+          canOpenExternal: workDetailRaw.allowedActions.canOpenExternal,
+          canCreateVersion: workDetailRaw.allowedActions.canCreateVersion,
+          canSubmitVersion: workDetailRaw.allowedActions.canSubmitVersion,
+        },
+        moduleControl: workDetailRaw.moduleControl,
+        badges: workDetailRaw.badges,
+        versions: workDetailRaw.versions.map((v) => ({
+          id: v.id,
+          label: v.label,
+          tagline: v.tagline,
+          changeNote: v.changeNote,
+          ask: v.ask,
+          privacyNote: v.privacyNote,
+          runtimeNote: v.runtimeNote,
+          delivery: v.delivery,
+          moduleKey: v.moduleKey,
+          externalUrl: v.externalUrl,
+          externalJumpRef: v.externalJumpRef ?? null,
+          externalHostAscii: v.externalHostAscii,
+          externalRequiresLogin: v.externalRequiresLogin,
+          externalVerifiedAt: v.externalVerifiedAt,
+          externalReputationStatus: v.externalReputationStatus,
+          externalGuard: v.externalGuard
+            ? {
+                allowed: v.externalGuard.allowed,
+                reasonCode: v.externalGuard.reasonCode,
+                reason: v.externalGuard.reason,
+                reputationLabel: v.externalGuard.reputationLabel,
+              }
+            : null,
+          manifest: v.manifest,
+          coverAssetId: v.coverAssetId,
+          coverUrl: v.coverUrl,
+          coverAlt: v.coverAlt,
+          mediaAssetIds: v.mediaAssetIds,
+          reviewState: v.reviewState,
+          reviewReason: v.reviewReason ?? null,
+          version: v.version ?? 1,
+          revokedAt: v.revokedAt,
+          revokedReason: v.revokedReason,
+          publishedAt: v.publishedAt,
+        })),
+      }
+    : null;
+
+  let adoptedFeedbackOptions: Array<{
+    id: string;
+    commentId: string;
+    authorState: "adopted" | "planned" | "deferred";
+    authorNote?: string;
+    excerpt: string;
+    authorName?: string;
+    floor?: number | null;
+    originVersionLabel?: string | null;
+  }> = [];
+  if (workDetailRaw && feedbackByCommentId.size > 0) {
+    const fbEntries = [...feedbackByCommentId.values()].filter(
+      (fb) => fb.authorState === "adopted" || fb.authorState === "planned",
+    );
+    const fbCommentIds = fbEntries.map((fb) => fb.commentId);
+    const fbMetaByComment = new Map<string, { floor: number | null; authorName: string; excerpt: string }>();
+    if (fbCommentIds.length > 0 && process.env.DATABASE_URL?.trim()) {
+      try {
+        const cmRes = await getAppPool().query<{
+          id: string;
+          floor: string | null;
+          author_name: string;
+          body_md: string;
+        }>(
+          `SELECT c."id"::text, c."floor"::text, u."display_name" AS author_name, c."body_md"
+           FROM "comments" c
+           INNER JOIN "users" u ON u."id" = c."author_id"
+           WHERE c."id" = ANY($1::bigint[]) AND c."status" = 'published'`,
+          [fbCommentIds],
+        );
+        for (const r of cmRes.rows) {
+          fbMetaByComment.set(r.id, {
+            floor: r.floor ? Number(r.floor) : null,
+            authorName: r.author_name,
+            excerpt: r.body_md.replace(/\s+/g, " ").trim().slice(0, 96),
+          });
+        }
+      } catch {
+        // 回退使用本页可见楼层摘要
+      }
+    }
+    adoptedFeedbackOptions = fbEntries.map((fb) => {
+      const meta = fbMetaByComment.get(fb.commentId);
+      const matchedFloor = topic.floors.find((f) => f.available && f.id === fb.commentId);
+      return {
+        id: fb.id,
+        commentId: fb.commentId,
+        floor: meta?.floor ?? (matchedFloor?.available ? matchedFloor.floor : null),
+        authorName: meta?.authorName ?? (matchedFloor?.available ? matchedFloor.author.displayName : undefined),
+        authorState: fb.authorState,
+        authorNote: fb.authorNote || undefined,
+        originVersionLabel: fb.originVersionLabel,
+        excerpt:
+          meta?.excerpt ||
+          (matchedFloor?.available ? matchedFloor.bodyMd.replace(/\s+/g, " ").trim().slice(0, 96) : "") ||
+          fb.authorNote ||
+          `反馈 #${fb.id}`,
+      };
+    });
+  }
+  const workImageUploadEnabled =
+    worksEnabled && Boolean(brand.config.features.workSubmissions) && Boolean(brand.config.features.workImageUpload);
 
   const myParticipation =
     activeGiveaway && actorForRoles
@@ -257,9 +493,7 @@ export default async function TopicDetailPage({
         {actualFloorRange ? (
           <div className="flex items-center justify-between gap-2">
             <dt>当前楼层区间</dt>
-            <dd className="of-num m-0 text-[var(--text)]">
-              {actualFloorRange}
-            </dd>
+            <dd className="of-num m-0 text-[var(--text)]">{actualFloorRange}</dd>
           </div>
         ) : null}
       </dl>
@@ -273,6 +507,7 @@ export default async function TopicDetailPage({
           labelFollowing="已订阅"
           isAuthenticated={Boolean(auth)}
         />
+        {latestVisibleFloor ? <JumpToLatestReplyButton href={latestReplyHref} /> : null}
         {topic.viewerCanEdit ? (
           <Link
             href={`${basePath}/edit`}
@@ -287,7 +522,7 @@ export default async function TopicDetailPage({
   );
 
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/">
       <DetailShell toc={topic.toc} asideExtra={asideExtra}>
         {/* 待审提示（仅作者可见） */}
         {topic.status === "pending_review" ? (
@@ -296,22 +531,50 @@ export default async function TopicDetailPage({
           </div>
         ) : null}
 
+        {citeUnavailableNotice ? (
+          <div
+            role="status"
+            className="rounded-[var(--radius-panel)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[14px] text-[var(--warn-text)]"
+          >
+            {citeUnavailableNotice}
+          </div>
+        ) : null}
+
+        {auth &&
+        typeof topic.viewerLastReadFloor === "number" &&
+        topic.viewerLastReadFloor > 0 &&
+        topic.floors.length > 0 &&
+        topic.viewerLastReadFloor > (topic.floors[topic.floors.length - 1]?.floor ?? 0) ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-[var(--op-border)] bg-[var(--op-bg)] px-4 py-2.5 text-[13px] text-[var(--op-text)]">
+            <span>上次看到 #{topic.viewerLastReadFloor} 楼</span>
+            <Link
+              href={`${basePath}${Math.max(1, Math.ceil(topic.viewerLastReadFloor / topic.pageSize)) > 1 ? `?page=${Math.max(1, Math.ceil(topic.viewerLastReadFloor / topic.pageSize))}` : ""}#floor-${topic.viewerLastReadFloor}`}
+              className="font-medium text-[var(--link)] hover:underline"
+            >
+              继续阅读 →
+            </Link>
+          </div>
+        ) : null}
+
         {/* 主楼卡片 */}
         <article className="of-panel p-5 sm:p-6">
-          <nav aria-label="面包屑" className="mb-3 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--muted)]">
-            <Link href="/" className="of-hover-link">首页</Link>
-            <span aria-hidden="true">/</span>
-            <Link
-              href={`/c/${encodeURIComponent(topic.category.slug)}`}
-              className="inline-flex items-center gap-1 of-hover-link"
-            >
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: topic.category.color }}
-              />
-              <span>{topic.category.name}</span>
-            </Link>
+          <nav aria-label="面包屑" className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--muted)]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link href="/" className="of-hover-link">首页</Link>
+              <span aria-hidden="true">/</span>
+              <Link
+                href={`/c/${encodeURIComponent(topic.category.slug)}`}
+                className="inline-flex items-center gap-1 of-hover-link"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: topic.category.color }}
+                />
+                <span>{topic.category.name}</span>
+              </Link>
+            </div>
+            <MobileTocButton toc={topic.toc} />
           </nav>
 
           <h1 className="m-0 text-[22px] font-[650] leading-[32px] text-[var(--text)] sm:text-[26px] sm:leading-[36px] [overflow-wrap:anywhere]">
@@ -374,7 +637,7 @@ export default async function TopicDetailPage({
             </time>
             {topic.edited ? (
               <span title={`最后编辑于 ${topic.updatedAtAbs}`} className="text-[12px]">
-                （已编辑）
+                （已编辑 · r{topic.version}）
               </span>
             ) : null}
           </div>
@@ -393,8 +656,14 @@ export default async function TopicDetailPage({
             </div>
           ) : null}
 
-          <div className="mt-5 border-t border-[var(--border)] pt-5">
-            <ProseWithCopy html={topic.bodyHtml} collapsible />
+          <div className="mt-5 border-t border-[var(--border)] pt-4">
+            <TopicSourceToggle
+              topicId={topic.id}
+              revision={topic.version}
+              html={topic.bodyHtml}
+              markdown={topic.bodyMd}
+              citeParam={citeParam}
+            />
           </div>
 
           {topicUpdates.length > 0 ? (
@@ -413,7 +682,15 @@ export default async function TopicDetailPage({
                   <div className="mb-1 text-[12px] text-[var(--muted)]">
                     追加于 <time dateTime={upd.createdAt}>{upd.createdAt.slice(0, 16).replace("T", " ")}</time>
                   </div>
-                  <ProseWithCopy html={upd.bodyHtml} />
+                  <ProseWithCopy
+                    html={ensureHtmlAnchorScope(upd.bodyHtml, `u-${upd.id}`)}
+                    topicId={topic.id}
+                    sourceKind="u"
+                    sourceId={upd.id}
+                    revision={upd.version}
+                    enableLineCite
+                    citeParam={citeParam}
+                  />
                 </div>
               ))}
             </section>
@@ -442,17 +719,47 @@ export default async function TopicDetailPage({
               isSelf={topic.viewerIsOp}
               isAuthenticated={Boolean(auth)}
             />
-            <Link
-              href={toggleOnlyOpHref}
-              className={buttonClasses({
-                variant: onlyOp ? "primary" : "secondary",
-                size: "sm",
-              })}
-            >
-              {onlyOp ? "查看全部回复" : "只看楼主"}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              {latestVisibleFloor ? <JumpToLatestReplyButton href={latestReplyHref} /> : null}
+              <Link
+                href={toggleOnlyOpHref}
+                className={buttonClasses({
+                  variant: onlyOp ? "primary" : "secondary",
+                  size: "sm",
+                })}
+              >
+                {onlyOp ? "查看全部回复" : "只看楼主"}
+              </Link>
+            </div>
           </div>
         </article>
+
+        {workPanelData ? (
+          worksEnabled ? (
+            <WorkDetailPanel
+              work={workPanelData}
+              initialVersionId={
+                typeof requestedVersionId === "string" ? requestedVersionId : null
+              }
+              initialVersionParam={
+                typeof requestedVersionLabel === "string" ? requestedVersionLabel : null
+              }
+              initialVersionLabel={
+                typeof requestedVersionLabel === "string" ? requestedVersionLabel : null
+              }
+              workRuntimeEnabled={workRuntimeEnabled}
+              viewerId={auth?.user.id ?? null}
+              isAuthenticated={Boolean(auth)}
+              workTitle={topic.title}
+              adoptedFeedbacks={adoptedFeedbackOptions}
+              workImageUploadEnabled={workImageUploadEnabled}
+            />
+          ) : (
+            <div className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--soft)] px-4 py-3 text-[13px] text-[var(--muted)]">
+              互动作品扩展当前已暂停，下方讨论与历史记录仍保持可读。
+            </div>
+          )
+        ) : null}
 
         {activeGiveaway ? (
           <GiveawayEntryCard
@@ -520,6 +827,14 @@ export default async function TopicDetailPage({
 
         {/* 回复列表 */}
         <section id="replies" aria-label="全部回复" className="of-panel overflow-hidden">
+          {!onlyOp ? (
+            <NewRepliesBanner
+              topicId={topic.id}
+              initialTotalFloor={topic.lastFloor}
+              pageSize={topic.pageSize}
+            />
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
             <h2 className="of-num m-0 text-[15px] font-semibold text-[var(--text)]">
               {onlyOp ? "只看楼主回复" : `全部回复（${topic.replyCount}）`}
@@ -656,7 +971,41 @@ export default async function TopicDetailPage({
                       </div>
                     </div>
 
-                    <ProseWithCopy html={entry.bodyHtml} />
+                    {(() => {
+                      const exp = experienceMap.get(entry.id);
+                      if (!exp) return null;
+                      return (
+                        <div className="mb-2.5 flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[12px] text-[var(--muted)]">
+                          <Badge tone="neutral">用户自报</Badge>
+                          <span className="of-num font-medium text-[var(--text)]">
+                            {exp.versionLabel}
+                          </span>
+                          <span className="of-num [overflow-wrap:anywhere]">{exp.summaryText}</span>
+                        </div>
+                      );
+                    })()}
+
+                    <ProseWithCopy
+                      html={ensureHtmlAnchorScope(entry.bodyHtml, `c-${entry.id}`)}
+                      topicId={topic.id}
+                      sourceKind="c"
+                      sourceId={entry.id}
+                      floor={entry.floor}
+                      revision={entry.version}
+                      enableLineCite
+                      citeParam={citeParam}
+                    />
+
+                    {workPanelData && worksEnabled ? (
+                      <FeedbackTimeline
+                        className="mt-2.5"
+                        commentId={entry.id}
+                        topicId={topic.id}
+                        feedback={feedbackByCommentId.get(entry.id) ?? null}
+                        canDecide={topic.viewerIsOp && !topic.locked}
+                        canRetest={isSelfReply && Boolean(feedbackByCommentId.get(entry.id))}
+                      />
+                    ) : null}
 
                     <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
                       <ReactionActionBar
@@ -713,7 +1062,19 @@ export default async function TopicDetailPage({
         <ReplyComposerClient
           topicId={topic.id}
           isAuthenticated={Boolean(auth)}
+          viewerId={auth?.user.id ?? null}
           locked={topic.locked}
+          registrationAvailable={brand.registrationAvailable}
+        />
+
+        {/* 返回原阅读位置 + 跨设备阅读进度追踪 */}
+        <ReadingReturnBar currentRevision={topic.version} topicId={topic.id} />
+        <TopicReadTracker
+          topicId={topic.id}
+          viewerId={auth?.user.id ?? null}
+          isAuthenticated={Boolean(auth)}
+          initialLastReadFloor={topic.viewerLastReadFloor ?? 0}
+          visibleFloors={visibleFloorNumbers}
         />
       </DetailShell>
     </AppFrame>

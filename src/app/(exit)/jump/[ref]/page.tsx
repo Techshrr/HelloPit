@@ -96,6 +96,7 @@ export default async function JumpRefPage({
       csrfToken={csrfToken}
       challenge={challenge}
       sourceUnavailableMessage={resolved.sourceUnavailableMessage}
+      workNotice={resolved.workNotice}
       isLoggedIn={Boolean(session)}
       contactEmail={process.env.SITE_CONTACT_EMAIL?.trim() || undefined}
     />

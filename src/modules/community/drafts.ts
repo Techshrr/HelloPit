@@ -68,6 +68,16 @@ export async function listMyDrafts(params: {
         tagIds: Array.isArray(payload.tagIds) ? payload.tagIds.filter((x): x is string => typeof x === "string") : [],
         assetIds: Array.isArray(payload.assetIds) ? payload.assetIds.filter((x): x is string => typeof x === "string") : [],
         aiAssisted: typeof payload.aiAssisted === "boolean" ? payload.aiAssisted : false,
+        publishMode:
+          payload.publishMode === "work" || payload.publishMode === "discussion"
+            ? payload.publishMode
+            : undefined,
+        workDraft:
+          payload.workDraft && typeof payload.workDraft === "object" && !Array.isArray(payload.workDraft)
+            ? (payload.workDraft as DraftContent["workDraft"])
+            : payload.workDraft === null
+              ? null
+              : undefined,
         expiresAt: r.expires_at.toISOString(),
         updatedAt: r.updated_at.toISOString(),
       },
@@ -122,6 +132,8 @@ export async function saveDraft(params: {
       ...(params.content.tagIds !== undefined ? { tagIds: [...new Set(params.content.tagIds)] } : {}),
       ...(params.content.assetIds !== undefined ? { assetIds: [...new Set(params.content.assetIds)] } : {}),
       ...(params.content.aiAssisted !== undefined ? { aiAssisted: params.content.aiAssisted } : {}),
+      ...(params.content.publishMode !== undefined ? { publishMode: params.content.publishMode } : {}),
+      ...(params.content.workDraft !== undefined ? { workDraft: params.content.workDraft } : {}),
     };
 
     if (!existing) {

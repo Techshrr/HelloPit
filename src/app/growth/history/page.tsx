@@ -1,11 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import {
+  buildPaginationHref,
+  firstSearchParam,
+  parsePageParam,
+  resolvePaginationState,
+} from "@/lib/pagination";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { getGrowthHistory } from "@/modules/growth";
 import { GrowthSubNav } from "@/ui/growth";
 import { AppFrame } from "@/ui/layout/AppFrame";
 import {
   Badge,
+  buttonClasses,
   DualPagination,
   EmptyState,
   Table,
@@ -44,36 +51,40 @@ export default async function GrowthHistoryPage({
     redirect("/login?returnTo=/growth/history");
   }
 
-  const kindRaw = Array.isArray(sp.kind) ? sp.kind[0] : sp.kind;
+  const kindRaw = firstSearchParam(sp.kind);
   const kindFilter =
     kindRaw === "reward" || kindRaw === "reversal" || kindRaw === "adjustment"
       ? kindRaw
       : undefined;
-  const pageRaw = Number(Array.isArray(sp.page) ? sp.page[0] : sp.page);
-  const page = Number.isInteger(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
+  const page = parsePageParam(sp.page, 1);
 
   const history = await getGrowthHistory(auth.user.id, { page, pageSize: 25, kind: kindFilter });
-  const totalPages = Math.max(1, Math.ceil(history.total / history.pageSize));
-
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
+  const pagination = resolvePaginationState({
+    page,
+    pageSize: history.pageSize,
+    total: history.total,
+  });
+  const query = kindFilter ? { kind: kindFilter } : undefined;
 
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/growth/history">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/growth/history">
       <main id="main-content" className="of-container max-w-[960px] py-6 space-y-4">
         <div className="space-y-2">
-          <h1 className="m-0 text-[22px] font-semibold leading-8 text-[var(--text)]">
-            经验账本明细
-          </h1>
-          <GrowthSubNav active="history" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="m-0 text-[22px] font-semibold leading-8 text-[var(--text)]">
+              经验账本明细
+            </h1>
+            {!pagination.isOutOfRange && pagination.displayTotalPages > 1 ? (
+              <DualPagination
+                page={pagination.page}
+                totalPages={pagination.displayTotalPages}
+                basePath="/growth/history"
+                query={query}
+                variant="top"
+              />
+            ) : null}
+          </div>
+          <GrowthSubNav active="history" features={brand.config.features} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -102,83 +113,113 @@ export default async function GrowthHistoryPage({
           })}
         </div>
 
-        <section className="of-panel overflow-hidden">
-          {history.items.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                title="暂无经验记录"
-                description="完成签到、任务或发布有效内容后，经验变动将在此按时间不可变记录。"
-              />
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>记账日</TableHead>
-                  <TableHead>来源类型</TableHead>
-                  <TableHead>说明</TableHead>
-                  <TableHead className="text-right">经验变动</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {history.items.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="of-num whitespace-nowrap text-[var(--muted)]">
-                      {item.day}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Badge
-                        tone={
-                          item.category === "reversal"
-                            ? "danger"
-                            : item.category === "adjustment"
-                              ? "warn"
-                              : "good"
-                        }
-                      >
-                        {KIND_LABELS[item.kind] ?? item.kind}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-[13px] text-[var(--text)]">
-                      <div>{item.reason}</div>
-                      {item.previousId ? (
-                        <div className="mt-0.5 text-[12px] text-[var(--muted)]">
-                          关联原账目 #{item.previousId}
-                        </div>
-                      ) : null}
-                      {item.caseId ? (
-                        <div className="mt-0.5 text-[12px] text-[var(--muted)]">
-                          关联案件 #{item.caseId}
-                        </div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell
-                      className={`of-num text-right font-semibold whitespace-nowrap ${
-                        item.delta > 0
-                          ? "text-[var(--good)]"
-                          : item.delta < 0
-                            ? "text-[var(--danger)]"
-                            : "text-[var(--muted)]"
-                      }`}
-                    >
-                      {item.delta > 0 ? `+${item.delta}` : item.delta} XP
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </section>
+        {pagination.isOutOfRange ? (
+          <div className="of-panel">
+            <EmptyState
+              title={`当前页超出范围（共 ${pagination.totalPages} 页）`}
+              description={`你请求的是第 ${pagination.page} 页，当前筛选条件下共有 ${pagination.total} 条经验记录。`}
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    href={buildPaginationHref("/growth/history", 1, query)}
+                    className={buttonClasses({ variant: "primary", size: "sm" })}
+                  >
+                    返回第 1 页
+                  </Link>
+                  <Link
+                    href={buildPaginationHref("/growth/history", pagination.totalPages, query)}
+                    className={buttonClasses({ variant: "secondary", size: "sm" })}
+                  >
+                    前往末页（第 {pagination.totalPages} 页）
+                  </Link>
+                </div>
+              }
+            />
+          </div>
+        ) : (
+          <>
+            <section className="of-panel overflow-hidden">
+              {history.items.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState
+                    title="暂无经验记录"
+                    description="完成签到、任务或发布有效内容后，经验变动将在此按时间不可变记录。"
+                  />
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>记账日</TableHead>
+                      <TableHead>来源类型</TableHead>
+                      <TableHead>说明</TableHead>
+                      <TableHead className="text-right">经验变动</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {history.items.map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell className="of-num whitespace-nowrap text-[var(--muted)]">
+                          {item.day}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <Badge
+                            tone={
+                              item.category === "reversal"
+                                ? "danger"
+                                : item.category === "adjustment"
+                                  ? "warn"
+                                  : "good"
+                            }
+                          >
+                            {KIND_LABELS[item.kind] ?? item.kind}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-[13px] text-[var(--text)]">
+                          <div>{item.reason}</div>
+                          {item.previousId ? (
+                            <div className="mt-0.5 text-[12px] text-[var(--muted)]">
+                              关联原账目 #{item.previousId}
+                            </div>
+                          ) : null}
+                          {item.caseId ? (
+                            <div className="mt-0.5 text-[12px] text-[var(--muted)]">
+                              关联案件 #{item.caseId}
+                            </div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell
+                          className={`of-num text-right font-semibold whitespace-nowrap ${
+                            item.delta > 0
+                              ? "text-[var(--good)]"
+                              : item.delta < 0
+                                ? "text-[var(--danger)]"
+                                : "text-[var(--muted)]"
+                          }`}
+                        >
+                          {item.delta > 0 ? `+${item.delta}` : item.delta} XP
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </section>
 
-        {totalPages > 1 ? (
-          <DualPagination
-            page={page}
-            totalPages={totalPages}
-            basePath="/growth/history"
-            query={kindFilter ? { kind: kindFilter } : undefined}
-            variant="bottom"
-          />
-        ) : null}
+            {pagination.displayTotalPages > 1 ? (
+              <div className="of-panel overflow-hidden">
+                <DualPagination
+                  page={pagination.page}
+                  totalPages={pagination.displayTotalPages}
+                  basePath="/growth/history"
+                  query={query}
+                  variant="bottom"
+                  className="border-t-0"
+                />
+              </div>
+            ) : null}
+          </>
+        )}
       </main>
     </AppFrame>
   );

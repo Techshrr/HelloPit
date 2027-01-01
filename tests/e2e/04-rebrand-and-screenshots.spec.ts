@@ -90,10 +90,21 @@ test.describe("全站改名实测与 14 张真实浏览器视觉截图存证", (
         fullPage: false,
       });
 
-      // 03-home-mobile-320.png（RC.3：320px 移动端登录与注册入口均应直接可见可达）
+      // 03-home-mobile-320.png（R5 A4/A8：320px 下登录按钮直接可见；仅当注册实际开放时才展示注册按钮）
       await guestPage.setViewportSize({ width: 320, height: 720 });
       await guestPage.goto("/", { waitUntil: "networkidle" });
-      await expect(guestPage.locator("header a[href='/register']")).toBeVisible();
+      await expect(guestPage.locator("header a[href='/login']")).toBeVisible();
+      const canRegCheck = await guestPage.evaluate(async () => {
+        const res = await fetch("/api/auth/context").catch(() => null);
+        if (!res || !res.ok) return false;
+        const json = (await res.json()) as { data?: { registrationAvailable?: boolean } };
+        return json?.data?.registrationAvailable === true;
+      });
+      if (canRegCheck) {
+        await expect(guestPage.locator("header a[href='/register']")).toBeVisible();
+      } else {
+        await expect(guestPage.locator("header a[href='/register']")).toHaveCount(0);
+      }
       await guestPage.screenshot({
         path: path.join(SHOT_DIR, "03-home-mobile-320.png"),
         fullPage: false,

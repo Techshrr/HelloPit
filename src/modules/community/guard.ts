@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { stripCodeCiteDirectives } from "@/lib/code-cite";
 import { AppError } from "@/lib/http/errors";
 import { getPendingMandatoryConsents } from "@/modules/privacy/legal-admin";
 import {
@@ -11,6 +12,7 @@ import {
   scoreContentRiskV1,
   type RiskScoringResult,
 } from "@/modules/moderation/scoring";
+import { extractMentionedUsernamesFromMarkdown } from "./render";
 import {
   sanitizeEditorSignals,
   shouldRequireTurnstile,
@@ -20,8 +22,6 @@ import {
 import { enqueueDomainMailJob } from "@/modules/notifications/mail-bridge";
 import { enqueueNotification } from "@/modules/notifications/service";
 import { getEffectiveRuntimeSection } from "./runtime-settings";
-
-const MENTION_RE = /(?:^|[^\p{L}\p{N}_])@([a-zA-Z0-9][a-zA-Z0-9_-]{2,29})/gu;
 
 /**
  * 强校验用户已签署全部已发布的强制重签法律条款（docs/11，RC1-F010）。
@@ -301,13 +301,7 @@ export async function createRiskReviewCase(
  * 提取正文中去重后的 @username 提及列表（跳过代码块与引用行）。
  */
 export function extractMentionedUsernames(markdown: string): string[] {
-  const natural = extractNaturalText(markdown);
-  const found = new Set<string>();
-  for (const match of natural.matchAll(MENTION_RE)) {
-    const u = match[1]?.trim();
-    if (u) found.add(u.toLowerCase());
-  }
-  return [...found].slice(0, 20);
+  return extractMentionedUsernamesFromMarkdown(markdown);
 }
 
 /**
@@ -334,7 +328,9 @@ export async function dispatchCommentNotifications(
   const link = params.page > 1
     ? `/t/${params.topicId}?page=${params.page}#floor-${params.floor}`
     : `/t/${params.topicId}#floor-${params.floor}`;
-  const excerpt = extractNaturalText(params.bodyMd).replace(/\s+/g, " ").slice(0, 120);
+  const excerpt = extractNaturalText(stripCodeCiteDirectives(params.bodyMd))
+    .replace(/\s+/g, " ")
+    .slice(0, 120);
 
   // 记录已投递邮件的收件人，避免同一条评论向同一人重复发多种可选邮件
   const mailedUsers = new Set<string>();

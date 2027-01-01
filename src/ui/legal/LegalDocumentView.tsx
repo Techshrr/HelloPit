@@ -1,22 +1,23 @@
 import * as React from "react";
 import Link from "next/link";
-import type { LegalLocale, LegalSlug } from "@/modules/legal/templates";
-import type { PublicLegalDocumentView } from "@/modules/privacy";
+import { FileText } from "lucide-react";
+import type { LegalSlug } from "@/modules/legal/templates";
+import type { PublicLegalDocumentView } from "@/modules/privacy/legal-admin";
 
-const LEGAL_NAV_ITEMS: ReadonlyArray<{ slug: LegalSlug; label: string; enLabel: string }> = [
-  { slug: "terms", label: "服务条款", enLabel: "Terms" },
-  { slug: "privacy", label: "隐私政策", enLabel: "Privacy" },
-  { slug: "guidelines", label: "社区准则", enLabel: "Guidelines" },
-  { slug: "cookies", label: "Cookie 说明", enLabel: "Cookies" },
-  { slug: "dmca", label: "版权申诉", enLabel: "DMCA" },
-  { slug: "disclaimer", label: "免责声明", enLabel: "Disclaimer" },
-  { slug: "about", label: "关于本站", enLabel: "About" },
+const LEGAL_NAV_ITEMS: ReadonlyArray<{ slug: LegalSlug; label: string }> = [
+  { slug: "terms", label: "服务条款" },
+  { slug: "privacy", label: "隐私政策" },
+  { slug: "guidelines", label: "社区准则" },
+  { slug: "cookies", label: "Cookie 说明" },
+  { slug: "dmca", label: "版权申诉" },
+  { slug: "disclaimer", label: "免责声明" },
+  { slug: "about", label: "关于本站" },
 ];
 
 /**
  * 纯 React 安全渲染受控法律 Markdown（零 dangerouslySetInnerHTML，杜绝 XSS）。
  */
-function SafeLegalMarkdown({ bodyMd }: { bodyMd: string }) {
+export function SafeLegalMarkdown({ bodyMd }: { bodyMd: string }) {
   const lines = bodyMd.split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let listItems: string[] = [];
@@ -83,27 +84,21 @@ export interface LegalDocumentViewProps {
     publishedAt: string | null;
   }>;
   basePath: string;
-  currentLocale: LegalLocale;
 }
 
 export function LegalDocumentView({
   document: doc,
   revisions,
   basePath,
-  currentLocale,
 }: LegalDocumentViewProps) {
+  const isPublished = doc.published && doc.status !== "unpublished" && doc.bodyMd.trim().length > 0;
+
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-4 py-8 md:flex-row md:px-6">
       <aside className="w-full shrink-0 md:w-52">
-        <nav
-          aria-label="法律与关于导航"
-          className="flex flex-wrap gap-1 md:flex-col"
-        >
+        <nav aria-label="法律与关于导航" className="flex flex-wrap gap-1 md:flex-col">
           {LEGAL_NAV_ITEMS.map((item) => {
-            const href =
-              item.slug === "about"
-                ? `/about${currentLocale === "en" ? "?locale=en" : ""}`
-                : `/legal/${item.slug}${currentLocale === "en" ? "?locale=en" : ""}`;
+            const href = item.slug === "about" ? "/about" : `/legal/${item.slug}`;
             const active = item.slug === doc.slug;
             return (
               <Link
@@ -116,7 +111,7 @@ export function LegalDocumentView({
                     : "text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
                 }`}
               >
-                {currentLocale === "en" ? item.enLabel : item.label}
+                {item.label}
               </Link>
             );
           })}
@@ -124,77 +119,79 @@ export function LegalDocumentView({
       </aside>
 
       <div className="of-panel min-w-0 flex-1 p-5 sm:p-7">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
-          <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--muted)]">
-            <span className="of-num">版本 r{doc.revision}</span>
-            {doc.source === "template_fallback" ? (
-              <span className="rounded-[4px] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2 py-0.5 text-[12px] font-medium text-[var(--warn-text)]">
-                草稿模板预览
-              </span>
-            ) : doc.status === "archived" ? (
-              <span className="rounded-[4px] border border-[var(--border)] bg-[var(--soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)]">
-                历史存档版本
-              </span>
-            ) : (
-              <span className="rounded-[4px] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-2 py-0.5 text-[12px] font-medium text-[var(--mod-text)]">
-                当前生效
-              </span>
-            )}
-            {doc.effectiveAt ? (
-              <span className="of-num">生效：{doc.effectiveAt.slice(0, 10)}</span>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] text-[12px]">
-              <Link
-                href={`${basePath}?locale=zh-CN`}
-                className={`px-2.5 py-1.5 no-underline ${
-                  currentLocale === "zh-CN"
-                    ? "bg-[var(--accent)] font-medium text-[var(--on)]"
-                    : "bg-[var(--surface)] text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
-                }`}
-              >
-                中文
-              </Link>
-              <Link
-                href={`${basePath}?locale=en`}
-                className={`px-2.5 py-1.5 no-underline ${
-                  currentLocale === "en"
-                    ? "bg-[var(--accent)] font-medium text-[var(--on)]"
-                    : "bg-[var(--surface)] text-[var(--muted)] of-hover-surface hover:text-[var(--text)]"
-                }`}
-              >
-                English
-              </Link>
+        {!isPublished ? (
+          <section className="flex flex-col items-start gap-3 py-6" aria-live="polite">
+            <div className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] text-[var(--muted)]">
+              <FileText className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
             </div>
-          </div>
-        </div>
-
-        {revisions.length > 1 ? (
-          <div className="mb-5 flex flex-wrap items-center gap-2 text-[12px] text-[var(--muted)]">
-            <span>历史版本：</span>
-            {revisions.map((rev) => (
+            <h1 className="m-0 text-[22px] font-semibold leading-8 text-[var(--text)]">
+              {doc.title}
+            </h1>
+            <span className="rounded-[4px] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--warn-text)]">
+              暂未发布
+            </span>
+            <p className="m-0 max-w-[540px] text-[14px] leading-6 text-[var(--muted)]">
+              该文档暂未正式发布。站点管理员正在整理并核对正式中文条款内容，发布完成后将在此公开展示。
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]">
               <Link
-                key={rev.revision}
-                href={`${basePath}?locale=${currentLocale}&revision=${rev.revision}`}
-                className={`rounded border px-2 py-0.5 no-underline ${
-                  rev.revision === doc.revision
-                    ? "border-[var(--accent)] text-[var(--accent)] font-medium"
-                    : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"
-                }`}
+                href="/"
+                className="font-medium text-[var(--link)] no-underline hover:underline"
               >
-                r{rev.revision}
+                返回首页
               </Link>
-            ))}
-          </div>
-        ) : null}
+              {doc.slug !== "about" ? (
+                <Link
+                  href="/legal/terms"
+                  className="text-[var(--muted)] no-underline hover:text-[var(--text)] hover:underline"
+                >
+                  查看服务条款
+                </Link>
+              ) : null}
+            </div>
+          </section>
+        ) : (
+          <>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+              <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--muted)]">
+                <span className="of-num">版本 r{doc.revision}</span>
+                {doc.status === "archived" ? (
+                  <span className="rounded-[4px] border border-[var(--border)] bg-[var(--soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)]">
+                    历史存档版本
+                  </span>
+                ) : (
+                  <span className="rounded-[4px] border border-[var(--mod-border)] bg-[var(--mod-bg)] px-2 py-0.5 text-[12px] font-medium text-[var(--mod-text)]">
+                    当前生效
+                  </span>
+                )}
+                {doc.effectiveAt ? (
+                  <span className="of-num">生效：{doc.effectiveAt.slice(0, 10)}</span>
+                ) : null}
+              </div>
+            </div>
 
-        <SafeLegalMarkdown bodyMd={doc.bodyMd} />
+            {revisions.length > 1 ? (
+              <div className="mb-5 flex flex-wrap items-center gap-2 text-[12px] text-[var(--muted)]">
+                <span>历史版本：</span>
+                {revisions.map((rev) => (
+                  <Link
+                    key={rev.revision}
+                    href={`${basePath}?revision=${rev.revision}`}
+                    className={`rounded border px-2 py-0.5 no-underline ${
+                      rev.revision === doc.revision
+                        ? "border-[var(--accent)] font-medium text-[var(--accent)]"
+                        : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    r{rev.revision}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
 
-        <div className="mt-8 border-t border-[var(--border)] pt-4 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
-          内容摘要 (SHA-256)：<code className="font-mono">{doc.checksum.slice(0, 24)}…</code>
-        </div>
+            <SafeLegalMarkdown bodyMd={doc.bodyMd} />
+          </>
+        )}
       </div>
     </div>
   );

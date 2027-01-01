@@ -1,4 +1,6 @@
 import { getAppPool } from "@/db/client";
+import { evaluateRegistrationAvailability } from "@/modules/identity/registration-availability";
+import { findUnresolvedLegalPlaceholders } from "@/modules/privacy/legal-admin";
 import {
   PgSiteRepository,
   SiteSettingsService,
@@ -20,7 +22,16 @@ export interface SiteBrandViewModel {
   logoUrl: string | null;
   darkLogoUrl: string | null;
   iconUrl: string | null;
+  /** 中文已发布且无未解析占位符的关于页（/about）是否存在 */
+  aboutPublished: boolean;
+  /** 综合评估后的实时注册可用性（fail-closed） */
+  registrationAvailable: boolean;
   config: PublicSiteConfigDto;
+}
+
+export interface SiteBrandExtras {
+  aboutPublished?: boolean;
+  registrationAvailable?: boolean;
 }
 
 export function withAssetVersion(url: string, version: number): string {
@@ -29,7 +40,10 @@ export function withAssetVersion(url: string, version: number): string {
   return `${url}${separator}v=${safeVersion}`;
 }
 
-export function buildBrandViewModel(config: PublicSiteConfigDto): SiteBrandViewModel {
+export function buildBrandViewModel(
+  config: PublicSiteConfigDto,
+  extras?: SiteBrandExtras,
+): SiteBrandViewModel {
   const brandVersion = Math.max(0, config.revision);
   const logoUrl = config.brand.logoId
     ? withAssetVersion(`/api/uploads/${encodeURIComponent(config.brand.logoId)}`, brandVersion)
@@ -54,19 +68,46 @@ export function buildBrandViewModel(config: PublicSiteConfigDto): SiteBrandViewM
     logoUrl,
     darkLogoUrl,
     iconUrl,
+    aboutPublished: extras?.aboutPublished === true,
+    registrationAvailable: extras?.registrationAvailable === true,
     config,
   };
 }
 
 export function getFallbackSiteBrand(): SiteBrandViewModel {
   const defaults = loadDefaultSettings();
-  return buildBrandViewModel(projectPublicSiteConfig(defaults, 0));
+  return buildBrandViewModel(projectPublicSiteConfig(defaults, 0), {
+    aboutPublished: false,
+    registrationAvailable: false,
+  });
+}
+
+async function readAboutPublished(): Promise<boolean> {
+  try {
+    const pool = getAppPool();
+    const res = await pool.query<{ snapshot: unknown }>(
+      `SELECT "snapshot"
+       FROM "legal_documents"
+       WHERE "slug" = 'about'
+         AND "locale" = 'zh-CN'
+         AND "status" = 'published'
+       ORDER BY "revision" DESC
+       LIMIT 1`,
+    );
+    const snapshot = res.rows[0]?.snapshot;
+    if (!snapshot || typeof snapshot !== "object") return false;
+    const bodyMd = (snapshot as { bodyMd?: unknown }).bodyMd;
+    if (typeof bodyMd !== "string" || bodyMd.trim().length === 0) return false;
+    return findUnresolvedLegalPlaceholders(bodyMd).length === 0;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * 服务端读取公开站点品牌信息。
- * - 优先从数据库读取已发布的站点配置；
- * - 若数据库未配置、未连接或尚未迁移，优雅回退至 contracts/settings.json 默认值，不阻断页面渲染。
+ * 服务端读取公开站点品牌与公开导航所需状态。
+ * - 优先从数据库读取已发布的站点配置、关于页发布态与注册可用性；
+ * - 若数据库未配置、未连接或尚未迁移，优雅回退至 contracts/settings.json 默认值，注册严格 fail-closed 为 false。
  */
 export async function getPublicSiteBrand(): Promise<SiteBrandViewModel> {
   if (!process.env.DATABASE_URL?.trim()) {
@@ -76,8 +117,15 @@ export async function getPublicSiteBrand(): Promise<SiteBrandViewModel> {
   try {
     const repo = new PgSiteRepository(getAppPool());
     const service = new SiteSettingsService(repo);
-    const config = await service.getPublicConfig();
-    return buildBrandViewModel(config);
+    const [config, aboutPublished, regAvailability] = await Promise.all([
+      service.getPublicConfig(),
+      readAboutPublished(),
+      evaluateRegistrationAvailability().catch(() => ({ available: false })),
+    ]);
+    return buildBrandViewModel(config, {
+      aboutPublished,
+      registrationAvailable: regAvailability.available === true,
+    });
   } catch {
     return getFallbackSiteBrand();
   }

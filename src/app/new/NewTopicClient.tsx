@@ -2,20 +2,31 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Tag, X } from "lucide-react";
+import { AlertTriangle, Info, Tag, X } from "lucide-react";
+import { TopicWorkDraftPartialSchema, type TopicWorkDraftPartial } from "@/contracts/works";
 import type { CategoryItem, TagItem } from "@/modules/community-read";
 import { MarkdownEditor } from "@/ui/editor";
 import { apiRequest, makeIdempotencyKey } from "@/ui/forum";
 import { Button, Field, Input, Select, useToast } from "@/ui/primitives";
+import {
+  WorkPublishSection,
+  createDefaultWorkDraft,
+  type WorkPublishDraftValue,
+} from "@/ui/works";
 
 export function NewTopicClient({
   categories,
   initialCategorySlug,
+  unavailableCategorySlug,
   popularTags,
   initialDraft,
+  workSubmissionsEnabled = false,
+  workImageUploadEnabled = false,
+  initialWorkMode = false,
 }: {
   categories: ReadonlyArray<CategoryItem>;
   initialCategorySlug?: string;
+  unavailableCategorySlug?: string;
   popularTags: ReadonlyArray<TagItem>;
   initialDraft?: {
     id: string;
@@ -26,20 +37,46 @@ export function NewTopicClient({
     tagIds: string[];
     assetIds: string[];
     aiAssisted: boolean;
+    publishMode?: "discussion" | "work";
+    workDraft?: TopicWorkDraftPartial | null;
   } | null;
+  workSubmissionsEnabled?: boolean;
+  workImageUploadEnabled?: boolean;
+  initialWorkMode?: boolean;
 }) {
   const router = useRouter();
   const { push } = useToast();
+
+  const requestedCat = initialCategorySlug
+    ? categories.find((c) => c.slug === initialCategorySlug)
+    : undefined;
+  const draftCat =
+    initialDraft?.categoryId
+      ? categories.find((c) => c.id === initialDraft.categoryId)
+      : undefined;
+  const hasMeaningfulDraft = Boolean(
+    initialDraft &&
+      (initialDraft.title.trim().length > 0 ||
+        initialDraft.body.trim().length > 0 ||
+        initialDraft.tagIds.length > 0 ||
+        initialDraft.assetIds.length > 0 ||
+        initialDraft.publishMode === "work" ||
+        Boolean(initialDraft.workDraft)),
+  );
+  const hasCategoryConflict = Boolean(
+    requestedCat && draftCat && hasMeaningfulDraft && requestedCat.id !== draftCat.id,
+  );
+
+  // 存在分类冲突时默认保留草稿原分类，等待用户显式选择，绝不静默覆盖
   const defaultCat =
-    (initialDraft?.categoryId && categories.some((c) => c.id === initialDraft.categoryId)
-      ? initialDraft.categoryId
-      : undefined) ??
-    categories.find((c) => c.slug === initialCategorySlug)?.id ??
+    draftCat?.id ??
+    requestedCat?.id ??
     categories[0]?.id ??
     "";
 
   const [title, setTitle] = React.useState(initialDraft?.title ?? "");
   const [categoryId, setCategoryId] = React.useState(defaultCat);
+  const [conflictDismissed, setConflictDismissed] = React.useState(false);
   const [selectedTags, setSelectedTags] = React.useState<Array<{ id: string; name: string }>>(() => {
     if (!initialDraft?.tagIds?.length) return [];
     const byId = new Map(popularTags.map((t) => [t.id, t]));
@@ -50,8 +87,75 @@ export function NewTopicClient({
   });
   const [tagQuery, setTagQuery] = React.useState("");
   const [tagSuggestions, setTagSuggestions] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [publishMode, setPublishMode] = React.useState<"discussion" | "work">(() => {
+    if (!workSubmissionsEnabled) return "discussion";
+    if (initialWorkMode) return "work";
+    if (initialDraft?.publishMode === "work" || initialDraft?.workDraft) return "work";
+    return "discussion";
+  });
+  const [workDraft, setWorkDraft] = React.useState<WorkPublishDraftValue>(() => {
+    const base = createDefaultWorkDraft();
+    const restored = initialDraft?.workDraft;
+    if (!restored) return base;
+    return {
+      ...base,
+      ...restored,
+      label: restored.label ?? base.label,
+      tagline: restored.tagline ?? base.tagline,
+      ask: restored.ask ?? "",
+      changeNote: restored.changeNote ?? "",
+      privacyNote: restored.privacyNote ?? "",
+      runtimeNote: restored.runtimeNote ?? "",
+      moduleKey: restored.moduleKey ?? null,
+      externalUrl: restored.externalUrl ?? null,
+      externalRequiresLogin: Boolean(restored.externalRequiresLogin),
+      manifest: restored.manifest ?? base.manifest,
+      coverAssetId: restored.coverAssetId ?? null,
+      coverAlt: restored.coverAlt ?? "",
+      mediaAssetIds: restored.mediaAssetIds ?? [],
+      rightsConfirmed: Boolean(restored.rightsConfirmed),
+    };
+  });
   const [submitting, setSubmitting] = React.useState(false);
   const [errorText, setErrorText] = React.useState<string | null>(null);
+
+  const sanitizedExtraDraftPayload = React.useMemo(() => {
+    if (!workSubmissionsEnabled) return undefined;
+    if (publishMode !== "work") {
+      return {
+        publishMode: "discussion" as const,
+        workDraft: null,
+      };
+    }
+    const candidate = {
+      kind: workDraft.kind,
+      label: workDraft.label,
+      tagline: workDraft.tagline,
+      ...(workDraft.ask !== undefined ? { ask: workDraft.ask } : {}),
+      ...(workDraft.changeNote !== undefined ? { changeNote: workDraft.changeNote } : {}),
+      ...(workDraft.privacyNote !== undefined ? { privacyNote: workDraft.privacyNote } : {}),
+      ...(workDraft.runtimeNote !== undefined ? { runtimeNote: workDraft.runtimeNote } : {}),
+      delivery: workDraft.delivery,
+      moduleKey: workDraft.moduleKey ?? null,
+      externalUrl: workDraft.externalUrl ?? null,
+      externalRequiresLogin: Boolean(workDraft.externalRequiresLogin),
+      ...(workDraft.manifest ? { manifest: workDraft.manifest } : {}),
+      coverAssetId: workDraft.coverAssetId ?? null,
+      ...(workDraft.coverAlt !== undefined ? { coverAlt: workDraft.coverAlt } : {}),
+      ...(workDraft.mediaAssetIds ? { mediaAssetIds: workDraft.mediaAssetIds } : {}),
+      rightsConfirmed: Boolean(workDraft.rightsConfirmed),
+    };
+    const parsed = TopicWorkDraftPartialSchema.safeParse(candidate);
+    if (parsed.success) {
+      return {
+        publishMode: "work" as const,
+        workDraft: parsed.data,
+      };
+    }
+    return {
+      publishMode: "work" as const,
+    };
+  }, [publishMode, workDraft, workSubmissionsEnabled]);
 
   React.useEffect(() => {
     const q = tagQuery.trim();
@@ -101,8 +205,102 @@ export function NewTopicClient({
       ? "标题长度须为 5–120 个字符"
       : undefined;
 
+  const fallbackCategoryName =
+    categories.find((c) => c.id === defaultCat)?.name ?? categories[0]?.name ?? "";
+
   return (
     <div className="space-y-5">
+      {/* 指定分类不存在或已停用提示 */}
+      {unavailableCategorySlug ? (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-[var(--radius-control)] border border-[var(--op-border)] bg-[var(--op-bg)] px-4 py-3 text-[13px] text-[var(--op-text)]"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          <p className="m-0 leading-5">
+            指定的分类「{unavailableCategorySlug}」不存在或已停用，已为你安全回退至「{fallbackCategoryName}」。
+          </p>
+        </div>
+      ) : null}
+
+      {/* 草稿分类与 URL 指定分类冲突横幅 */}
+      {hasCategoryConflict && !conflictDismissed && draftCat && requestedCat ? (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-text)] space-y-2.5"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+            <p className="m-0 leading-5">
+              检测到你有一份「<strong>{draftCat.name}</strong>」分类的未发布草稿，当前入口指定发帖分类为「
+              <strong>{requestedCat.name}</strong>」。请选择本次要使用的分类（系统不会自动覆盖）：
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pl-6">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setCategoryId(draftCat.id);
+                setConflictDismissed(true);
+              }}
+            >
+              保留草稿原分类（{draftCat.name}）
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setCategoryId(requestedCat.id);
+                setConflictDismissed(true);
+              }}
+            >
+              切换为当前分类（{requestedCat.name}）
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {workSubmissionsEnabled ? (
+        <div
+          role="radiogroup"
+          aria-label="发布类型"
+          className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={publishMode === "discussion"}
+            onClick={() => setPublishMode("discussion")}
+            className={`of-press inline-flex min-h-[38px] items-center rounded-[var(--radius-control)] border px-3.5 text-[13.5px] font-medium cursor-pointer ${
+              publishMode === "discussion"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] of-hover-surface"
+            }`}
+          >
+            普通讨论
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={publishMode === "work"}
+            onClick={() => setPublishMode("work")}
+            className={`of-press inline-flex min-h-[38px] items-center rounded-[var(--radius-control)] border px-3.5 text-[13.5px] font-medium cursor-pointer ${
+              publishMode === "work"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] of-hover-surface"
+            }`}
+          >
+            发布作品（附互动演示或受控模块）
+          </button>
+          <span className="text-[12px] text-[var(--muted)]">
+            切换模式会完整保留已输入标题、正文、分类与标签。
+          </span>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_220px]">
         <Field
           label="主题标题"
@@ -127,7 +325,10 @@ export function NewTopicClient({
             <Select
               {...controlProps}
               value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
+              onChange={(e) => {
+                setCategoryId(e.target.value);
+                setConflictDismissed(true);
+              }}
             >
               {categories.map((cat) => (
                 <option key={cat.id} value={cat.id}>
@@ -214,8 +415,19 @@ export function NewTopicClient({
         ) : null}
       </div>
 
+      {workSubmissionsEnabled && publishMode === "work" ? (
+        <WorkPublishSection
+          enabled
+          value={workDraft}
+          onChange={setWorkDraft}
+          imageUploadEnabled={workImageUploadEnabled}
+          disabled={submitting}
+        />
+      ) : null}
+
       <MarkdownEditor
         draftContext="new-topic"
+        scopePrefix="t"
         initialBody={initialDraft?.body ?? ""}
         initialAiAssisted={initialDraft?.aiAssisted ?? false}
         initialAssetIds={initialDraft?.assetIds ?? []}
@@ -224,6 +436,7 @@ export function NewTopicClient({
         draftTitle={title}
         draftCategoryId={categoryId}
         draftTagIds={selectedTags.map((t) => t.id)}
+        extraDraftPayload={sanitizedExtraDraftPayload}
         uploadPurpose="topic"
         maxImages={10}
         minLength={10}
@@ -244,6 +457,37 @@ export function NewTopicClient({
             return;
           }
 
+          const workPayload =
+            workSubmissionsEnabled && publishMode === "work"
+              ? {
+                  kind: workDraft.kind,
+                  label: workDraft.label,
+                  tagline: workDraft.tagline,
+                  ...(workDraft.ask ? { ask: workDraft.ask } : {}),
+                  ...(workDraft.changeNote ? { changeNote: workDraft.changeNote } : {}),
+                  ...(workDraft.privacyNote ? { privacyNote: workDraft.privacyNote } : {}),
+                  ...(workDraft.runtimeNote ? { runtimeNote: workDraft.runtimeNote } : {}),
+                  delivery: workDraft.delivery,
+                  ...(workDraft.moduleKey ? { moduleKey: workDraft.moduleKey } : {}),
+                  ...(workDraft.externalUrl ? { externalUrl: workDraft.externalUrl } : {}),
+                  ...(workDraft.externalRequiresLogin !== undefined
+                    ? { externalRequiresLogin: workDraft.externalRequiresLogin }
+                    : {}),
+                  ...(workDraft.manifest ? { manifest: workDraft.manifest } : {}),
+                  ...(workDraft.coverAssetId ? { coverAssetId: workDraft.coverAssetId } : {}),
+                  ...(workDraft.coverAlt ? { coverAlt: workDraft.coverAlt } : {}),
+                  ...(workDraft.mediaAssetIds?.length
+                    ? { mediaAssetIds: workDraft.mediaAssetIds }
+                    : {}),
+                  rightsConfirmed: Boolean(workDraft.rightsConfirmed),
+                }
+              : undefined;
+
+          if (workPayload && workPayload.tagline.trim().length < 2) {
+            setErrorText("请填写作品简介（至少 2 个字符）");
+            return;
+          }
+
           setSubmitting(true);
           const res = await apiRequest<{
             id: string;
@@ -255,13 +499,15 @@ export function NewTopicClient({
             idempotencyKey: makeIdempotencyKey("topic"),
             body: {
               title: trimmedTitle,
-              body: body.trim(),
+              // 正文原样提交，不做 trim()，保留缩进、Tab 与硬换行
+              body,
               categoryId,
               tagIds: selectedTags.map((t) => t.id),
               assetIds,
               aiAssisted,
               ...(draftId ? { draftId } : {}),
               ...(draftVersion > 0 ? { draftVersion } : {}),
+              ...(workPayload ? { work: workPayload } : {}),
             },
           });
           setSubmitting(false);

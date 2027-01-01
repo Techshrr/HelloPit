@@ -187,6 +187,12 @@ export interface PublicSiteConfigDto {
     | "giveaways"
     | "memberGiveaways"
     | "physicalPrizes"
+    | "works"
+    | "workSubmissions"
+    | "workRuntime"
+    | "workFeatured"
+    | "workSampleGallery"
+    | "workImageUpload"
   >;
   community: {
     topicsPerPage: number;
@@ -241,6 +247,12 @@ export function projectPublicSiteConfig(
       giveaways: settings.features.giveaways,
       memberGiveaways: settings.features.memberGiveaways,
       physicalPrizes: settings.features.physicalPrizes,
+      works: settings.features.works,
+      workSubmissions: settings.features.workSubmissions,
+      workRuntime: settings.features.workRuntime,
+      workFeatured: settings.features.workFeatured,
+      workSampleGallery: settings.features.workSampleGallery,
+      workImageUpload: settings.features.workImageUpload,
     },
     community: {
       topicsPerPage: settings.community.topicsPerPage,

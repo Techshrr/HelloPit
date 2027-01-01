@@ -37,7 +37,7 @@ export const MAX_CATEGORY_PINS = 3;
 const ACTIVE_GIVEAWAY_STATES = ["submitted", "scheduled", "open", "paused", "frozen"] as const;
 const OPEN_CASE_STATUSES = ["open", "claimed", "appealed"] as const;
 
-export type ReportTargetType = "topic" | "comment" | "user" | "giveaway";
+export type ReportTargetType = "topic" | "comment" | "user" | "giveaway" | "work_version";
 export type ReportReason =
   | "spam"
   | "harassment"
@@ -67,7 +67,7 @@ export interface CaseRow {
 }
 
 export interface CaseConflictContext {
-  targetType: "topic" | "comment" | "user" | "giveaway" | "unknown";
+  targetType: "topic" | "comment" | "user" | "giveaway" | "work_version" | "unknown";
   authorId: string | null;
   reportedUserId: string | null;
   reporterIds: string[];
@@ -78,6 +78,8 @@ export interface CaseConflictContext {
   topicId: string | null;
   topicTitle: string | null;
   commentFloor: number | null;
+  workId: string | null;
+  workVersionLabel: string | null;
   hasActiveGiveaway: boolean;
 }
 
@@ -91,6 +93,8 @@ function caseKindForReportTarget(targetType: ReportTargetType): string {
       return "report_user";
     case "giveaway":
       return "report_giveaway";
+    case "work_version":
+      return "report_work_version";
   }
 }
 
@@ -106,6 +110,9 @@ function inferTargetTypeFromCaseKind(kind: string): CaseConflictContext["targetT
   }
   if (kind === "report_giveaway") {
     return "giveaway";
+  }
+  if (kind === "report_work_version") {
+    return "work_version";
   }
   return "unknown";
 }
@@ -136,6 +143,8 @@ export async function resolveCaseConflictContext(
   let topicId: string | null = null;
   let topicTitle: string | null = null;
   let commentFloor: number | null = null;
+  let workId: string | null = null;
+  let workVersionLabel: string | null = null;
   let hasActiveGiveaway = false;
   const participantSet = new Set<string>();
 
@@ -217,6 +226,35 @@ export async function resolveCaseConflictContext(
       );
       for (const r of pRes.rows) participantSet.add(r.user_id);
     }
+  } else if (targetType === "work_version") {
+    const wvRes = await client.query<{
+      id: string;
+      work_id: string;
+      label: string;
+      topic_id: string;
+      author_id: string;
+      category_id: string;
+      topic_title: string;
+    }>(
+      `SELECT v."id"::text, v."work_id"::text, v."label",
+              w."topic_id"::text,
+              t."author_id"::text, t."category_id"::text, t."title" AS topic_title
+       FROM "work_versions" v
+       INNER JOIN "works" w ON w."id" = v."work_id"
+       INNER JOIN "topics" t ON t."id" = w."topic_id"
+       WHERE v."id" = $1`,
+      [caseRow.resourceId],
+    );
+    const wv = wvRes.rows[0];
+    if (wv) {
+      workId = wv.work_id;
+      workVersionLabel = wv.label;
+      topicId = wv.topic_id;
+      topicTitle = wv.topic_title;
+      authorId = wv.author_id;
+      reportedUserId = wv.author_id;
+      categoryId = categoryId ?? wv.category_id;
+    }
   }
 
   // 若关联主题挂载了活动（特别是评论抽奖），所有同场参抽人与发起人均须回避（R027）
@@ -291,6 +329,8 @@ export async function resolveCaseConflictContext(
     topicId,
     topicTitle,
     commentFloor,
+    workId,
+    workVersionLabel,
     hasActiveGiveaway,
   };
 }
@@ -387,6 +427,49 @@ async function resolveReportTarget(
       throw new AppError("NOT_FOUND", { message: "被举报用户不存在" });
     }
     return { categoryId: null, ownerId: row.id, topicId: null, status: row.status };
+  }
+
+  if (targetType === "work_version") {
+    const wvRes = await client.query<{
+      id: string;
+      work_id: string;
+      review_state: string;
+      published_at: Date | null;
+      display_status: string;
+      topic_id: string;
+      category_id: string;
+      author_id: string;
+      topic_status: string;
+    }>(
+      `SELECT v."id"::text, v."work_id"::text, v."review_state", v."published_at",
+              w."display_status", w."topic_id"::text,
+              t."category_id"::text, t."author_id"::text, t."status" AS topic_status
+       FROM "work_versions" v
+       INNER JOIN "works" w ON w."id" = v."work_id"
+       INNER JOIN "topics" t ON t."id" = w."topic_id"
+       WHERE v."id" = $1
+       FOR UPDATE OF v`,
+      [targetId],
+    );
+    const row = wvRes.rows[0];
+    const isPublicVersion =
+      Boolean(row) &&
+      (row!.topic_status === "published" || row!.topic_status === "locked") &&
+      row!.display_status !== "draft" &&
+      row!.display_status !== "hidden" &&
+      (Boolean(row!.published_at) ||
+        row!.review_state === "approved" ||
+        row!.review_state === "paused" ||
+        row!.review_state === "revoked");
+    if (!row || !isPublicVersion) {
+      throw new AppError("NOT_FOUND", { message: "被举报作品版本不存在或尚未公开" });
+    }
+    return {
+      categoryId: row.category_id,
+      ownerId: row.author_id,
+      topicId: row.topic_id,
+      status: row.review_state,
+    };
   }
 
   const gRes = await client.query<{
@@ -1435,6 +1518,7 @@ export async function executeModerationAction(params: {
             const renderedCm = await renderMarkdown(c.body_md, {
               appUrl: process.env.APP_URL ?? "http://127.0.0.1:3000",
               isPreview: false,
+              scopePrefix: `c-${c.id}`,
             });
             if (renderedCm.outboundLinks.length > 0) {
               const existingCmLinks = await client.query<{ cnt: string }>(
@@ -1643,6 +1727,12 @@ export async function executeModerationAction(params: {
                ("kind" IN ('report_topic', 'risk_topic', 'turnstile_topic', 'topic_request') AND "resource_id" = $1)
                OR ("kind" IN ('report_comment', 'risk_comment', 'turnstile_comment') AND "resource_id" IN (
                  SELECT "id" FROM "comments" WHERE "topic_id" = $1
+               ))
+               OR ("kind" = 'report_work_version' AND "resource_id" IN (
+                 SELECT v."id"
+                 FROM "work_versions" v
+                 INNER JOIN "works" w ON w."id" = v."work_id"
+                 WHERE w."topic_id" = $1
                ))
              )`,
           [topic.id, destCatId, now],
@@ -2026,6 +2116,9 @@ export async function listModerationQueue(params: {
     report_count: string;
     created_at: Date;
     version: string;
+    work_version_label: string | null;
+    work_id: string | null;
+    work_topic_id: string | null;
   }>(
     `SELECT
        c."id"::text,
@@ -2040,9 +2133,16 @@ export async function listModerationQueue(params: {
        c."lease_until",
        (SELECT count(*)::text FROM "reports" r WHERE r."case_id" = c."id") AS report_count,
        c."created_at",
-       c."version"::text
+       c."version"::text,
+       wv."label" AS work_version_label,
+       w."id"::text AS work_id,
+       w."topic_id"::text AS work_topic_id
      FROM "cases" c
      LEFT JOIN "categories" cat ON cat."id" = c."category_id"
+     LEFT JOIN "work_versions" wv
+       ON c."kind" = 'report_work_version' AND wv."id" = c."resource_id"
+     LEFT JOIN "works" w
+       ON w."id" = wv."work_id"
      ${whereSql}
      ORDER BY c."priority" DESC, c."created_at" ASC, c."id" ASC
      LIMIT $${listValues.length - 1} OFFSET $${listValues.length}`,
@@ -2064,6 +2164,9 @@ export async function listModerationQueue(params: {
       reportCount: Number(r.report_count),
       createdAt: r.created_at.toISOString(),
       version: Number(r.version),
+      ...(r.work_version_label ? { workVersionLabel: r.work_version_label } : {}),
+      ...(r.work_id ? { workId: r.work_id } : {}),
+      ...(r.work_topic_id ? { topicId: r.work_topic_id } : {}),
     })),
     page,
     pageSize,
@@ -2160,6 +2263,8 @@ export async function getCaseDetail(params: {
     topicId: conflictCtx.topicId,
     topicTitle: conflictCtx.topicTitle,
     commentFloor: conflictCtx.commentFloor,
+    workId: conflictCtx.workId,
+    workVersionLabel: conflictCtx.workVersionLabel,
     categoryId: conflictCtx.categoryId,
     assigneeId: c.assignee_id,
     leaseUntil: c.lease_until ? c.lease_until.toISOString() : null,

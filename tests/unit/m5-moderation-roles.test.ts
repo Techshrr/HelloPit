@@ -296,4 +296,43 @@ describe("M5 社区治理核心与防 AI 单元测试 (Q033–Q036, R020)", () =
       authorizeSync(mod, "mod:move", { categoryId: "1", targetCategoryId: "2", hasActiveGiveaway: true }, now).code,
     ).toBe("TOPIC_ACTIVITY_CONFLICT");
   });
+
+  it("mod:access 传入 categoryId 时严格限定本区生效任期（防跨版主越权读取/移交案件）", () => {
+    const now = new Date("2026-12-28T00:00:00Z");
+    const mod = {
+      id: "12",
+      role: "moderator" as const,
+      status: "active" as const,
+      mfaEnabled: true,
+      moderatorScopes: [
+        {
+          categoryId: "10",
+          state: "active" as const,
+          permissions: ["review", "report"],
+          startsAt: new Date(now.getTime() - 86_400_000),
+          endsAt: new Date(now.getTime() + 86_400_000),
+        },
+        {
+          categoryId: "20",
+          state: "expired" as const,
+          permissions: ["review", "report"],
+          startsAt: new Date(now.getTime() - 10 * 86_400_000),
+          endsAt: new Date(now.getTime() - 86_400_000),
+        },
+      ],
+    };
+
+    // 无 categoryId：允许进入版主工作台总入口
+    expect(authorizeSync(mod, "mod:access", {}, now).allowed).toBe(true);
+    // 管辖内生效分类：允许
+    expect(authorizeSync(mod, "mod:access", { categoryId: "10" }, now).allowed).toBe(true);
+    // 非管辖分类：严格拒绝 SCOPE_DENIED
+    const denied = authorizeSync(mod, "mod:access", { categoryId: "30" }, now);
+    expect(denied.allowed).toBe(false);
+    expect(denied.code).toBe("SCOPE_DENIED");
+    // 已到期分类：严格拒绝 SCOPE_EXPIRED
+    const expired = authorizeSync(mod, "mod:access", { categoryId: "20" }, now);
+    expect(expired.allowed).toBe(false);
+    expect(expired.code).toBe("SCOPE_EXPIRED");
+  });
 });

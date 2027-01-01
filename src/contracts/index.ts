@@ -8,4 +8,5 @@ export * from "./growth";
 export * from "./giveaways";
 export * from "./outbound";
 export * from "./roles";
+export * from "./works";
 export * from "./registry";

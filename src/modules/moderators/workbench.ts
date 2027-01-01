@@ -34,6 +34,9 @@ export interface WorkbenchItem {
   statusLabel: string;
   priority?: number;
   link: string;
+  topicId?: string | null;
+  workId?: string | null;
+  workVersionLabel?: string | null;
   needsRecusal?: boolean;
   createdAt: string;
 }
@@ -47,6 +50,7 @@ export const CASE_KIND_LABELS: Record<string, string> = {
   report_comment: "评论举报",
   report_user: "用户举报",
   report_giveaway: "抽奖举报",
+  report_work_version: "作品版本风险",
   invite_review: "候补邀请审核",
   topic_request: "楼主管理申请",
 };
@@ -232,7 +236,7 @@ export async function getModeratorWorkbench(params: {
     db.query<{ cnt: string }>(
       `SELECT count(*)::text AS cnt FROM "cases"
        WHERE "status" IN ('open', 'claimed')
-         AND "kind" IN ('report_topic', 'report_comment', 'report_user', 'report_giveaway', 'invite_review')
+         AND "kind" IN ('report_topic', 'report_comment', 'report_user', 'report_giveaway', 'report_work_version', 'invite_review')
          AND ($1::boolean OR "category_id" = ANY($2::bigint[]))`,
       [isGlobalAdmin && !params.categoryId, effectiveCatIds],
     ),
@@ -275,7 +279,7 @@ export async function getModeratorWorkbench(params: {
       tab === "pending"
         ? `AND c."kind" IN ('risk_topic', 'risk_comment', 'turnstile_topic', 'turnstile_comment')`
         : tab === "reports"
-          ? `AND c."kind" IN ('report_topic', 'report_comment', 'report_user', 'report_giveaway', 'invite_review')`
+          ? `AND c."kind" IN ('report_topic', 'report_comment', 'report_user', 'report_giveaway', 'report_work_version', 'invite_review')`
           : `AND EXISTS (SELECT 1 FROM "audit" a WHERE a."target" = 'case:' || c."id"::text AND a."action" = 'case.transfer')`;
 
     const res = await db.query<{
@@ -292,6 +296,11 @@ export async function getModeratorWorkbench(params: {
       topic_excerpt: string | null;
       comment_excerpt: string | null;
       comment_topic_title: string | null;
+      work_id: string | null;
+      work_version_label: string | null;
+      work_version_tagline: string | null;
+      work_topic_id: string | null;
+      work_topic_title: string | null;
     }>(
       `SELECT
          c."id"::text,
@@ -306,7 +315,12 @@ export async function getModeratorWorkbench(params: {
          t."title" AS topic_title,
          CASE WHEN t."status" IN ('published', 'pending_review', 'folded', 'locked') THEN left(t."body_md", 220) ELSE NULL END AS topic_excerpt,
          CASE WHEN cm."status" IN ('published', 'pending_review', 'folded') THEN left(cm."body_md", 220) ELSE NULL END AS comment_excerpt,
-         ct."title" AS comment_topic_title
+         ct."title" AS comment_topic_title,
+         w."id"::text AS work_id,
+         wv."label" AS work_version_label,
+         wv."tagline" AS work_version_tagline,
+         wt."id"::text AS work_topic_id,
+         wt."title" AS work_topic_title
        FROM "cases" c
        LEFT JOIN "categories" cat ON cat."id" = c."category_id"
        LEFT JOIN "topics" t
@@ -319,6 +333,14 @@ export async function getModeratorWorkbench(params: {
        LEFT JOIN "topics" ct
          ON ct."id" = cm."topic_id"
         AND ($1::boolean OR ct."category_id" = ANY($2::bigint[]))
+       LEFT JOIN "work_versions" wv
+         ON c."kind" = 'report_work_version'
+        AND wv."id" = c."resource_id"
+       LEFT JOIN "works" w
+         ON w."id" = wv."work_id"
+       LEFT JOIN "topics" wt
+         ON wt."id" = w."topic_id"
+        AND ($1::boolean OR wt."category_id" = ANY($2::bigint[]))
        WHERE c."status" IN ('open', 'claimed', 'appealed')
          AND ($1::boolean OR c."category_id" = ANY($2::bigint[]))
          ${kindFilter}
@@ -334,15 +356,28 @@ export async function getModeratorWorkbench(params: {
         r.kind === "risk_comment" ||
         r.kind === "turnstile_comment" ||
         r.kind === "report_comment";
-      const targetTitle = isCommentKind ? r.comment_topic_title : r.topic_title;
+      const isWorkVersionKind = r.kind === "report_work_version";
+      const targetTitle = isCommentKind
+        ? r.comment_topic_title
+        : isWorkVersionKind
+          ? r.work_topic_title
+          : r.topic_title;
       // 对评论类案件，仅当所属主题在当前辖区可见时才透出纯文本摘要，避免越权泄漏
       const rawBody = isCommentKind
         ? r.comment_topic_title
           ? r.comment_excerpt
           : null
-        : r.topic_excerpt;
+        : isWorkVersionKind
+          ? r.work_topic_title
+            ? r.work_version_tagline
+            : null
+          : r.topic_excerpt;
       const excerpt = sanitizeExcerpt(rawBody, 100);
-      const displayTitle = targetTitle ? `${targetTitle}` : `${kindLabel}（案件 #${r.id}）`;
+      const displayTitle = isWorkVersionKind && targetTitle
+        ? `${targetTitle}${r.work_version_label ? `（${r.work_version_label}）` : ""}`
+        : targetTitle
+          ? `${targetTitle}`
+          : `${kindLabel}（案件 #${r.id}）`;
       const subtitle =
         excerpt ??
         (r.reason ? sanitizeExcerpt(r.reason, 100) : null) ??
@@ -364,6 +399,9 @@ export async function getModeratorWorkbench(params: {
         statusLabel,
         priority: r.priority,
         link: `/mod?tab=${tab}&case=${r.id}`,
+        ...(r.work_topic_id ? { topicId: r.work_topic_id } : {}),
+        ...(r.work_id ? { workId: r.work_id } : {}),
+        ...(r.work_version_label ? { workVersionLabel: r.work_version_label } : {}),
         createdAt: r.created_at.toISOString(),
       };
     });

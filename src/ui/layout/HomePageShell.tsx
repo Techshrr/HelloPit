@@ -3,12 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  Award,
   Bookmark,
-  CalendarCheck,
-  ChartNoAxesColumn,
+  ChevronRight,
   Clock3,
-  ListChecks,
   Megaphone,
   MessageSquareText,
   MessagesSquare,
@@ -19,7 +16,7 @@ import { buttonClasses, DualPagination, EmptyState } from "@/ui/primitives";
 import { cn } from "@/ui/utils/cn";
 import { ForumHomeFrame } from "./AppFrame";
 import type { ForumCategoryItem, ForumQuickNavItem } from "./ForumShell";
-import type { HeaderUser } from "./SiteHeader";
+import type { HeaderUser, PublicFeatureFlags } from "./SiteHeader";
 import type { PluginSlotRegistry } from "./PluginSlot";
 
 export interface HomeSortOption {
@@ -74,11 +71,12 @@ export interface HomePageShellProps {
   totalPages?: number;
   topics?: ReadonlyArray<HomePageTopicSummary>;
   announcement?: string | null;
+  features?: PublicFeatureFlags;
   slotRegistry?: PluginSlotRegistry;
 }
 
 /**
- * 真实论坛三栏首页壳（无假帖、无模拟统计，供 M4 直接接入真实查询）。
+ * 论坛三栏首页壳。
  */
 export function HomePageShell({
   brand,
@@ -90,6 +88,7 @@ export function HomePageShell({
   totalPages = 1,
   topics = [],
   announcement = null,
+  features,
   slotRegistry,
 }: HomePageShellProps) {
   const quickNav = React.useMemo<ForumQuickNavItem[]>(
@@ -118,18 +117,51 @@ export function HomePageShell({
 
   const sidebar = (
     <>
-      <Link
-        href="/new"
-        className={buttonClasses({
-          variant: "primary",
-          size: "lg",
-          fullWidth: true,
-          className: "hidden min-[850px]:inline-flex",
-        })}
-      >
-        <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
-        <span>发布主题</span>
-      </Link>
+      {topics.length > 0 ? (
+        <Link
+          href="/new"
+          className={buttonClasses({
+            variant: "primary",
+            size: "lg",
+            fullWidth: true,
+            className: "hidden min-[850px]:inline-flex",
+          })}
+        >
+          <PenLine className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+          <span>发布主题</span>
+        </Link>
+      ) : null}
+
+      {features?.giveaways !== false ? (
+        <section aria-label="活动抽奖" className="of-panel p-1.5">
+          <Link
+            href="/giveaways"
+            className="of-press of-hover-surface flex min-h-[48px] items-center justify-between gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-[var(--text)] no-underline"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] text-[var(--muted)]"
+              >
+                <Ticket className="h-4 w-4" strokeWidth={1.8} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[14px] font-semibold leading-5 text-[var(--text)]">
+                  活动抽奖
+                </span>
+                <span className="block truncate text-[12px] leading-4 text-[var(--muted)]">
+                  社区福利与开奖公示
+                </span>
+              </span>
+            </span>
+            <ChevronRight
+              className="h-4 w-4 shrink-0 text-[var(--muted)]"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          </Link>
+        </section>
+      ) : null}
 
       {announcement ? (
         <section aria-label="社区公告" className="of-panel p-5">
@@ -164,30 +196,6 @@ export function HomePageShell({
           </div>
         </section>
       )}
-
-      <section aria-label="成长与活动入口" className="of-panel p-4">
-        <h2 className="mt-0 mb-2 px-1 text-[14px] font-semibold text-[var(--text)]">
-          社区与活动
-        </h2>
-        <nav aria-label="成长与活动导航" className="space-y-0.5">
-          {[
-            { href: "/growth", label: "我的成长", Icon: Award },
-            { href: "/check-in", label: "每日签到", Icon: CalendarCheck },
-            { href: "/tasks", label: "任务中心", Icon: ListChecks },
-            { href: "/rankings", label: "社区榜单", Icon: ChartNoAxesColumn },
-            { href: "/giveaways", label: "活动抽奖", Icon: Ticket },
-          ].map(({ href, label, Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className="of-press of-hover-surface flex items-center gap-2.5 rounded-[var(--radius-control)] px-2 py-2 text-[14px] text-[var(--text)]"
-            >
-              <Icon className="h-4 w-4 shrink-0 text-[var(--muted)]" strokeWidth={1.8} aria-hidden="true" />
-              <span>{label}</span>
-            </Link>
-          ))}
-        </nav>
-      </section>
     </>
   );
 
@@ -199,11 +207,12 @@ export function HomePageShell({
       categories={categories}
       activeKey={activeKey}
       sidebar={sidebar}
+      features={features}
       slotRegistry={slotRegistry}
     >
       <div className="of-panel overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 sm:px-5">
-          <nav aria-label="主题排序" className="flex items-center gap-4 sm:gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3.5 sm:px-5">
+          <nav aria-label="主题排序" className="flex min-w-0 items-center gap-3.5 overflow-x-auto sm:gap-6">
             {HOME_SORT_OPTIONS.map((opt) => {
               const isCurrent = sort === opt.key;
               const href = opt.key === "active" ? "/" : `/?sort=${opt.key}`;
@@ -213,7 +222,7 @@ export function HomePageShell({
                   href={href}
                   aria-current={isCurrent ? "page" : undefined}
                   className={cn(
-                    "border-b-2 py-3.5 text-[14px] whitespace-nowrap",
+                    "-mb-px border-b-2 py-3 text-[14px] whitespace-nowrap",
                     isCurrent
                       ? "border-[var(--accent)] font-semibold text-[var(--text)]"
                       : "border-transparent text-[var(--muted)] of-hover-link",
@@ -236,8 +245,8 @@ export function HomePageShell({
 
         {topics.length === 0 ? (
           <EmptyState
-            title="这里还没有主题"
-            description="新站点不预置任何模拟帖子。你可以发布第一篇讨论，或从左侧切换其他分区。"
+            title="还没有公开讨论"
+            description="这里还没有公开讨论，发布第一篇主题开启交流。"
             action={
               <>
                 <Link
@@ -266,7 +275,7 @@ export function HomePageShell({
                 <Link
                   href={`/u/${encodeURIComponent(topic.authorUsername)}`}
                   aria-label={`${topic.authorName} 的主页`}
-                  className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--soft)] text-[14px] font-semibold text-[var(--text)] sm:inline-flex"
+                  className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--soft)] text-[14px] font-semibold text-[var(--text)] select-none sm:inline-flex"
                 >
                   {topic.authorName.slice(0, 1) || "?"}
                 </Link>

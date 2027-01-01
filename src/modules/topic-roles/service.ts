@@ -14,8 +14,10 @@ import {
 import type { DbQueryable } from "@/modules/identity/session";
 import { getEffectiveRuntimeSection } from "@/modules/community/runtime-settings";
 import {
+  RENDER_VERSION,
   applyOutboundJumpMap,
   createOutboundLinks,
+  ensureHtmlAnchorScope,
   renderMarkdown,
 } from "@/modules/community/render";
 import type {
@@ -36,6 +38,7 @@ export interface TopicUpdateItem {
   id: string;
   topicId: string;
   authorId: string;
+  version: number;
   bodyMd: string;
   bodyHtml: string;
   status: string;
@@ -417,6 +420,7 @@ export async function listTopicUpdates(
     id: string;
     topic_id: string;
     author_id: string;
+    version: string;
     body_md: string;
     body_html: string;
     status: string;
@@ -427,6 +431,7 @@ export async function listTopicUpdates(
        "id"::text,
        "topic_id"::text,
        "author_id"::text,
+       "version"::text,
        "body_md",
        "body_html",
        "status",
@@ -441,6 +446,7 @@ export async function listTopicUpdates(
     id: r.id,
     topicId: r.topic_id,
     authorId: r.author_id,
+    version: Number(r.version),
     bodyMd: r.body_md,
     bodyHtml: r.body_html,
     status: r.status,
@@ -467,9 +473,11 @@ export async function createTopicUpdate(params: {
   const topicAuthorCfg = await getEffectiveRuntimeSection("topicAuthor");
   const maxUpdateChars = topicAuthorCfg.maxUpdateChars ?? TOPIC_UPDATE_MAX_CHARS;
   const maxUpdatesPerDay = topicAuthorCfg.maxUpdatesPerDay ?? MAX_TOPIC_UPDATES_PER_DAY;
-  const bodyMd = params.body.trim();
+  // 仅允许将 CRLF 归一化为 LF，保留首行四空格缩进、Tab 与末尾硬换行
+  const bodyMd = params.body.replace(/\r\n/g, "\n");
+  const trimmedCount = [...bodyMd.trim()].length;
   const charCount = [...bodyMd].length;
-  if (charCount < 1 || charCount > maxUpdateChars) {
+  if (trimmedCount < 1 || charCount > maxUpdateChars) {
     throw new AppError("VALIDATION_ERROR", {
       message: `追加说明长度须为 1–${maxUpdateChars} 个字符`,
       details: { field: "body", min: 1, max: maxUpdateChars },
@@ -539,10 +547,10 @@ export async function createTopicUpdate(params: {
 
     const inserted = await client.query<{ id: string; version: string; created_at: Date }>(
       `INSERT INTO "topic_updates"
-         ("topic_id", "author_id", "body_md", "body_html", "status", "published_at", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, 'published', $5, $5, $5)
+         ("topic_id", "author_id", "body_md", "body_html", "render_version", "status", "published_at", "created_at", "updated_at")
+       VALUES ($1, $2, $3, $4, $5, 'published', $6, $6, $6)
        RETURNING "id"::text, "version"::text, "created_at"`,
-      [topic.id, params.actor.id!, bodyMd, rendered.html, now],
+      [topic.id, params.actor.id!, bodyMd, rendered.html, RENDER_VERSION, now],
     );
     const updateId = inserted.rows[0]!.id;
     const version = Number(inserted.rows[0]!.version);
@@ -555,7 +563,10 @@ export async function createTopicUpdate(params: {
         sourceVersion: version,
         links: rendered.outboundLinks,
       });
-      finalHtml = applyOutboundJumpMap(rendered.html, jumpMap);
+      finalHtml = applyOutboundJumpMap(finalHtml, jumpMap);
+    }
+    finalHtml = ensureHtmlAnchorScope(finalHtml, `u-${updateId}`);
+    if (finalHtml !== rendered.html) {
       await client.query(
         `UPDATE "topic_updates" SET "body_html" = $2 WHERE "id" = $1`,
         [updateId, finalHtml],

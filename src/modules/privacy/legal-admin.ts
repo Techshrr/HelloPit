@@ -21,11 +21,165 @@ export interface PublicLegalDocumentView {
   title: string;
   bodyMd: string;
   checksum: string;
-  status: "draft" | "published" | "archived";
+  status: "published" | "archived" | "unpublished";
+  published: boolean;
   mandatory: boolean;
   effectiveAt: string | null;
   publishedAt: string | null;
-  source: "db" | "template_fallback";
+  source: "db" | "none";
+}
+
+export interface LegalPublishValidationIssue {
+  code:
+    | "UNRESOLVED_PLACEHOLDER"
+    | "BODY_TOO_SHORT"
+    | "MISSING_HEADING"
+    | "INVALID_EFFECTIVE_AT"
+    | "INVALID_VERSION";
+  message: string;
+  placeholders?: string[];
+}
+
+export interface LegalPublishValidationResult {
+  valid: boolean;
+  unresolvedPlaceholders: string[];
+  issues: LegalPublishValidationIssue[];
+}
+
+export interface AdminLegalTemplatePreview {
+  slug: LegalSlug;
+  locale: LegalLocale;
+  title: string;
+  templateBodyMd: string;
+  filledBodyMd: string;
+  autoFilledKeys: string[];
+  remainingPlaceholders: string[];
+  validation: LegalPublishValidationResult;
+}
+
+const LEGAL_DEFAULT_TITLES: Record<LegalSlug, string> = {
+  terms: "服务条款",
+  privacy: "隐私政策",
+  guidelines: "社区准则",
+  cookies: "Cookie 与存储说明",
+  dmca: "版权申诉",
+  disclaimer: "免责声明",
+  about: "关于本站",
+};
+
+const ANY_PLACEHOLDER_RE = /\{\{\s*([^{}\r\n]+?)\s*\}\}/g;
+
+/**
+ * 提取正文中全部未解析的 {{...}} 模板占位符（含已知与未知键）。
+ */
+export function findUnresolvedLegalPlaceholders(bodyMd: string): string[] {
+  const found = new Set<string>();
+  for (const match of bodyMd.matchAll(ANY_PLACEHOLDER_RE)) {
+    const key = match[1]?.trim();
+    if (key) {
+      found.add(key);
+    }
+  }
+  return [...found].sort();
+}
+
+/**
+ * 发布前校验法律文档正文与元信息：
+ * - 严禁含任何未解析 {{...}} 占位符
+ * - 必须包含有效的一级标题（# ...）
+ * - 拒绝内容过短或仅有标题无正文的草稿
+ * - 校验生效时间与版本号/修订号合法性
+ */
+export function validateLegalDocumentForPublish(
+  bodyMd: string,
+  slug: LegalSlug,
+  opts: {
+    effectiveAt?: string;
+    revision?: number;
+    version?: string;
+  } = {},
+): LegalPublishValidationResult {
+  const issues: LegalPublishValidationIssue[] = [];
+  const trimmed = bodyMd.trim();
+  const unresolvedPlaceholders = findUnresolvedLegalPlaceholders(bodyMd);
+
+  if (unresolvedPlaceholders.length > 0) {
+    const formatted = unresolvedPlaceholders.map((k) => `{{${k}}}`).join("、");
+    issues.push({
+      code: "UNRESOLVED_PLACEHOLDER",
+      message: `文档包含未替换的模板占位符，无法发布：${formatted}`,
+      placeholders: unresolvedPlaceholders,
+    });
+  }
+
+  const lines = bodyMd.split(/\r?\n/);
+  const headingLine = lines.find((l) => /^#\s+\S/.test(l.trim()));
+  const headingText = headingLine ? headingLine.trim().replace(/^#\s+/, "").trim() : "";
+  if (!headingLine || headingText.length < 2) {
+    issues.push({
+      code: "MISSING_HEADING",
+      message: "文档必须包含有效的一级标题（以 `# ` 开头且不少于 2 个字符）",
+    });
+  }
+
+  const bodyWithoutHeading = lines
+    .filter((l) => l !== headingLine)
+    .join("\n")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (trimmed.length < 20 || bodyWithoutHeading.length < 6) {
+    issues.push({
+      code: "BODY_TOO_SHORT",
+      message: `${LEGAL_DEFAULT_TITLES[slug] ?? slug}正文内容过短，请补充完整条款后再发布`,
+    });
+  }
+
+  if (opts.effectiveAt !== undefined) {
+    const effectiveDate = new Date(opts.effectiveAt);
+    const year = effectiveDate.getUTCFullYear();
+    if (Number.isNaN(effectiveDate.getTime()) || year < 2000 || year > 2100) {
+      issues.push({
+        code: "INVALID_EFFECTIVE_AT",
+        message: "生效时间格式无效或超出合理年份范围（2000–2100）",
+      });
+    }
+  }
+
+  if (opts.revision !== undefined) {
+    if (!Number.isInteger(opts.revision) || opts.revision < 1) {
+      issues.push({
+        code: "INVALID_VERSION",
+        message: "文档修订版本号无效",
+      });
+    }
+  }
+
+  if (opts.version !== undefined) {
+    const ver = opts.version.trim();
+    if (!ver || ver.length > 64 || ver.includes("{{") || ver.includes("}}")) {
+      issues.push({
+        code: "INVALID_VERSION",
+        message: "文档版本标识无效",
+      });
+    }
+  }
+
+  return {
+    valid: issues.length === 0,
+    unresolvedPlaceholders,
+    issues,
+  };
+}
+
+function isUsableContactEmail(email: string | null | undefined): email is string {
+  if (!email) return false;
+  const trimmed = email.trim();
+  if (!trimmed || !trimmed.includes("@")) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.endsWith(".invalid") || lower.endsWith("@example.com") || lower.endsWith("@example.org")) {
+    return false;
+  }
+  return true;
 }
 
 function parseSnapshot(raw: unknown, fallbackTitle: string): { title: string; bodyMd: string } {
@@ -40,7 +194,8 @@ function parseSnapshot(raw: unknown, fallbackTitle: string): { title: string; bo
 }
 
 /**
- * 读取公开法律文档（支持历史 revision 选择；数据库未发布时安全回退只读模板）。
+ * 读取公开法律文档（严禁回退到 loadLegalTemplate() 原始模板）。
+ * 数据库无已发布版本（或检测到异常未替换占位符）时返回 published: false / status: "unpublished"。
  */
 export async function getPublicLegalDocument(params: {
   slug: LegalSlug;
@@ -108,45 +263,133 @@ export async function getPublicLegalDocument(params: {
 
     const row = (await targetQuery).rows[0];
     if (row) {
-      const snap = parseSnapshot(row.snapshot, params.slug);
-      return {
-        document: {
-          id: row.id,
-          slug: params.slug,
-          locale: params.locale,
-          revision: Number(row.revision),
-          title: snap.title,
-          bodyMd: snap.bodyMd,
-          checksum: row.checksum,
-          status: row.status,
-          mandatory: row.mandatory,
-          effectiveAt: row.effective_at?.toISOString() ?? null,
-          publishedAt: row.published_at?.toISOString() ?? null,
-          source: "db",
-        },
-        revisions,
-      };
+      const snap = parseSnapshot(row.snapshot, LEGAL_DEFAULT_TITLES[params.slug] ?? params.slug);
+      // 公开兜底防泄漏：若历史脏数据含未解析 {{...}}，视为未发布，绝不向公众暴露模板变量
+      if (findUnresolvedLegalPlaceholders(snap.bodyMd).length === 0) {
+        return {
+          document: {
+            id: row.id,
+            slug: params.slug,
+            locale: params.locale,
+            revision: Number(row.revision),
+            title: snap.title,
+            bodyMd: snap.bodyMd,
+            checksum: row.checksum,
+            status: row.status,
+            published: true,
+            mandatory: row.mandatory,
+            effectiveAt: row.effective_at?.toISOString() ?? null,
+            publishedAt: row.published_at?.toISOString() ?? null,
+            source: "db",
+          },
+          revisions,
+        };
+      }
     }
   }
 
-  // DB 中无已发布版本时，加载本地模板预览
-  const tpl = loadLegalTemplate(params.slug, params.locale);
   return {
     document: {
       id: "0",
       slug: params.slug,
       locale: params.locale,
-      revision: 1,
-      title: tpl.title,
-      bodyMd: tpl.bodyMd,
-      checksum: tpl.checksum,
-      status: "draft",
+      revision: 0,
+      title: LEGAL_DEFAULT_TITLES[params.slug] ?? params.slug,
+      bodyMd: "",
+      checksum: "",
+      status: "unpublished",
+      published: false,
       mandatory: MANDATORY_LEGAL_SLUGS.has(params.slug),
       effectiveAt: null,
       publishedAt: null,
-      source: "template_fallback",
+      source: "none",
     },
     revisions: [],
+  };
+}
+
+/**
+ * 仅供后台已鉴权管理员使用的法律模板与草稿预览。
+ * 自动从站点设置读取 site.name、site.description、site.contactEmail 与 APP_URL 域名填充，
+ * 绝不虚构运营主体、注册地址或法律争议管辖等信息。
+ */
+export async function getLegalDocumentPreviewForAdmin(params: {
+  slug: LegalSlug;
+  locale?: LegalLocale;
+  appUrl?: string;
+}): Promise<AdminLegalTemplatePreview> {
+  const locale: LegalLocale = params.locale && isLegalLocale(params.locale) ? params.locale : "zh-CN";
+  if (!isLegalSlug(params.slug)) {
+    throw new AppError("VALIDATION_ERROR", { message: "无效的法律文档标识" });
+  }
+
+  const tpl = loadLegalTemplate(params.slug, locale);
+  const db = getAppPool();
+
+  const [siteCfg, maxRevRes] = await Promise.all([
+    new SiteSettingsService(new PgSiteRepository(db))
+      .getEffectiveSection("site")
+      .catch(() => null),
+    db
+      .query<{ max_rev: string }>(
+        `SELECT COALESCE(MAX("revision"), 0)::text AS max_rev
+         FROM "legal_documents" WHERE "slug" = $1 AND "locale" = $2`,
+        [params.slug, locale],
+      )
+      .catch(() => ({ rows: [{ max_rev: "0" }] })),
+  ]);
+
+  const nextRevision = Number(maxRevRes.rows[0]?.max_rev ?? "0") + 1;
+  const rawAppUrl = (params.appUrl ?? process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
+  const siteName = siteCfg?.values.name?.trim() || "";
+  const siteDescription = siteCfg?.values.description?.trim() || "";
+  const contactEmail = siteCfg?.values.contactEmail?.trim() || "";
+  const today = new Date().toISOString().slice(0, 10);
+
+  // 仅注入真实站点配置字段，严禁虚构 operator/address/disputes 等法律主体信息
+  const replacements: Record<string, string> = {
+    version: `v${nextRevision}.0`,
+    effectiveDate: today,
+  };
+  if (siteName) {
+    replacements.siteName = siteName;
+  }
+  if (siteDescription) {
+    replacements.description = siteDescription;
+  }
+  if (rawAppUrl) {
+    replacements.siteUrl = rawAppUrl;
+    replacements.creditsUrl = `${rawAppUrl}/credits`;
+  }
+  if (isUsableContactEmail(contactEmail)) {
+    replacements.contact = contactEmail;
+  }
+
+  const autoFilledKeys = new Set<string>();
+  const filledBodyMd = tpl.bodyMd.replace(ANY_PLACEHOLDER_RE, (full, rawKey: string) => {
+    const key = rawKey.trim();
+    const val = replacements[key];
+    if (typeof val === "string" && val.length > 0) {
+      autoFilledKeys.add(key);
+      return val;
+    }
+    return full;
+  });
+
+  const validation = validateLegalDocumentForPublish(filledBodyMd, params.slug, {
+    effectiveAt: new Date().toISOString(),
+    revision: nextRevision,
+  });
+
+  return {
+    slug: params.slug,
+    locale,
+    title: tpl.title,
+    templateBodyMd: tpl.bodyMd,
+    filledBodyMd,
+    autoFilledKeys: [...autoFilledKeys].sort(),
+    remainingPlaceholders: validation.unresolvedPlaceholders,
+    validation,
   };
 }
 
@@ -309,10 +552,11 @@ export async function publishLegalDraftById(params: {
       slug: LegalSlug;
       locale: LegalLocale;
       revision: string;
+      snapshot: unknown;
       checksum: string;
       status: string;
     }>(
-      `SELECT "id"::text, "slug", "locale", "revision"::text, "checksum", "status"
+      `SELECT "id"::text, "slug", "locale", "revision"::text, "snapshot", "checksum", "status"
        FROM "legal_documents"
        WHERE "id" = $1
        FOR UPDATE`,
@@ -325,6 +569,21 @@ export async function publishLegalDraftById(params: {
     if (draft.status !== "draft") {
       throw new AppError("VERSION_CONFLICT", {
         message: "仅草稿状态可发布；已发布版本不可覆盖",
+      });
+    }
+
+    const snap = parseSnapshot(draft.snapshot, LEGAL_DEFAULT_TITLES[draft.slug] ?? draft.slug);
+    const validation = validateLegalDocumentForPublish(snap.bodyMd, draft.slug, {
+      effectiveAt: params.effectiveAt,
+      revision: Number(draft.revision),
+    });
+    if (!validation.valid) {
+      throw new AppError("VALIDATION_ERROR", {
+        message: validation.issues[0]?.message ?? "法律文档未通过发布前校验",
+        details: {
+          unresolvedPlaceholders: validation.unresolvedPlaceholders,
+          issues: validation.issues,
+        },
       });
     }
 

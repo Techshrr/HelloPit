@@ -24,8 +24,14 @@ function shiftMonth(month: string, delta: number): string {
 
 export function CheckInCalendarClient({
   initial,
+  checkinEnabled = true,
+  repairEnabled = true,
+  tasksEnabled = true,
 }: {
   initial: CheckInCalendarDto;
+  checkinEnabled?: boolean;
+  repairEnabled?: boolean;
+  tasksEnabled?: boolean;
 }) {
   const [calendar, setCalendar] = React.useState(initial);
   const [selectedDay, setSelectedDay] = React.useState(initial.todayDay);
@@ -45,6 +51,7 @@ export function CheckInCalendarClient({
   const blanks = calendar.days[0] ? leadingBlankCount(calendar.days[0].day) : 0;
   const selectedMeta =
     calendar.days.find((d) => d.day === selectedDay) ?? null;
+  const isRepairEnabled = checkinEnabled && repairEnabled && calendar.repairEnabled;
 
   async function refreshCalendar(month = calendar.month) {
     setLoadingMonth(true);
@@ -152,6 +159,15 @@ export function CheckInCalendarClient({
 
   return (
     <div className="space-y-4">
+      {!checkinEnabled ? (
+        <div
+          role="status"
+          className="rounded-[var(--radius-panel)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-[13px] text-[var(--warn-text)]"
+        >
+          每日签到功能当前已暂停，以下历史签到日历仅供只读查看。
+        </div>
+      ) : null}
+
       <section className="of-panel p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -166,12 +182,14 @@ export function CheckInCalendarClient({
                 实签累计 {calendar.totalActual} 天 · 实际连签 {calendar.actualStreak} 天 · 最长 {calendar.longest} 天
               </span>
             </div>
-            <div className="mt-1 text-[13px] text-[var(--muted)]">
-              今日实签 +{calendar.todayRewardXp} XP
-              {calendar.nextMilestone
-                ? ` · 再连续实签 ${calendar.nextMilestone.remaining} 天可获里程碑 +${calendar.nextMilestone.bonusXp} XP`
-                : " · 已达成 30 天实签里程碑"}
-            </div>
+            {checkinEnabled ? (
+              <div className="mt-1 text-[13px] text-[var(--muted)]">
+                今日实签 +{calendar.todayRewardXp} XP
+                {calendar.nextMilestone
+                  ? ` · 再连续实签 ${calendar.nextMilestone.remaining} 天可获里程碑 +${calendar.nextMilestone.bonusXp} XP`
+                  : " · 已达成 30 天实签里程碑"}
+              </div>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2">
@@ -184,20 +202,31 @@ export function CheckInCalendarClient({
               刷新月历
             </Button>
             <Button
-              variant={calendar.checkedInToday ? "secondary" : "primary"}
+              variant={!checkinEnabled || calendar.checkedInToday ? "secondary" : "primary"}
               size="md"
               loading={checkingIn}
-              onClick={() => void handleActualCheckIn()}
+              disabled={!checkinEnabled}
+              onClick={() => {
+                if (checkinEnabled) void handleActualCheckIn();
+              }}
             >
               <CalendarCheck className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-              <span>{calendar.checkedInToday ? "今日已签到" : "今日签到"}</span>
+              <span>
+                {!checkinEnabled
+                  ? "签到已暂停"
+                  : calendar.checkedInToday
+                    ? "今日已签到"
+                    : "今日签到"}
+              </span>
             </Button>
           </div>
         </div>
 
-        <p className="m-0 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2 text-[12px] leading-5 text-[var(--muted)]">
-          本月剩余补签次数：<strong className="of-num text-[var(--text)]">{calendar.repairRemaining}</strong> / {calendar.repairQuota}（近 {calendar.repairLookbackDays} 个已结束日期，允许跨月）。补签仅恢复连续记录，不补发奖励，不计入累计实签、里程碑、签到榜与任务。
-        </p>
+        {isRepairEnabled ? (
+          <p className="m-0 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] px-3 py-2 text-[12px] leading-5 text-[var(--muted)]">
+            本月剩余补签次数：<strong className="of-num text-[var(--text)]">{calendar.repairRemaining}</strong> / {calendar.repairQuota}（近 {calendar.repairLookbackDays} 个已结束日期，允许跨月）。补签仅恢复连续记录，不补发奖励，不计入累计实签、里程碑、签到榜与任务。
+          </p>
+        ) : null}
 
         {statusMsg ? (
           <div
@@ -265,12 +294,13 @@ export function CheckInCalendarClient({
             const dayNum = Number(item.day.slice(8, 10));
             const isSelected = item.day === selectedDay;
             const isToday = item.day === calendar.todayDay;
+            const canRepairCell = isRepairEnabled && item.canRepair;
             const mark =
               item.kind === "actual"
                 ? "✓ 实签"
                 : item.kind === "repair"
                   ? "补"
-                  : item.canRepair
+                  : canRepairCell
                     ? "可补"
                     : item.kind === "today"
                       ? "今日"
@@ -279,6 +309,8 @@ export function CheckInCalendarClient({
                         : item.kind === "missed"
                           ? "缺签"
                           : "";
+            const cellReason =
+              !isRepairEnabled && item.kind === "missed" ? undefined : item.reason;
 
             return (
               <button
@@ -290,7 +322,7 @@ export function CheckInCalendarClient({
                 role="gridcell"
                 tabIndex={isSelected ? 0 : -1}
                 aria-selected={isSelected}
-                aria-label={`${item.day} ${mark || "未来日期"}${item.reason ? `，${item.reason}` : ""}`}
+                aria-label={`${item.day} ${mark || "未来日期"}${cellReason ? `，${cellReason}` : ""}`}
                 onClick={() => setSelectedDay(item.day)}
                 onKeyDown={(e) => handleCalendarKeyDown(e, idx)}
                 className={cn(
@@ -301,9 +333,9 @@ export function CheckInCalendarClient({
                     "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn-text)]",
                   item.kind === "today" &&
                     "border-[var(--accent)] bg-[var(--surface)] text-[var(--text)] ring-1 ring-[var(--accent)]",
-                  item.kind === "missed" && item.canRepair &&
+                  item.kind === "missed" && canRepairCell &&
                     "border-dashed border-[var(--link)] bg-[var(--op-bg)] text-[var(--op-text)]",
-                  item.kind === "missed" && !item.canRepair &&
+                  item.kind === "missed" && !canRepairCell &&
                     "border-[var(--border)] bg-[var(--soft)] text-[var(--muted)]",
                   (item.kind === "future" || item.kind === "locked") &&
                     "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] opacity-75",
@@ -324,13 +356,15 @@ export function CheckInCalendarClient({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3 text-[13px]">
           <div className="text-[var(--muted)]">
             已选日期：<strong className="of-num text-[var(--text)]">{selectedDay}</strong>
-            {selectedMeta?.reason ? ` · ${selectedMeta.reason}` : ""}
+            {selectedMeta?.reason && (isRepairEnabled || selectedMeta.kind !== "missed")
+              ? ` · ${selectedMeta.reason}`
+              : ""}
             {selectedMeta?.kind === "actual" ? " · 已完成实签" : ""}
-            {selectedMeta?.kind === "today" && !calendar.checkedInToday
+            {checkinEnabled && selectedMeta?.kind === "today" && !calendar.checkedInToday
               ? " · 可点击上方「今日签到」"
               : ""}
           </div>
-          {selectedMeta?.canRepair ? (
+          {isRepairEnabled && selectedMeta?.canRepair ? (
             <Button
               variant="secondary"
               size="sm"
@@ -342,9 +376,11 @@ export function CheckInCalendarClient({
         </div>
       </section>
 
-      <div className="text-[13px] text-[var(--muted)]">
-        签到后可在 <Link href="/tasks" className="text-[var(--link)] hover:underline">任务中心</Link> 领取「今日签到」任务奖励。
-      </div>
+      {checkinEnabled && tasksEnabled ? (
+        <div className="text-[13px] text-[var(--muted)]">
+          签到后可在 <Link href="/tasks" className="text-[var(--link)] hover:underline">任务中心</Link> 领取「今日签到」任务奖励。
+        </div>
+      ) : null}
 
       <Dialog
         open={Boolean(repairTarget)}

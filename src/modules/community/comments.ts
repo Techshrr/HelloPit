@@ -2,6 +2,10 @@ import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
 import { assertIfMatch } from "@/lib/http/security";
 import {
+  hydrateCodeCitationsBatch,
+  hydrateCodeCitationsInHtml,
+} from "@/modules/community-read/code-cite-resolve";
+import {
   assertAuthorized,
   authorize,
   type AuthActor,
@@ -9,7 +13,9 @@ import {
 import type { DbQueryable } from "@/modules/identity/session";
 import { bindAssetLinks } from "@/modules/media/service";
 import { persistRiskSignal } from "@/modules/moderation/scoring";
+import { validateAndInsertCommentExperience } from "@/modules/works/experience";
 import type { CommentDto, ReplyWriteDto } from "@/contracts/forum";
+import type { CommentExperienceInput } from "@/contracts/works";
 import type { JoinByReply, ParticipationDto } from "@/contracts/roles";
 import {
   finalizeCommentGiveawayEntry,
@@ -25,8 +31,10 @@ import {
 } from "./guard";
 import { getEffectiveRuntimeSection } from "./runtime-settings";
 import {
+  RENDER_VERSION,
   applyOutboundJumpMap,
   createOutboundLinks,
+  ensureHtmlAnchorScope,
   renderMarkdown,
   revokeOutboundLinks,
 } from "./render";
@@ -47,15 +55,17 @@ export function buildFloorLocation(topicId: string, floor: number): string {
 }
 
 function validateCommentBody(raw: string): string {
-  const trimmed = raw.trim();
-  const len = countCodePoints(trimmed);
-  if (len < 1 || len > 10_000) {
+  // 仅允许将 CRLF 归一化为 LF，保留首行四空格缩进、Tab 与末尾硬换行
+  const normalized = raw.replace(/\r\n/g, "\n");
+  const trimmedLen = countCodePoints(normalized.trim());
+  const totalLen = countCodePoints(normalized);
+  if (trimmedLen < 1 || totalLen > 10_000) {
     throw new AppError("VALIDATION_ERROR", {
       message: "回复正文长度须为 1–10000 个字符且不能为纯空白",
       details: { field: "body", min: 1, max: 10_000 },
     });
   }
-  return trimmed;
+  return normalized;
 }
 
 export interface CreateCommentInput {
@@ -66,6 +76,7 @@ export interface CreateCommentInput {
   draftId?: string;
   draftVersion?: number;
   participation?: JoinByReply;
+  experience?: CommentExperienceInput;
   signals?: unknown;
   turnstile?: string | null;
 }
@@ -190,10 +201,10 @@ export async function createComment(params: {
     if (targetStatus === "pending_review") {
       const inserted = await client.query<{ id: string; version: string }>(
         `INSERT INTO "comments"
-           ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html",
+           ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html", "render_version",
             "status", "collapsed", "demoted", "ai_assisted", "activity_phrase",
             "published_at", "created_at", "updated_at")
-         VALUES ($1, $2, NULL, $3, $4, $5, 'pending_review', false, false, $6, $7, NULL, $8, $8)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, 'pending_review', false, false, $7, $8, NULL, $9, $9)
          RETURNING "id"::text, "version"::text`,
         [
           topic.id,
@@ -201,6 +212,7 @@ export async function createComment(params: {
           params.input.parentId ?? null,
           bodyMd,
           rendered.html,
+          RENDER_VERSION,
           params.input.aiAssisted,
           isActivityPhrase,
           now,
@@ -208,6 +220,13 @@ export async function createComment(params: {
       );
       const commentId = inserted.rows[0]!.id;
       const version = Number(inserted.rows[0]!.version);
+      const scopedPendingHtml = ensureHtmlAnchorScope(rendered.html, `c-${commentId}`);
+      if (scopedPendingHtml !== rendered.html) {
+        await client.query(`UPDATE "comments" SET "body_html" = $2 WHERE "id" = $1`, [
+          commentId,
+          scopedPendingHtml,
+        ]);
+      }
 
       await persistRiskSignal(client, {
         kind: "comment",
@@ -231,6 +250,15 @@ export async function createComment(params: {
           commentId,
           commentVersion: version,
           commentStatus: "pending_review",
+        });
+      }
+
+      if (params.input.experience) {
+        await validateAndInsertCommentExperience(client, {
+          commentId,
+          topicId: topic.id,
+          experience: params.input.experience,
+          now,
         });
       }
 
@@ -284,10 +312,10 @@ export async function createComment(params: {
 
     const inserted = await client.query<{ id: string; version: string }>(
       `INSERT INTO "comments"
-         ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html",
+         ("topic_id", "author_id", "floor", "parent_id", "body_md", "body_html", "render_version",
           "status", "collapsed", "demoted", "ai_assisted", "activity_phrase",
           "published_at", "created_at", "updated_at")
-       VALUES ($1, $2, $3, $4, $5, $6, 'published', false, $7, $8, $9, $10, $10, $10)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'published', false, $8, $9, $10, $11, $11, $11)
        RETURNING "id"::text, "version"::text`,
       [
         topic.id,
@@ -296,6 +324,7 @@ export async function createComment(params: {
         params.input.parentId ?? null,
         bodyMd,
         rendered.html,
+        RENDER_VERSION,
         riskResult.demoted,
         params.input.aiAssisted,
         isActivityPhrase,
@@ -325,6 +354,16 @@ export async function createComment(params: {
       });
     }
 
+    if (params.input.experience) {
+      await validateAndInsertCommentExperience(client, {
+        commentId,
+        topicId: topic.id,
+        experience: params.input.experience,
+        now,
+      });
+    }
+
+    let finalHtml = rendered.html;
     if (rendered.outboundLinks.length > 0) {
       const jumpMap = await createOutboundLinks(client, {
         sourceType: "comment",
@@ -332,7 +371,10 @@ export async function createComment(params: {
         sourceVersion: version,
         links: rendered.outboundLinks,
       });
-      const finalHtml = applyOutboundJumpMap(rendered.html, jumpMap);
+      finalHtml = applyOutboundJumpMap(finalHtml, jumpMap);
+    }
+    finalHtml = ensureHtmlAnchorScope(finalHtml, `c-${commentId}`);
+    if (finalHtml !== rendered.html) {
       await client.query(`UPDATE "comments" SET "body_html" = $2 WHERE "id" = $1`, [commentId, finalHtml]);
     }
 
@@ -496,8 +538,12 @@ export async function publishPendingComment(params: {
     const assignedFloor = Number(floorRes.rows[0]!.last_floor);
     const nextVersion = Number(cm.version) + 1;
 
-    // 审核放行时重新渲染正文并写入 outbound_links，将占位 token 回填为真实 /jump/{ref}
-    const rendered = await renderMarkdown(cm.body_md, { appUrl: params.appUrl, isPreview: false });
+    // 审核放行时重新渲染正文并写入 outbound_links，将占位 token 回填为真实 /jump/{ref}，并强制楼层锚点隔离
+    const rendered = await renderMarkdown(cm.body_md, {
+      appUrl: params.appUrl,
+      isPreview: false,
+      scopePrefix: `c-${cm.id}`,
+    });
     let finalBodyHtml = rendered.html;
     if (rendered.outboundLinks.length > 0) {
       const jumpMap = await createOutboundLinks(client, {
@@ -506,19 +552,21 @@ export async function publishPendingComment(params: {
         sourceVersion: nextVersion,
         links: rendered.outboundLinks,
       });
-      finalBodyHtml = applyOutboundJumpMap(rendered.html, jumpMap);
+      finalBodyHtml = applyOutboundJumpMap(finalBodyHtml, jumpMap);
     }
+    finalBodyHtml = ensureHtmlAnchorScope(finalBodyHtml, `c-${cm.id}`);
 
     await client.query(
       `UPDATE "comments"
        SET "status" = 'published',
            "floor" = $2,
            "body_html" = $3,
+           "render_version" = $6,
            "published_at" = $4,
            "version" = $5,
            "updated_at" = $4
        WHERE "id" = $1`,
-      [cm.id, String(assignedFloor), finalBodyHtml, now, String(nextVersion)],
+      [cm.id, String(assignedFloor), finalBodyHtml, now, String(nextVersion), RENDER_VERSION],
     );
 
     if (cm.demoted || cm.activity_phrase) {
@@ -642,6 +690,7 @@ export interface TopicCommentsWithSummaryResult {
 
 function makeExcerpt(bodyHtml: string): string {
   return bodyHtml
+    .replace(/<blockquote\b[^>]*class="[^"]*\bof-code-cite-ref\b[^"]*"[^>]*>[\s\S]*?<\/blockquote>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -787,6 +836,31 @@ export async function listTopicCommentsWithSummary(params: {
       createdAt: r.created_at.toISOString(),
     };
   });
+
+  const publishedItemIndices: number[] = [];
+  const publishedHtmlBatch: string[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i]!;
+    if (it.status === "published" && "bodyHtml" in it && typeof it.bodyHtml === "string") {
+      publishedItemIndices.push(i);
+      publishedHtmlBatch.push(it.bodyHtml);
+    }
+  }
+  if (publishedHtmlBatch.length > 0) {
+    const hydratedList = await hydrateCodeCitationsBatch(publishedHtmlBatch, {
+      topicId: topic.id,
+      viewerId: params.viewer.id,
+      viewerRole: params.viewer.role,
+      db,
+    });
+    for (let k = 0; k < publishedItemIndices.length; k += 1) {
+      const idx = publishedItemIndices[k]!;
+      const it = items[idx]!;
+      if (it.status === "published" && "bodyHtml" in it) {
+        it.bodyHtml = hydratedList[k] ?? it.bodyHtml;
+      }
+    }
+  }
 
   // 第 1 页且非只看楼主时计算前置摘要（已采纳 -> 楼主推荐 -> 热评）
   let accepted: CommentHighlightSummary | null = null;
@@ -990,6 +1064,13 @@ export async function getCommentById(params: {
   const mappedStatus =
     row.status === "removed" ? "withdrawn" : row.status;
 
+  const hydratedBodyHtml = await hydrateCodeCitationsInHtml(row.body_html, {
+    topicId: row.topic_id,
+    viewerId: params.viewer.id,
+    viewerRole: params.viewer.role,
+    db,
+  });
+
   return {
     id: row.id,
     topicId: row.topic_id,
@@ -1002,7 +1083,7 @@ export async function getCommentById(params: {
       avatarUrl: row.author_avatar_id ? `/api/uploads/${row.author_avatar_id}` : null,
       isOp: row.author_id === row.topic_author_id,
     },
-    bodyHtml: row.body_html,
+    bodyHtml: hydratedBodyHtml,
     bodyMd: row.body_md,
     status: mappedStatus as CommentDto["status"],
     version: Number(row.version),
@@ -1038,7 +1119,11 @@ export async function updateComment(params: {
     });
   }
   const now = params.now ?? new Date();
-  const rendered = await renderMarkdown(bodyMd, { appUrl: params.appUrl, isPreview: false });
+  const rendered = await renderMarkdown(bodyMd, {
+    appUrl: params.appUrl,
+    isPreview: false,
+    scopePrefix: `c-${params.commentId}`,
+  });
 
   const client = await getAppPool().connect();
   try {
@@ -1114,18 +1199,20 @@ export async function updateComment(params: {
         sourceVersion: nextVersion,
         links: rendered.outboundLinks,
       });
-      nextBodyHtml = applyOutboundJumpMap(rendered.html, jumpMap);
+      nextBodyHtml = applyOutboundJumpMap(nextBodyHtml, jumpMap);
     }
+    nextBodyHtml = ensureHtmlAnchorScope(nextBodyHtml, `c-${cm.id}`);
 
     await client.query(
       `UPDATE "comments"
        SET "body_md" = $2,
            "body_html" = $3,
+           "render_version" = $7,
            "ai_assisted" = $4,
            "version" = $5,
            "updated_at" = $6
        WHERE "id" = $1`,
-      [cm.id, bodyMd, nextBodyHtml, params.aiAssisted ?? cm.ai_assisted, String(nextVersion), now],
+      [cm.id, bodyMd, nextBodyHtml, params.aiAssisted ?? cm.ai_assisted, String(nextVersion), now, RENDER_VERSION],
     );
 
     if (params.assetIds !== undefined) {

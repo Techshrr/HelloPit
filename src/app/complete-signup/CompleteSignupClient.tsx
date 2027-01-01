@@ -20,6 +20,9 @@ interface SignupContext {
   isOauth?: boolean;
   registrationMode: "open" | "hybrid" | "invite_only" | "closed";
   registrationEnabled: boolean;
+  registrationAvailable?: boolean;
+  registrationUnavailableReason?: string | null;
+  registrationUnavailableMessage?: string | null;
   policyRevision: number;
   mandatoryLegalDocs: LegalDocSummary[];
   hasInviteHint?: boolean;
@@ -27,9 +30,13 @@ interface SignupContext {
 }
 
 export function CompleteSignupClient({
+  initialAvailable = false,
+  initialUnavailableMessage = null,
   turnstileEnabled = false,
   turnstileSiteKey = null,
 }: {
+  initialAvailable?: boolean;
+  initialUnavailableMessage?: string | null;
   turnstileEnabled?: boolean;
   turnstileSiteKey?: string | null;
 }) {
@@ -76,9 +83,17 @@ export function CompleteSignupClient({
     };
   }, []);
 
+  const registrationAvailable = ctx
+    ? (ctx.registrationAvailable ?? (ctx.registrationEnabled && ctx.registrationMode !== "closed"))
+    : initialAvailable;
+  const unavailableMessage =
+    ctx?.registrationUnavailableMessage ??
+    initialUnavailableMessage ??
+    "当前站点暂未开放新用户注册，已有账号仍可正常登录。";
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (loading || !ctx) return;
+    if (loading || !ctx || !registrationAvailable) return;
     setError(null);
     setLoading(true);
     try {
@@ -120,6 +135,27 @@ export function CompleteSignupClient({
     } finally {
       setLoading(false);
     }
+  }
+
+  if (!registrationAvailable) {
+    return (
+      <div className="space-y-4">
+        <div
+          role="status"
+          className="rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3.5 py-3 text-[13px] leading-5 text-[var(--warn-text)]"
+        >
+          {unavailableMessage}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-4 text-[13px]">
+          <Link href="/" className="text-[var(--muted)] no-underline hover:text-[var(--text)] hover:underline">
+            返回首页
+          </Link>
+          <Link href="/login" className="font-medium text-[var(--link)] no-underline hover:underline">
+            已有账号去登录
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   if (ctx && !ctx.active) {

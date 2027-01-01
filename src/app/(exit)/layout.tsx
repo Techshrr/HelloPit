@@ -9,7 +9,8 @@ export const metadata: Metadata = {
     nocache: true,
     noarchive: true,
   },
-  referrer: "no-referrer",
+  // 同源确认表单 /continue 需要真实 Origin（/continue 303 响应仍保持 no-referrer，跨站绝不带来源）
+  referrer: "same-origin",
 };
 
 /**

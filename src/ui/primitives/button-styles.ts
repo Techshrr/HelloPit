@@ -13,9 +13,9 @@ export interface ButtonStyleOptions {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-[var(--accent)] text-[var(--on)] border border-transparent font-medium of-hover-dim",
+    "bg-[var(--accent)] text-[var(--on)] border border-transparent font-medium shadow-[var(--shadow-sm)] of-hover-dim",
   secondary:
-    "bg-[var(--surface)] text-[var(--text)] border border-[var(--border)] font-medium of-hover-surface",
+    "bg-[var(--surface)] text-[var(--text)] border border-[var(--border-strong)] font-medium of-hover-surface",
   ghost:
     "bg-transparent text-[var(--text)] border border-transparent font-normal of-hover-surface",
   danger:

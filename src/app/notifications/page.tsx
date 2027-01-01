@@ -1,9 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import {
+  buildPaginationHref,
+  firstSearchParam,
+  parsePageParam,
+  resolvePaginationState,
+} from "@/lib/pagination";
 import { listNotifications } from "@/modules/notifications";
 import { getServerSession, toHeaderUser } from "@/modules/account/server-auth";
 import { AppFrame } from "@/ui/layout/AppFrame";
-import { DualPagination } from "@/ui/primitives";
+import { buttonClasses, DualPagination, EmptyState } from "@/ui/primitives";
 import { getPublicSiteBrand } from "@/ui/site-brand-data";
 import { NotificationsClient } from "./NotificationsClient";
 
@@ -24,27 +30,20 @@ export default async function NotificationsPage({
     redirect("/login?returnTo=/notifications");
   }
 
-  const unreadRaw = Array.isArray(sp.unread) ? sp.unread[0] : sp.unread;
+  const unreadRaw = firstSearchParam(sp.unread);
   const unreadOnly = unreadRaw === "1" || unreadRaw === "true";
-  const rawPage = Number(Array.isArray(sp.page) ? sp.page[0] : sp.page);
-  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+  const page = parsePageParam(sp.page, 1);
 
   const data = await listNotifications(auth.user.id, { page, pageSize: 20, unreadOnly });
-  const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
-
-  const brandProps = {
-    name: brand.name,
-    shortName: brand.shortName,
-    logoUrl: brand.logoUrl,
-    darkLogoUrl: brand.darkLogoUrl,
-    iconUrl: brand.iconUrl,
-    brandVersion: brand.brandVersion,
-    icp: brand.icp,
-    policeRecord: brand.policeRecord,
-  };
+  const pagination = resolvePaginationState({
+    page,
+    pageSize: data.pageSize,
+    total: data.total,
+  });
+  const query = unreadOnly ? { unread: "1" } : undefined;
 
   return (
-    <AppFrame brand={brandProps} user={toHeaderUser(auth)} activePath="/notifications">
+    <AppFrame brand={brand} user={toHeaderUser(auth)} activePath="/notifications">
       <main id="main-content" className="of-container max-w-[920px] py-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -55,31 +54,72 @@ export default async function NotificationsPage({
               全部已读仅处理截至当前游标的消息，不会误清同时到达的新通知。
             </p>
           </div>
-          <Link
-            href="/settings/notifications"
-            className="text-[13px] font-medium text-[var(--link)] hover:underline"
-          >
-            邮件与通知偏好 →
-          </Link>
+          <div className="flex items-center gap-3">
+            {!pagination.isOutOfRange && pagination.displayTotalPages > 1 ? (
+              <DualPagination
+                page={pagination.page}
+                totalPages={pagination.displayTotalPages}
+                basePath="/notifications"
+                query={query}
+                variant="top"
+              />
+            ) : null}
+            <Link
+              href="/settings/notifications"
+              className="text-[13px] font-medium text-[var(--link)] hover:underline"
+            >
+              邮件与通知偏好 →
+            </Link>
+          </div>
         </div>
 
-        <NotificationsClient
-          key={`${unreadOnly ? "unread" : "all"}:${page}`}
-          initialItems={data.items}
-          initialUnreadCount={data.unreadCount}
-          initialLatestId={data.latestId}
-          unreadOnly={unreadOnly}
-        />
+        {pagination.isOutOfRange ? (
+          <div className="of-panel">
+            <EmptyState
+              title={`当前页超出范围（共 ${pagination.totalPages} 页）`}
+              description={`你请求的是第 ${pagination.page} 页，当前筛选条件下共有 ${pagination.total} 条通知。`}
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    href={buildPaginationHref("/notifications", 1, query)}
+                    className={buttonClasses({ variant: "primary", size: "sm" })}
+                  >
+                    返回第 1 页
+                  </Link>
+                  <Link
+                    href={buildPaginationHref("/notifications", pagination.totalPages, query)}
+                    className={buttonClasses({ variant: "secondary", size: "sm" })}
+                  >
+                    前往末页（第 {pagination.totalPages} 页）
+                  </Link>
+                </div>
+              }
+            />
+          </div>
+        ) : (
+          <>
+            <NotificationsClient
+              key={`${unreadOnly ? "unread" : "all"}:${page}`}
+              initialItems={data.items}
+              initialUnreadCount={data.unreadCount}
+              initialLatestId={data.latestId}
+              unreadOnly={unreadOnly}
+            />
 
-        {totalPages > 1 ? (
-          <DualPagination
-            page={page}
-            totalPages={totalPages}
-            basePath="/notifications"
-            query={unreadOnly ? { unread: "1" } : undefined}
-            variant="bottom"
-          />
-        ) : null}
+            {pagination.displayTotalPages > 1 ? (
+              <div className="of-panel overflow-hidden">
+                <DualPagination
+                  page={pagination.page}
+                  totalPages={pagination.displayTotalPages}
+                  basePath="/notifications"
+                  query={query}
+                  variant="bottom"
+                  className="border-t-0"
+                />
+              </div>
+            ) : null}
+          </>
+        )}
       </main>
     </AppFrame>
   );

@@ -15,6 +15,10 @@ import {
   requestEmailRegistration,
 } from "@/modules/identity/local-auth";
 import { readPublicRegistrationContext } from "@/modules/identity/registration";
+import {
+  evaluateRegistrationAvailability,
+  toRegistrationUnavailableError,
+} from "@/modules/identity/registration-availability";
 import { assertTurnstileIfEnabled } from "@/modules/identity/turnstile-guard";
 
 export const runtime = "nodejs";
@@ -61,6 +65,11 @@ export const POST = withApiHandler(
       windowSeconds: 15 * 60,
       isAuthWrite: true,
     });
+
+    const availability = await evaluateRegistrationAvailability();
+    if (!availability.available) {
+      throw toRegistrationUnavailableError(availability);
+    }
 
     const regCtx = await readPublicRegistrationContext();
     await assertTurnstileIfEnabled({

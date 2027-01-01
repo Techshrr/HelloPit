@@ -3,7 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Pool } from "pg";
-import type { BackupManifest } from "../backup/backup";
+import {
+  RPO_TARGET_SECONDS,
+  RTO_TARGET_SECONDS,
+  evaluateRpoGuarantee,
+  normalizeRemoteOffsite,
+  type BackupManifest,
+  type RemoteOffsiteInfo,
+  type RpoGuaranteeStatus,
+} from "../backup/backup";
+
+export const FULL_SERVICE_RECOVERY_NOTE =
+  "restoreScriptDurationSeconds 仅代表恢复脚本程序耗时（解密、导入隔离库、还原附件与校验 SHA-256），不等于完整服务恢复 RTO。完整服务恢复 RTO 还必须包含停服/冻结写入、拉取备份包与离线密钥、重放删除墓碑、清空会话与待发队列、账本/发奖快照对账、重建 Meilisearch 索引、人工抽验、解冻与切流全流程耗时。";
 
 export interface RestoreReport {
   backupId: string;
@@ -21,11 +32,34 @@ export interface RestoreReport {
     verifiedFiles: number;
     mismatchedFiles: string[];
   };
+  /** 备份创建时间 ISO */
+  backupCreatedAt: string;
+  /**
+   * 本次恢复/校验时刻距 backupCreatedAt 的秒数。
+   * 仅代表样本新鲜度，**不等于持续可保证 RPO**。
+   */
+  backupAgeSeconds: number;
+  /** 实际计划备份间隔秒数（如 21600 = 6 小时；未提供时 null） */
+  scheduledBackupIntervalSeconds: number | null;
+  /** 是否已启用持续 WAL 归档（默认 false） */
+  walArchivingEnabled: boolean;
+  /** 实际可保证 RPO（无持续 WAL 归档时 = scheduledBackupIntervalSeconds；未配置计划间隔时 null） */
+  guaranteedRpoSeconds: number | null;
   rpoTargetSeconds: number;
   rtoTargetSeconds: number;
+  rpoGuaranteeStatus: RpoGuaranteeStatus;
+  rpoExplanation: string;
+  /** 恢复脚本程序耗时（秒），不含完整停服/对账/索引重建/切流流程 */
+  restoreScriptDurationSeconds: number;
+  fullServiceRecoveryNote: string;
+  remoteOffsite: RemoteOffsiteInfo;
+  /** @deprecated 兼容旧字段：等同 backupAgeSeconds，仅代表样本新鲜度，不代表持续 RPO */
   rpoActualSeconds: number;
+  /** @deprecated 兼容旧字段：等同 restoreScriptDurationSeconds，仅代表恢复脚本程序耗时 */
   rtoActualSeconds: number;
+  /** @deprecated 兼容旧字段：仅反映样本年龄与目标之差，不代表持续 RPO 达标与否 */
   rpoGapSeconds: number;
+  /** @deprecated 兼容旧字段：仅反映恢复脚本耗时与目标之差，不含完整服务恢复流程 */
   rtoGapSeconds: number;
   requiresReconciliation: boolean;
   postRestoreChecklist: string[];
@@ -40,6 +74,10 @@ export interface RunRestoreOptions {
   referenceTimeIso?: string;
   allowPublicSchema?: boolean;
   reportPath?: string;
+  /** 可选覆盖：若旧清单未记录计划间隔，可在演练时显式传入 */
+  scheduledBackupIntervalSeconds?: number | null;
+  /** 可选覆盖：是否启用了持续 WAL 归档 */
+  walArchivingEnabled?: boolean;
 }
 
 function sha256Buffer(buf: Buffer): string {
@@ -105,7 +143,20 @@ export async function runRestore(options: RunRestoreOptions): Promise<RestoreRep
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`备份清单不存在: ${manifestPath}`);
   }
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as BackupManifest;
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Partial<BackupManifest> & {
+    backupId: string;
+    createdAt: string;
+    mode: "pg_dump" | "logical_pg";
+    schema: string;
+    encrypted: boolean;
+    dbFile: string;
+    dbSha256: string;
+    tableCounts: Record<string, number>;
+    uploadsPresent: boolean;
+    uploadsFileCount: number;
+    uploadsBundleFile: string | null;
+    uploadsBundleSha256: string | null;
+  };
 
   // 1. 校验数据库备份文件 SHA-256
   const dbPath = path.join(options.backupDir, manifest.dbFile);
@@ -309,11 +360,39 @@ export async function runRestore(options: RunRestoreOptions): Promise<RestoreRep
   const finishedMs = Date.now();
   const durationMs = finishedMs - startMs;
   const referenceMs = options.referenceTimeIso ? Date.parse(options.referenceTimeIso) : finishedMs;
-  const rpoActualSeconds = Math.max(
+  const backupCreatedAt = manifest.backupCreatedAt ?? manifest.createdAt;
+  // 仅代表样本新鲜度，**不等于持续可保证 RPO**
+  const backupAgeSeconds = Math.max(
     0,
-    Math.round((referenceMs - Date.parse(manifest.createdAt)) / 1000),
+    Math.round((referenceMs - Date.parse(backupCreatedAt)) / 1000),
   );
-  const rtoActualSeconds = Number((durationMs / 1000).toFixed(3));
+  const restoreScriptDurationSeconds = Number((durationMs / 1000).toFixed(3));
+
+  const rpoTargetSeconds = manifest.rpoTargetSeconds ?? RPO_TARGET_SECONDS;
+  const rtoTargetSeconds = manifest.rtoTargetSeconds ?? RTO_TARGET_SECONDS;
+  const rpoEval = evaluateRpoGuarantee({
+    scheduledBackupIntervalSeconds:
+      options.scheduledBackupIntervalSeconds !== undefined
+        ? options.scheduledBackupIntervalSeconds
+        : manifest.scheduledBackupIntervalSeconds ?? null,
+    walArchivingEnabled:
+      options.walArchivingEnabled !== undefined
+        ? options.walArchivingEnabled
+        : manifest.walArchivingEnabled ?? false,
+    rpoTargetSeconds,
+  });
+
+  const remoteOffsite: RemoteOffsiteInfo = manifest.remoteOffsite
+    ? normalizeRemoteOffsite({
+        remoteTarget: manifest.remoteOffsite.targetLabel,
+        requestedStatus: manifest.remoteOffsite.status,
+      }).info
+    : {
+        configured: false,
+        status: "pending_unconfigured",
+        targetLabel: null,
+      };
+
   const allTableCountsMatched = Object.values(tableRowCounts).every((t) => t.matched);
 
   const report: RestoreReport = {
@@ -328,12 +407,23 @@ export async function runRestore(options: RunRestoreOptions): Promise<RestoreRep
     tableRowCounts,
     allTableCountsMatched,
     attachmentChecks,
-    rpoTargetSeconds: manifest.rpoTargetSeconds,
-    rtoTargetSeconds: manifest.rtoTargetSeconds,
-    rpoActualSeconds,
-    rtoActualSeconds,
-    rpoGapSeconds: rpoActualSeconds - manifest.rpoTargetSeconds,
-    rtoGapSeconds: Number((rtoActualSeconds - manifest.rtoTargetSeconds).toFixed(3)),
+    backupCreatedAt,
+    backupAgeSeconds,
+    scheduledBackupIntervalSeconds: rpoEval.scheduledBackupIntervalSeconds,
+    walArchivingEnabled: rpoEval.walArchivingEnabled,
+    guaranteedRpoSeconds: rpoEval.guaranteedRpoSeconds,
+    rpoTargetSeconds,
+    rtoTargetSeconds,
+    rpoGuaranteeStatus: rpoEval.rpoGuaranteeStatus,
+    rpoExplanation: rpoEval.rpoExplanation,
+    restoreScriptDurationSeconds,
+    fullServiceRecoveryNote: FULL_SERVICE_RECOVERY_NOTE,
+    remoteOffsite,
+    // 兼容旧字段
+    rpoActualSeconds: backupAgeSeconds,
+    rtoActualSeconds: restoreScriptDurationSeconds,
+    rpoGapSeconds: backupAgeSeconds - rpoTargetSeconds,
+    rtoGapSeconds: Number((restoreScriptDurationSeconds - rtoTargetSeconds).toFixed(3)),
     requiresReconciliation: true,
     postRestoreChecklist: [
       "1. 保持外发邮件与真实抽奖发奖开关处于冻结状态（features.giveaways=false）",
@@ -354,8 +444,16 @@ export async function runRestore(options: RunRestoreOptions): Promise<RestoreRep
 }
 
 function getArg(name: string): string | undefined {
-  const idx = process.argv.indexOf(name);
-  if (idx >= 0 && process.argv[idx + 1]) return process.argv[idx + 1];
+  const prefix = `${name}=`;
+  for (let i = 2; i < process.argv.length; i += 1) {
+    const arg = process.argv[i];
+    if (arg === name && i + 1 < process.argv.length) {
+      return process.argv[i + 1];
+    }
+    if (arg?.startsWith(prefix)) {
+      return arg.slice(prefix.length);
+    }
+  }
   return undefined;
 }
 
@@ -369,10 +467,20 @@ if (isDirectExecution) {
   const targetSchema = getArg("--target-schema") ?? "";
   const targetUploadsDir = getArg("--target-uploads-dir");
   const reportPath = getArg("--report");
+  const scheduleRaw = getArg("--schedule-interval-seconds");
+  const scheduledBackupIntervalSeconds =
+    scheduleRaw !== undefined && Number.isFinite(Number(scheduleRaw))
+      ? Number(scheduleRaw)
+      : undefined;
+  const walRaw = getArg("--wal-archiving");
+  const walArchivingEnabled =
+    walRaw !== undefined
+      ? ["true", "1", "yes"].includes(walRaw.trim().toLowerCase())
+      : undefined;
 
   if (!backupDir || !targetConnectionString || !targetSchema) {
     console.error(
-      "[restore] 用法: tsx ops/restore/restore.ts --backup-dir <dir> --target-db-url <url> --target-schema <isolated_schema> [--target-uploads-dir <dir>] [--report <file>]",
+      "[restore] 用法: tsx ops/restore/restore.ts --backup-dir <dir> --target-db-url <url> --target-schema <isolated_schema> [--target-uploads-dir <dir>] [--report <file>] [--schedule-interval-seconds <sec>] [--wal-archiving true|false]",
     );
     process.exit(1);
   }
@@ -384,6 +492,8 @@ if (isDirectExecution) {
     targetUploadsDir,
     encryptionKeyHex: process.env.BACKUP_ENCRYPTION_KEY,
     reportPath,
+    scheduledBackupIntervalSeconds,
+    walArchivingEnabled,
   })
     .then((report) => {
       console.log(JSON.stringify(report, null, 2));

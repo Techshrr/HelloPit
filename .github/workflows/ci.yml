@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "fix/**"]
+    branches: [main, "fix/**", "feat/**"]
   pull_request:
 
 permissions:
@@ -338,6 +338,8 @@ jobs:
             tests/e2e/02-responsive-x038.spec.ts \
             tests/e2e/03-theme-a11y-offline.spec.ts \
             tests/e2e/04-rebrand-and-screenshots.spec.ts \
+            tests/e2e/rc41-hardening.spec.ts \
+            tests/e2e/r5-acceptance.spec.ts \
             --project=chromium 2>&1 | tee "$RUNNER_TEMP/e2e-phase1.log"
           E2E_EXIT=${PIPESTATUS[0]}
           set -e
@@ -443,10 +445,76 @@ jobs:
             echo "::error title=E2E-Phase2-Failure::${ANN_MSG}"
             exit "$E2E_EXIT"
           fi
+          kill "$WEB_PID" || true
+          wait "$WEB_PID" 2>/dev/null || true
+          kill "$WORKER_PID" || true
+          wait "$WORKER_PID" 2>/dev/null || true
+      - name: Phase 3 · R5.1 Authenticated E2E (isolated DB openforum_e2e_r51 + live Worker)
+        run: |
+          psql "postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE openforum_e2e_r51;"
+          export PG_SUPERUSER_URL="postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_e2e_r51"
+          export MIGRATION_DATABASE_URL="postgresql://openforum_migrator:${OPENFORUM_MIGRATOR_PASSWORD}@127.0.0.1:5432/openforum_e2e_r51"
+          export DATABASE_URL="postgresql://openforum_app:${OPENFORUM_APP_PASSWORD}@127.0.0.1:5432/openforum_e2e_r51"
+          export CLEANER_DATABASE_URL="postgresql://openforum_cleaner:${OPENFORUM_CLEANER_PASSWORD}@127.0.0.1:5432/openforum_e2e_r51"
+          export UPLOAD_DIR="$RUNNER_TEMP/e2e-r51-uploads"
+          export APP_URL="http://127.0.0.1:3002"
+          export MEILISEARCH_INDEX_NAME="topics_e2e_r51"
+          mkdir -p "$UPLOAD_DIR"
+          sh ops/db/bootstrap-ci-db.sh
+          pnpm db:migrate
+          sh ops/db/bootstrap-ci-db.sh --verify-post-migrate
+          pnpm db:seed
+
+          (cd .next/standalone && HOSTNAME=127.0.0.1 PORT=3002 node server.js) > "$RUNNER_TEMP/web-r51.log" 2>&1 &
+          WEB_PID=$!
+          echo "R51_WEB_PID=$WEB_PID" >> "$GITHUB_ENV"
+
+          WORKER_OUTBOX_POLL_MS=300 WORKER_MAIL_POLL_MS=300 WORKER_GIVEAWAY_INTERVAL_MS=500 \
+            node dist/worker/src/worker/main.js > "$RUNNER_TEMP/worker-r51.log" 2>&1 &
+          WORKER_PID=$!
+          echo "R51_WORKER_PID=$WORKER_PID" >> "$GITHUB_ENV"
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3002/api/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3002/api/healthz >/dev/null
+
+          set +e
+          E2E_BASE_URL=http://127.0.0.1:3002 \
+            R51_ARTIFACTS_DIR=artifacts/r51-ci \
+            pnpm exec playwright test \
+              tests/e2e/r51-authenticated-journeys.spec.ts \
+              --project=chromium 2>&1 | tee "$RUNNER_TEMP/e2e-phase3.log"
+          E2E_EXIT=${PIPESTATUS[0]}
+          if [ "$E2E_EXIT" -eq 0 ]; then
+            psql "postgresql://postgres:ci_ephemeral_pg_password_not_real@127.0.0.1:5432/openforum_e2e_r51" -v ON_ERROR_STOP=1 -c 'TRUNCATE TABLE "rate_windows";'
+            E2E_BASE_URL=http://127.0.0.1:3002 \
+              R52_ARTIFACTS_DIR=artifacts/r52-ci \
+              pnpm exec playwright test \
+                tests/e2e/r52-remediation.spec.ts \
+                --project=chromium 2>&1 | tee -a "$RUNNER_TEMP/e2e-phase3.log"
+            E2E_EXIT=${PIPESTATUS[0]}
+          fi
+          set -e
+          if [ "$E2E_EXIT" -ne 0 ]; then
+            {
+              echo "### Phase 3 R5.1 Authenticated E2E Failure Summary"
+              echo '```text'
+              tail -n 120 "$RUNNER_TEMP/e2e-phase3.log" | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            ANN_MSG="$( (grep -E 'Error:|✘|x  |failed|Timeout|Expected|Received|AssertionError' "$RUNNER_TEMP/e2e-phase3.log" || true) | tail -n 20 | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi' | sed -E 's/\x1b\[[0-9;]*m//g' | tr '\r\n' ' ' | cut -c1-1200)"
+            if [ -z "$ANN_MSG" ]; then
+              ANN_MSG="$(tail -n 15 "$RUNNER_TEMP/e2e-phase3.log" | sed -E 's/(password|secret|token|key)=[^&[:space:]]+/\1=[REDACTED]/gi' | sed -E 's/\x1b\[[0-9;]*m//g' | tr '\r\n' ' ' | cut -c1-1200)"
+            fi
+            echo "::error title=E2E-Phase3-Failure::${ANN_MSG}"
+            exit "$E2E_EXIT"
+          fi
       - name: Cleanup background processes
         if: always()
         run: |
-          for pid in "${FIXTURES_WEB_PID:-}" "${JOURNEYS_WEB_PID:-}" "${JOURNEYS_WORKER_PID:-}"; do
+          for pid in "${FIXTURES_WEB_PID:-}" "${JOURNEYS_WEB_PID:-}" "${JOURNEYS_WORKER_PID:-}" "${R51_WEB_PID:-}" "${R51_WORKER_PID:-}"; do
             if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
               kill "$pid" || true
             fi
@@ -458,5 +526,7 @@ jobs:
           name: e2e-diagnostics
           path: |
             artifacts/rc3-ci/*.png
+            artifacts/r51-ci/*.png
+            artifacts/r52-ci/*.png
             test-results/**
           if-no-files-found: ignore

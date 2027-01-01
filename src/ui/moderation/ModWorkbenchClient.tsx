@@ -3,9 +3,112 @@
 import * as React from "react";
 import Link from "next/link";
 import { ShieldCheck, ArrowRight, RefreshCw, AlertTriangle } from "lucide-react";
-import { apiRequest } from "@/ui/forum/api-client";
+import { buildWorkVersionHref } from "@/lib/work-version-link";
+import { apiRequest, makeIdempotencyKey } from "@/ui/forum/api-client";
 import { Badge, Button, EmptyState, Select, Textarea } from "@/ui/primitives";
 import type { WorkbenchItem, WorkbenchScopeSummary, WorkbenchTab } from "@/modules/moderators";
+
+type ClientWorkbenchTab = WorkbenchTab | "works";
+
+interface ScopedWorkSummary {
+  versionId: string;
+  workId: string;
+  topicId: string | null;
+  title: string;
+  versionLabel: string;
+  version: number;
+  createdBy: string | null;
+  categoryName: string | null;
+  fileScanStatus: string;
+  fileScanEngine: string | null;
+  fileScanDbUpdatedAt: string | null;
+  readyPreviewIds: string[];
+  reviewState: string;
+  reviewer: string | null;
+  delivery: string;
+  moduleKey: string | null;
+  externalHost: string | null;
+  externalReputationStatus: string;
+  externalExpiresAt: string | null;
+  lastReviewedAt: string | null;
+  isSelf: boolean;
+}
+
+const WORK_DELIVERY_ZH: Record<string, string> = {
+  local_module: "站内受控模块",
+  interactive_demo: "本地互动演示",
+  prerecorded: "预录演示",
+  rule_demo: "规则示例",
+  external_web: "外部网站",
+  intro_only: "图文介绍",
+};
+
+const WORK_REVIEW_ZH: Record<string, string> = {
+  draft: "草稿",
+  submitted: "待审核",
+  approved: "已通过",
+  rejected: "已驳回",
+  paused: "已暂停",
+  revoked: "已撤销",
+};
+
+const WORK_SCAN_ZH: Record<string, string> = {
+  none: "无新图片",
+  not_applicable: "无新图片",
+  pending_scan: "待检测",
+  scanning: "检测中",
+  pending_review: "图片待人工复核",
+  ready: "图片检测未发现已知威胁",
+  clean: "图片检测未发现已知威胁",
+  scan_unavailable: "暂时无法检测",
+  scan_failed: "检测异常",
+  rejected_format: "需要更换文件（格式不符）",
+  infected: "需要更换文件（命中特征）",
+};
+
+function normalizeScopedWork(raw: unknown, currentUserId?: string): ScopedWorkSummary {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const scan = (r.fileScan && typeof r.fileScan === "object" ? r.fileScan : {}) as Record<string, unknown>;
+  const rev = (r.contentReview && typeof r.contentReview === "object" ? r.contentReview : {}) as Record<string, unknown>;
+  const acc = (r.accessMode && typeof r.accessMode === "object" ? r.accessMode : {}) as Record<string, unknown>;
+  const rep = (r.externalReputation && typeof r.externalReputation === "object" ? r.externalReputation : {}) as Record<string, unknown>;
+
+  const asStr = (v: unknown) => (typeof v === "string" && v.trim() ? v : typeof v === "number" ? String(v) : null);
+  const createdBy = asStr(r.createdBy) ?? asStr(r.authorId);
+  const previews = Array.isArray(scan.readyPreviews) ? scan.readyPreviews : [];
+  const readyPreviewIds = previews
+    .map((p) => (p && typeof p === "object" ? (p as Record<string, unknown>) : {}))
+    .filter((p) => asStr(p.id) && (p.status === "ready" || p.status === "clean"))
+    .map((p) => asStr(p.id)!);
+
+  return {
+    versionId: asStr(r.versionId) ?? asStr(r.id) ?? "",
+    workId: asStr(r.workId) ?? "",
+    topicId: asStr(r.topicId),
+    title: asStr(r.title) ?? asStr(r.topicTitle) ?? "未命名作品",
+    versionLabel: asStr(r.versionLabel) ?? asStr(r.label) ?? "v1.0",
+    version: typeof r.version === "number" ? r.version : Number(r.version ?? 1) || 1,
+    createdBy,
+    categoryName: asStr(r.categoryName),
+    fileScanStatus: asStr(scan.status) ?? asStr(r.scanStatus) ?? "none",
+    fileScanEngine: asStr(scan.engine) ?? asStr(r.scanEngine),
+    fileScanDbUpdatedAt: asStr(scan.dbUpdatedAt) ?? asStr(r.scanDbUpdatedAt),
+    readyPreviewIds,
+    reviewState: asStr(rev.state) ?? asStr(r.reviewState) ?? "draft",
+    reviewer: asStr(rev.reviewer) ?? asStr(r.reviewerName),
+    delivery: asStr(acc.delivery) ?? asStr(r.delivery) ?? "intro_only",
+    moduleKey: asStr(acc.moduleKey) ?? asStr(r.moduleKey),
+    externalHost: asStr(acc.externalHost) ?? asStr(r.externalHostAscii),
+    externalReputationStatus: asStr(rep.status) ?? asStr(r.externalReputationStatus) ?? "unverified_local_only",
+    externalExpiresAt: asStr(rep.expiresAt) ?? asStr(r.externalExpiresAt),
+    lastReviewedAt: asStr(r.lastReviewedAt) ?? asStr(r.reviewedAt),
+    isSelf:
+      r.isSelf === true ||
+      r.needsRecusal === true ||
+      r.canReview === false ||
+      Boolean(currentUserId && createdBy && currentUserId === createdBy),
+  };
+}
 
 export interface ModWorkbenchInitialData {
   identity: string;
@@ -19,12 +122,13 @@ export interface ModWorkbenchInitialData {
   total: number;
 }
 
-const TAB_LABELS: Array<{ key: WorkbenchTab; label: string }> = [
+const TAB_LABELS: Array<{ key: ClientWorkbenchTab; label: string }> = [
   { key: "pending", label: "待审核" },
   { key: "reports", label: "举报" },
   { key: "requests", label: "楼主申请" },
   { key: "transfers", label: "待移交" },
   { key: "mine", label: "我的操作" },
+  { key: "works", label: "辖区作品" },
 ];
 
 const PERM_LABELS: Record<string, string> = {
@@ -47,6 +151,7 @@ const CASE_KIND_ZH: Record<string, string> = {
   report_comment: "评论举报",
   report_user: "用户举报",
   report_giveaway: "抽奖举报",
+  report_work_version: "作品版本风险",
   invite_review: "候补邀请审核",
   topic_request: "楼主管理申请",
 };
@@ -79,10 +184,13 @@ function labelStatus(status: string, fallback?: string): string {
 interface CaseDetailView {
   id: string;
   kind: string;
+  resourceId?: string;
   targetType: string;
   topicId: string | null;
   topicTitle: string | null;
   commentFloor: number | null;
+  workId?: string | null;
+  workVersionLabel?: string | null;
   categoryId: string | null;
   assigneeId: string | null;
   leaseUntil: string | null;
@@ -114,12 +222,23 @@ function formatDate(iso: string): string {
   }
 }
 
-export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialData }) {
+export function ModWorkbenchClient({
+  initial,
+  currentUserId,
+}: {
+  initial: ModWorkbenchInitialData;
+  currentUserId?: string;
+}) {
   const [data, setData] = React.useState(initial);
+  const [activeTab, setActiveTab] = React.useState<ClientWorkbenchTab>(initial.tab);
   const [categoryId, setCategoryId] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
+
+  const [works, setWorks] = React.useState<ScopedWorkSummary[]>([]);
+  const [worksTotal, setWorksTotal] = React.useState(0);
+  const [selectedWork, setSelectedWork] = React.useState<ScopedWorkSummary | null>(null);
 
   const [selectedCase, setSelectedCase] = React.useState<CaseDetailView | null>(null);
   const [selectedRequest, setSelectedRequest] = React.useState<WorkbenchItem | null>(null);
@@ -128,10 +247,48 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
   const [muteHours, setMuteHours] = React.useState<"1" | "6" | "24">("1");
   const [busy, setBusy] = React.useState(false);
 
-  const reload = React.useCallback(async (tab: WorkbenchTab, catId = categoryId, page = 1) => {
+  const loadWorks = React.useCallback(async (catId = categoryId) => {
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams({ tab, page: String(page) });
+    const params = new URLSearchParams({ scope: "assigned" });
+    if (catId) params.set("categoryId", catId);
+    const res = await apiRequest<{ items?: unknown[]; works?: unknown[]; total?: number } | unknown[]>(
+      `/api/admin/works?${params.toString()}`,
+      { method: "GET" },
+    );
+    setLoading(false);
+    if (!res.ok) {
+      setError(res.message);
+      setWorks([]);
+      setWorksTotal(0);
+      return;
+    }
+    const rawList = Array.isArray(res.data)
+      ? res.data
+      : Array.isArray(res.data?.items)
+        ? res.data.items
+        : Array.isArray(res.data?.works)
+          ? res.data.works
+          : [];
+    const normalized = rawList.map((row) => normalizeScopedWork(row, currentUserId));
+    setWorks(normalized);
+    setWorksTotal(
+      !Array.isArray(res.data) && typeof res.data?.total === "number"
+        ? res.data.total
+        : normalized.length,
+    );
+  }, [categoryId, currentUserId]);
+
+  const reload = React.useCallback(async (tab: ClientWorkbenchTab, catId = categoryId, page = 1) => {
+    setActiveTab(tab);
+    if (tab === "works") {
+      await loadWorks(catId);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    const safePage = Math.max(1, Math.trunc(page) || 1);
+    const params = new URLSearchParams({ tab, page: String(safePage) });
     if (catId) params.set("categoryId", catId);
     const res = await apiRequest<ModWorkbenchInitialData>(`/api/moderation/workbench?${params.toString()}`, {
       method: "GET",
@@ -142,7 +299,39 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
       return;
     }
     setData(res.data);
-  }, [categoryId]);
+  }, [categoryId, loadWorks]);
+
+  const handleWorkAction = async (action: "approve" | "reject" | "pause") => {
+    if (!selectedWork) return;
+    if (reason.trim().length < 5) {
+      setError("请填写至少 5 个字的处理原因。");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    const res = await apiRequest<unknown>(
+      `/api/work-versions/${encodeURIComponent(selectedWork.versionId)}/review`,
+      {
+        method: "POST",
+        body: {
+          action,
+          reason: reason.trim(),
+          expectedVersion: selectedWork.version,
+        },
+        idempotencyKey: makeIdempotencyKey("mod_work_rev"),
+      },
+    );
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setNotice("作品审核状态已更新并写入审计日志");
+    setSelectedWork(null);
+    setReason("");
+    await loadWorks(categoryId);
+  };
 
   const openCase = async (caseId: string, options?: { preserveNotice?: boolean }) => {
     setError(null);
@@ -276,7 +465,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                 onChange={(e) => {
                   const next = e.target.value;
                   setCategoryId(next);
-                  void reload(data.tab, next, 1);
+                  void reload(activeTab, next, 1);
                 }}
               >
                 <option value="">全部辖区</option>
@@ -290,7 +479,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => void reload(data.tab, categoryId, data.page)}
+              onClick={() => void reload(activeTab, categoryId, data.page)}
               disabled={loading}
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -301,7 +490,8 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
 
         <div role="tablist" aria-label="工作台队列" className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
           {TAB_LABELS.map((t) => {
-            const active = data.tab === t.key;
+            const active = activeTab === t.key;
+            const countVal = t.key === "works" ? worksTotal : data.counts[t.key];
             return (
               <button
                 key={t.key}
@@ -311,6 +501,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                 onClick={() => {
                   setSelectedCase(null);
                   setSelectedRequest(null);
+                  setSelectedWork(null);
                   void reload(t.key, categoryId, 1);
                 }}
                 className={`of-press inline-flex min-h-[38px] items-center gap-2 rounded-[var(--radius-control)] border px-3 text-[14px] cursor-pointer ${
@@ -321,7 +512,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
               >
                 <span>{t.label}</span>
                 <span className="of-num rounded-[4px] bg-[var(--bg)] px-1.5 py-0.5 text-[12px] text-[var(--muted)]">
-                  {data.counts[t.key]}
+                  {countVal}
                 </span>
               </button>
             );
@@ -343,7 +534,101 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* 队列列表 */}
         <section className="of-panel divide-y divide-[var(--border)]">
-          {data.items.length === 0 ? (
+          {activeTab === "works" ? (
+            loading ? (
+              <div className="p-6 text-center text-[13px] text-[var(--muted)]">正在加载辖区作品…</div>
+            ) : works.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  title="辖区内暂时没有作品待办"
+                  description="仅展示辖区分类下的作品版本；未通过技术检测的文件不会进入可用状态。"
+                />
+              </div>
+            ) : (
+              works.map((w) => {
+                const isSelected = selectedWork?.versionId === w.versionId;
+                const unverifiedRep =
+                  w.delivery === "external_web" &&
+                  (!w.externalReputationStatus || w.externalReputationStatus === "unverified_local_only");
+                return (
+                  <div
+                    key={w.versionId || w.workId}
+                    className={`of-hover-row space-y-2.5 p-4 ${isSelected ? "bg-[var(--soft)]" : ""}`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[15px] font-medium text-[var(--text)] [overflow-wrap:anywhere]">
+                            {w.title}
+                          </span>
+                          <Badge tone="neutral">{w.versionLabel}</Badge>
+                          {w.categoryName ? <Badge tone="neutral">{w.categoryName}</Badge> : null}
+                        </div>
+                        <div className="grid grid-cols-1 gap-1.5 text-[12px] text-[var(--muted)] sm:grid-cols-2 lg:grid-cols-3">
+                          <div>
+                            <span className="font-medium text-[var(--text)]">文件检测：</span>
+                            <span>{WORK_SCAN_ZH[w.fileScanStatus] ?? w.fileScanStatus}</span>
+                          </div>
+                          <div>
+                            <span className="font-medium text-[var(--text)]">内容审核：</span>
+                            <span>{WORK_REVIEW_ZH[w.reviewState] ?? w.reviewState}</span>
+                          </div>
+                          <div>
+                            <span className="font-medium text-[var(--text)]">访问方式：</span>
+                            <span>
+                              {WORK_DELIVERY_ZH[w.delivery] ?? w.delivery}
+                              {w.moduleKey ? `（${w.moduleKey}）` : w.externalHost ? `（${w.externalHost}）` : ""}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-medium text-[var(--text)]">外链信誉：</span>
+                            <span>
+                              {w.delivery !== "external_web"
+                                ? "不适用"
+                                : unverifiedRep
+                                  ? "未进行外部信誉检测"
+                                  : w.externalReputationStatus}
+                            </span>
+                          </div>
+                          <div className="of-num">
+                            <span className="font-medium text-[var(--text)]">最近复核：</span>
+                            <span>{w.lastReviewedAt ? formatDate(w.lastReviewedAt) : "—"}</span>
+                          </div>
+                        </div>
+                        {w.readyPreviewIds.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            {w.readyPreviewIds.slice(0, 2).map((pid) => (
+                              // 仅展示派生副本 /api/work-media/{id}，不展示原件
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                key={pid}
+                                src={`/api/work-media/${encodeURIComponent(pid)}`}
+                                alt="已处理派生预览图"
+                                className="h-9 w-9 rounded-[6px] border border-[var(--border)] object-cover"
+                              />
+                            ))}
+                            <span className="text-[11px] text-[var(--muted)]">只读派生副本</span>
+                          </div>
+                        ) : null}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={isSelected ? "primary" : "secondary"}
+                        onClick={() => {
+                          setSelectedCase(null);
+                          setSelectedRequest(null);
+                          setSelectedWork(w);
+                          setReason("");
+                        }}
+                      >
+                        处置
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })
+            )
+          ) : data.items.length === 0 ? (
             <div className="p-6">
               <EmptyState title="辖区内暂时没有待办" description="切换其他标签或稍后刷新查看最新队列。" />
             </div>
@@ -367,6 +652,7 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                       <Badge tone={item.kind?.startsWith("report_") ? "danger" : "link"}>
                         {labelKind(item.kind, item.kindLabel)}
                       </Badge>
+                      {item.workVersionLabel ? <Badge tone="neutral">{item.workVersionLabel}</Badge> : null}
                       {item.categoryName ? <Badge tone="neutral">{item.categoryName}</Badge> : null}
                       <Badge tone={item.status === "claimed" ? "warn" : item.status === "appealed" ? "danger" : "neutral"}>
                         {labelStatus(item.status, item.statusLabel)}
@@ -416,11 +702,116 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
               );
             })
           )}
+          {activeTab !== "works" && (data.total > data.pageSize || data.page > 1 || data.hasMore) ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px] text-[var(--muted)]">
+              <span className="of-num">
+                第 {data.page} / {Math.max(1, Math.ceil(data.total / Math.max(1, data.pageSize)))} 页 · 共 {data.total} 条
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={loading || data.page <= 1}
+                  onClick={() => {
+                    setSelectedCase(null);
+                    setSelectedRequest(null);
+                    void reload(data.tab, categoryId, Math.max(1, data.page - 1));
+                  }}
+                >
+                  上一页
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={loading || (!data.hasMore && data.page >= Math.max(1, Math.ceil(data.total / Math.max(1, data.pageSize))))}
+                  onClick={() => {
+                    setSelectedCase(null);
+                    setSelectedRequest(null);
+                    void reload(data.tab, categoryId, data.page + 1);
+                  }}
+                >
+                  下一页
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </section>
 
         {/* 右侧操作侧栏 */}
         <aside className="of-panel h-fit space-y-4 p-5">
-          {selectedCase ? (
+          {activeTab === "works" && selectedWork ? (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="m-0 text-[16px] font-semibold text-[var(--text)] [overflow-wrap:anywhere]">
+                    {selectedWork.title}
+                  </h2>
+                  <Badge tone="neutral">{selectedWork.versionLabel}</Badge>
+                </div>
+                <div className="space-y-1 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--soft)] p-3 text-[12px] leading-5 text-[var(--muted)]">
+                  <div>文件检测：{WORK_SCAN_ZH[selectedWork.fileScanStatus] ?? selectedWork.fileScanStatus}</div>
+                  <div>引擎：{selectedWork.fileScanEngine ?? "未记录"}</div>
+                  <div>内容审核：{WORK_REVIEW_ZH[selectedWork.reviewState] ?? selectedWork.reviewState}</div>
+                  <div>访问方式：{WORK_DELIVERY_ZH[selectedWork.delivery] ?? selectedWork.delivery}</div>
+                  <div>
+                    外链信誉：
+                    {selectedWork.delivery !== "external_web"
+                      ? "不适用"
+                      : !selectedWork.externalReputationStatus || selectedWork.externalReputationStatus === "unverified_local_only"
+                        ? "未进行外部信誉检测"
+                        : selectedWork.externalReputationStatus}
+                  </div>
+                  <div className="of-num">
+                    最近复核：{selectedWork.lastReviewedAt ? formatDate(selectedWork.lastReviewedAt) : "—"}
+                  </div>
+                </div>
+              </div>
+
+              {selectedWork.isSelf ? (
+                <div className="flex gap-2 rounded-[var(--radius-control)] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3 text-[13px] text-[var(--warn-text)]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>本人提交的作品禁止自审，请联系其他辖区版主或管理员复核。</span>
+                </div>
+              ) : null}
+
+              <div className="space-y-2">
+                <label htmlFor="work-mod-reason" className="block text-[13px] font-medium text-[var(--text)]">
+                  处理原因（5–500 字）
+                </label>
+                <Textarea
+                  id="work-mod-reason"
+                  rows={3}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="说明审核或暂停依据（禁止跳过技术检测）..."
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {!selectedWork.isSelf ? (
+                  <>
+                    <Button size="sm" disabled={busy} onClick={() => void handleWorkAction("approve")}>
+                      通过
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => void handleWorkAction("reject")}>
+                      驳回
+                    </Button>
+                  </>
+                ) : null}
+                <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleWorkAction("pause")}>
+                  暂停
+                </Button>
+              </div>
+              {selectedWork.topicId ? (
+                <Link
+                  href={`/t/${encodeURIComponent(selectedWork.topicId)}`}
+                  className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"
+                >
+                  查看关联主题 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              ) : null}
+            </div>
+          ) : selectedCase ? (
             <div
               className="space-y-4"
               data-testid="workbench-case-detail"
@@ -452,20 +843,38 @@ export function ModWorkbenchClient({ initial }: { initial: ModWorkbenchInitialDa
                   {" · 范围："}
                   {activeScope?.categoryName ?? "所属辖区"}
                   {" · 影响对象："}
-                  {selectedCase.commentFloor
-                    ? `回复 #${selectedCase.commentFloor} 楼`
-                    : selectedCase.topicTitle
-                      ? `主题《${selectedCase.topicTitle}》`
-                      : `案件 #${selectedCase.id}`}
+                  {selectedCase.kind === "report_work_version"
+                    ? `作品版本 ${selectedCase.workVersionLabel ?? (selectedCase.resourceId ? `#${selectedCase.resourceId}` : `#${selectedCase.id}`)}`
+                    : selectedCase.commentFloor
+                      ? `回复 #${selectedCase.commentFloor} 楼`
+                      : selectedCase.topicTitle
+                        ? `主题《${selectedCase.topicTitle}》`
+                        : `案件 #${selectedCase.id}`}
                 </div>
-                {selectedCase.topicId ? (
-                  <Link
-                    href={`/t/${selectedCase.topicId}${selectedCase.commentFloor ? `#floor-${selectedCase.commentFloor}` : ""}`}
-                    className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"
-                  >
-                    查看原帖{selectedCase.commentFloor ? ` #${selectedCase.commentFloor} 楼` : ""}
-                  </Link>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-3">
+                  {selectedCase.topicId ? (
+                    <Link
+                      href={
+                        selectedCase.kind === "report_work_version" && selectedCase.resourceId
+                          ? buildWorkVersionHref(selectedCase.topicId, { versionId: selectedCase.resourceId })
+                          : `/t/${selectedCase.topicId}${selectedCase.commentFloor ? `#floor-${selectedCase.commentFloor}` : ""}`
+                      }
+                      className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"
+                    >
+                      {selectedCase.kind === "report_work_version" && selectedCase.workVersionLabel
+                        ? `查看对应作品版本（${selectedCase.workVersionLabel}）`
+                        : `查看原帖${selectedCase.commentFloor ? ` #${selectedCase.commentFloor} 楼` : ""}`}
+                    </Link>
+                  ) : null}
+                  {selectedCase.kind === "report_work_version" ? (
+                    <Link
+                      href="/admin/works"
+                      className="inline-flex items-center gap-1 text-[13px] text-[var(--link)] hover:underline"
+                    >
+                      前往作品管理停用控制 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                </div>
               </div>
 
               {selectedCase.needsRecusal ? (

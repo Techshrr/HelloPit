@@ -26,6 +26,10 @@ import {
   type CreateSessionResult,
   type DbQueryable,
 } from "./session";
+import {
+  evaluateRegistrationAvailability,
+  type RegistrationUnavailableReason,
+} from "./registration-availability";
 
 // ==================== Cookie 命名与策略 ====================
 
@@ -617,6 +621,12 @@ export type ResolveOAuthIdentityResult =
       conflict: "email_exists";
       message: string;
       provider: AuthProvider;
+    }
+  | {
+      next: "registration_unavailable";
+      reason: RegistrationUnavailableReason;
+      message: string;
+      provider: AuthProvider;
     };
 
 /**
@@ -778,6 +788,17 @@ export async function resolveOAuthIdentity(
       session,
       userId: existing.user_id,
       redirect: input.returnTo || "/",
+    };
+  }
+
+  // 未绑定新身份：先校验统一注册可用性（fail-closed；不影响已有账号登录、link 与 reauth）
+  const regAvailability = await evaluateRegistrationAvailability({ pool: db });
+  if (!regAvailability.available) {
+    return {
+      next: "registration_unavailable",
+      reason: regAvailability.reason ?? "config_unavailable",
+      message: regAvailability.message,
+      provider: input.provider,
     };
   }
 

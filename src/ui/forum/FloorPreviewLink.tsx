@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
+import { stripCodeCiteDirectives } from "@/lib/code-cite";
 
 interface PreviewPayload {
   available: boolean;
@@ -112,7 +113,9 @@ export function FloorPreviewLink({
         available: true,
         floor,
         authorName: d.author?.displayName,
-        excerpt: stripHtmlPreview(d.bodyMd ?? d.bodyHtml ?? ""),
+        excerpt: stripHtmlPreview(
+          d.bodyMd ? stripCodeCiteDirectives(d.bodyMd) : (d.bodyHtml ?? ""),
+        ),
       };
       previewCache.set(commentId, next);
       setPreview(next);

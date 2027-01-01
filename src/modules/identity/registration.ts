@@ -4,6 +4,7 @@ import { hashPassword, hashToken } from "@/lib/crypto";
 import { AppError } from "@/lib/http/errors";
 import { enqueueMailJob } from "@/modules/mail";
 import { hashInviteCode } from "@/modules/invites/service";
+import { findUnresolvedLegalPlaceholders } from "@/modules/privacy/legal-admin";
 import { getDefaultSection } from "@/modules/site/defaults";
 import type { RegistrationSection, SeedSection, SiteSection } from "@/contracts/settings";
 import { createSession, type CreateSessionResult } from "./session";
@@ -263,14 +264,15 @@ export async function loadLockedRegistrationPolicy(
       ? modVal.sandboxDays
       : DEFAULT_SANDBOX_DAYS;
 
-  // 锁定在用必选法律文档（优先当前语言，若无已发布版本则回退任意语言的最新已发布版）
+  // 锁定在用中文必选法律文档（仅采信已发布且不含未解析 {{...}} 占位符的正式版本）
   const legalRes = await client.query<{
     id: string;
     slug: string;
     locale: string;
     revision: string;
+    snapshot: unknown;
   }>(
-    `SELECT "id"::text, "slug", "locale", "revision"::text
+    `SELECT "id"::text, "slug", "locale", "revision"::text, "snapshot"
      FROM "legal_documents"
      WHERE ("mandatory" = true OR "slug" IN ('terms', 'privacy', 'guidelines'))
        AND "status" = 'published'
@@ -280,33 +282,29 @@ export async function loadLockedRegistrationPolicy(
     [preferredLocale],
   );
 
-  let mandatoryLegalDocs = legalRes.rows.map((r) => ({
-    id: r.id,
-    slug: r.slug,
-    locale: r.locale,
-    revision: Number(r.revision),
-  }));
-
-  if (mandatoryLegalDocs.length === 0) {
-    const fallbackLegal = await client.query<{
-      id: string;
-      slug: string;
-      locale: string;
-      revision: string;
-    }>(
-      `SELECT "id"::text, "slug", "locale", "revision"::text
-       FROM "legal_documents"
-       WHERE ("mandatory" = true OR "slug" IN ('terms', 'privacy', 'guidelines'))
-         AND "status" = 'published'
-       ORDER BY "slug" ASC, "revision" DESC
-       FOR SHARE`,
-    );
-    mandatoryLegalDocs = fallbackLegal.rows.map((r) => ({
+  const seenLegalSlugs = new Set<string>();
+  const mandatoryLegalDocs: Array<{
+    id: string;
+    slug: string;
+    locale: string;
+    revision: number;
+  }> = [];
+  for (const r of legalRes.rows) {
+    if (seenLegalSlugs.has(r.slug)) continue;
+    const bodyMd =
+      r.snapshot && typeof r.snapshot === "object" && typeof (r.snapshot as { bodyMd?: unknown }).bodyMd === "string"
+        ? (r.snapshot as { bodyMd: string }).bodyMd
+        : "";
+    if (!bodyMd.trim() || findUnresolvedLegalPlaceholders(bodyMd).length > 0) {
+      continue;
+    }
+    seenLegalSlugs.add(r.slug);
+    mandatoryLegalDocs.push({
       id: r.id,
       slug: r.slug,
       locale: r.locale,
       revision: Number(r.revision),
-    }));
+    });
   }
 
   return {
@@ -585,7 +583,22 @@ export async function finalizeRegistration(
       });
     }
 
-    // 若库中存在已发布必选法律文档，校验用户确认的 policyIds 必须覆盖全部
+    // 校验必选三份中文法律文档（terms、privacy、guidelines）必须全部已发布且已确认
+    const requiredLegalSlugs = ["terms", "privacy", "guidelines"] as const;
+    const publishedLegalSlugs = new Set(policy.mandatoryLegalDocs.map((d) => d.slug));
+    const missingLegalSlugs = requiredLegalSlugs.filter((s) => !publishedLegalSlugs.has(s));
+    if (missingLegalSlugs.length > 0) {
+      throw new AppError("POLICY_CHANGED", {
+        message: "站点服务条款、隐私政策或社区准则尚未发布完整，暂不开放新用户注册",
+        details: {
+          reason: "legal_incomplete",
+          missingLegalSlugs,
+          currentRevision: policy.policyRevision,
+        },
+      });
+    }
+
+    // 校验用户确认的 policyIds 必须覆盖全部已发布必选法律文档
     const submittedPolicySet = new Set(input.policyIds);
     for (const doc of policy.mandatoryLegalDocs) {
       if (!submittedPolicySet.has(doc.id)) {

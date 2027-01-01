@@ -1,4 +1,7 @@
 import { getAppPool } from "@/db/client";
+import { TopicWorkDraftPartialSchema, type TopicWorkDraftPartial } from "@/contracts/works";
+import { stripCodeCiteDirectives } from "@/lib/code-cite";
+import { hydrateCodeCitationsBatch } from "./code-cite-resolve";
 import {
   COMMENT_PAGE_SIZE,
   HOT_COMMENT_LIMIT,
@@ -19,6 +22,7 @@ import type {
   FloorCommentItem,
   FloorEntry,
   FloorSummaryCard,
+  LocateCommentPageResult,
   ModeratorDirectoryEntry,
   TagItem,
   TocHeading,
@@ -29,7 +33,7 @@ import type {
 } from "./types";
 
 function stripToPlainExcerpt(md: string, maxLen = 160): string {
-  const cleaned = md
+  const cleaned = stripCodeCiteDirectives(md)
     .replace(/```[\s\S]*?```/g, " [代码] ")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " [图片] ")
@@ -251,24 +255,38 @@ async function hydrateTopicRows(
   rows: RawTopicRow[],
   now: Date,
   timezone?: string,
+  viewerId?: string | null,
 ): Promise<TopicRowItem[]> {
   if (rows.length === 0) return [];
   const pool = getAppPool();
   const topicIds = rows.map((r) => r.id);
 
-  const tagsRes = await pool.query<{
-    topic_id: string;
-    slug: string;
-    name: string;
-  }>(
-    `SELECT tt."topic_id"::text, tg."slug", tg."name"
-     FROM "topic_tags" tt
-     INNER JOIN "tags" tg ON tg."id" = tt."tag_id"
-     WHERE tt."topic_id" = ANY($1::bigint[])
-       AND tg."status" = 'active'
-     ORDER BY tt."id" ASC`,
-    [topicIds],
-  );
+  const [tagsRes, readStatesRes] = await Promise.all([
+    pool.query<{
+      topic_id: string;
+      slug: string;
+      name: string;
+    }>(
+      `SELECT tt."topic_id"::text, tg."slug", tg."name"
+       FROM "topic_tags" tt
+       INNER JOIN "tags" tg ON tg."id" = tt."tag_id"
+       WHERE tt."topic_id" = ANY($1::bigint[])
+         AND tg."status" = 'active'
+       ORDER BY tt."id" ASC`,
+      [topicIds],
+    ),
+    viewerId
+      ? pool
+          .query<{ topic_id: string; last_read_floor: string }>(
+            `SELECT "topic_id"::text, "last_read_floor"::text
+             FROM "topic_read_states"
+             WHERE "user_id" = $1 AND "topic_id" = ANY($2::bigint[])`,
+            [viewerId, topicIds],
+          )
+          .catch(() => ({ rows: [] as Array<{ topic_id: string; last_read_floor: string }> }))
+      : Promise.resolve({ rows: [] as Array<{ topic_id: string; last_read_floor: string }> }),
+  ]);
+
   const tagMap = new Map<string, Array<{ slug: string; name: string }>>();
   for (const t of tagsRes.rows) {
     const arr = tagMap.get(t.topic_id) ?? [];
@@ -276,11 +294,22 @@ async function hydrateTopicRows(
     tagMap.set(t.topic_id, arr);
   }
 
+  const readFloorMap = new Map<string, number>();
+  for (const rs of readStatesRes.rows) {
+    readFloorMap.set(rs.topic_id, Number(rs.last_read_floor));
+  }
+
   return rows.map((r) => {
     const activeDate = r.last_bump_at ?? r.published_at ?? r.created_at;
     const isPinned =
       (r.pin_scope === "global" || r.pin_scope === "category") &&
       (r.pin_until === null || r.pin_until.getTime() > now.getTime());
+    const lastVisibleFloor = r.last_visible_floor ? Number(r.last_visible_floor) : null;
+    const lastReadFloor = viewerId ? readFloorMap.get(r.id) : undefined;
+    const hasUnread =
+      viewerId && lastVisibleFloor !== null
+        ? lastVisibleFloor > (lastReadFloor ?? 0)
+        : undefined;
 
     return {
       id: r.id,
@@ -294,7 +323,9 @@ async function hydrateTopicRows(
       authorUsername: r.author_username,
       authorLevel: r.author_show_level ? r.author_level : null,
       replyCount: Number(r.reply_count),
-      lastVisibleFloor: r.last_visible_floor ? Number(r.last_visible_floor) : null,
+      lastVisibleFloor,
+      ...(lastReadFloor !== undefined ? { lastReadFloor } : {}),
+      ...(hasUnread !== undefined ? { hasUnread } : {}),
       lastActivityIso: activeDate.toISOString(),
       lastActivityLabel: formatRelativeTime(activeDate, now, timezone),
       lastActivityAbs: formatAbsoluteTime(activeDate, timezone),
@@ -322,6 +353,8 @@ export async function listTopicsForBoard(params: {
   page: number;
   categorySlug?: string;
   tagSlug?: string;
+  unanswered?: boolean;
+  participated?: boolean;
   viewerId?: string | null;
   timezone?: string;
 }): Promise<TopicBoardResult> {
@@ -463,6 +496,25 @@ export async function listTopicsForBoard(params: {
   if (params.sort === "featured") {
     baseWhere.push(`t."featured" = true`);
   }
+  if (params.unanswered) {
+    baseWhere.push(`t."reply_count" = 0`);
+  }
+  if (params.participated) {
+    if (params.viewerId) {
+      baseValues.push(params.viewerId);
+      const viewerParam = `$${baseValues.length}`;
+      baseWhere.push(
+        `(t."author_id" = ${viewerParam} OR EXISTS (
+          SELECT 1 FROM "comments" c_part
+          WHERE c_part."topic_id" = t."id"
+            AND c_part."author_id" = ${viewerParam}
+            AND c_part."status" = 'published'
+        ))`,
+      );
+    } else {
+      baseWhere.push(`1 = 0`);
+    }
+  }
   if (params.sort === "hot") {
     baseWhere.push(
       `(COALESCE(t."published_at", t."created_at") >= now() - interval '7 days'
@@ -475,9 +527,9 @@ export async function listTopicsForBoard(params: {
     );
   }
 
-  // 在 active 排序下提取置顶（全站<=3 + 分区<=3 合并去重并计入 35）
+  // 在 active 排序且未叠加筛选时提取置顶（全站<=3 + 分区<=3 合并去重并计入 35）
   let pinnedIds: string[] = [];
-  if (params.sort === "active" && !activeTag) {
+  if (params.sort === "active" && !activeTag && !params.unanswered && !params.participated) {
     const globalPinRes = await pool.query<{ id: string }>(
       `SELECT t."id"::text
        FROM "topics" t
@@ -662,7 +714,7 @@ export async function listTopicsForBoard(params: {
     }
   }
 
-  const items = await hydrateTopicRows(rawRows, now, params.timezone);
+  const items = await hydrateTopicRows(rawRows, now, params.timezone, params.viewerId);
 
   return {
     kind: "ok",
@@ -679,6 +731,8 @@ export async function listTopicsForBoard(params: {
     categoryModerators,
     activeTag,
     viewerFollowing,
+    unanswered: Boolean(params.unanswered),
+    participated: Boolean(params.participated),
   };
 }
 
@@ -839,6 +893,7 @@ export async function getTopicDetailView(params: {
     ),
     pool.query<{
       id: string;
+      version: string;
       floor: string;
       parent_id: string | null;
       parent_floor: string | null;
@@ -864,6 +919,7 @@ export async function getTopicDetailView(params: {
     }>(
       `SELECT
          cm."id"::text,
+         cm."version"::text,
          cm."floor"::text,
          cm."parent_id"::text,
          pc."floor"::text AS parent_floor,
@@ -1066,9 +1122,10 @@ export async function getTopicDetailView(params: {
   const bookmarkSet = new Set<string>();
   const tippedSet = new Set<string>();
   let viewerFollowing = false;
+  let viewerLastReadFloor = 0;
 
   if (params.viewerId) {
-    const [vRes, bRes, fRes, tipRes] = await Promise.all([
+    const [vRes, bRes, fRes, tipRes, readRes] = await Promise.all([
       pool.query<{ kind: string; resource_id: string; value: "like" | "dislike" }>(
         `SELECT "kind", "resource_id"::text, "value"
          FROM "votes"
@@ -1108,6 +1165,15 @@ export async function getTopicDetailView(params: {
            AND tr."resource_id" = ANY($2::bigint[])`,
         [params.viewerId, [t.id, ...commentIds]],
       ),
+      pool
+        .query<{ last_read_floor: string }>(
+          `SELECT "last_read_floor"::text
+           FROM "topic_read_states"
+           WHERE "user_id" = $1 AND "topic_id" = $2
+           LIMIT 1`,
+          [params.viewerId, t.id],
+        )
+        .catch(() => ({ rows: [] as Array<{ last_read_floor: string }> })),
     ]);
 
     for (const v of vRes.rows) {
@@ -1119,6 +1185,9 @@ export async function getTopicDetailView(params: {
     viewerFollowing = fRes.rows.length > 0;
     for (const tr of tipRes.rows) {
       tippedSet.add(tr.resource_id);
+    }
+    if (readRes.rows[0]) {
+      viewerLastReadFloor = Number(readRes.rows[0].last_read_floor);
     }
   }
 
@@ -1150,6 +1219,7 @@ export async function getTopicDetailView(params: {
     const item: FloorCommentItem = {
       available: true,
       id: r.id,
+      version: Number(r.version),
       floor: floorNum,
       parentId: r.parent_id,
       parentFloor: r.parent_floor ? Number(r.parent_floor) : null,
@@ -1197,12 +1267,36 @@ export async function getTopicDetailView(params: {
   const replyCount = Number(t.reply_count);
   const edited = t.updated_at.getTime() - t.created_at.getTime() > 5000;
 
+  // 批量按当前查看者权限与来源修订实时解析主楼与本页回复中的系统代码引用（零 N+1）
+  const rawHtmlBatch: string[] = [t.body_html];
+  const publishedFloorIndices: number[] = [];
+  for (let i = 0; i < floors.length; i += 1) {
+    const entry = floors[i]!;
+    if (entry.available) {
+      publishedFloorIndices.push(i);
+      rawHtmlBatch.push(entry.bodyHtml);
+    }
+  }
+  const hydratedBatch = await hydrateCodeCitationsBatch(rawHtmlBatch, {
+    topicId: t.id,
+    viewerId: params.viewerId ?? null,
+    viewerRole: params.viewerRole ?? null,
+  });
+  const hydratedTopicBodyHtml = hydratedBatch[0] ?? t.body_html;
+  for (let k = 0; k < publishedFloorIndices.length; k += 1) {
+    const floorIdx = publishedFloorIndices[k]!;
+    const floorEntry = floors[floorIdx]!;
+    if (floorEntry.available) {
+      floorEntry.bodyHtml = hydratedBatch[k + 1] ?? floorEntry.bodyHtml;
+    }
+  }
+
   return {
     kind: "ok",
     data: {
       id: t.id,
       title: t.title,
-      bodyHtml: t.body_html,
+      bodyHtml: hydratedTopicBodyHtml,
       bodyMd: t.body_md,
       toc: normalizeToc(t.toc),
       kind: t.kind,
@@ -1248,6 +1342,7 @@ export async function getTopicDetailView(params: {
       viewerCanResolveQa,
       viewerCanEdit: viewerIsOp && !t.locked && !t.accepted_id,
       viewerCanWithdraw: viewerIsOp && replyCount === 0,
+      viewerLastReadFloor,
       page: params.page,
       pageSize: COMMENT_PAGE_SIZE,
       totalPages,
@@ -1259,6 +1354,117 @@ export async function getTopicDetailView(params: {
       summaries,
       floors,
     },
+  };
+}
+
+/**
+ * 实时定位回复所在页码、楼层与修订版本（用于跨页代码引用 ?cite=c-{commentId}-...）。
+ * - 实时核验分类启用、主题可见、回复已公开且有楼号、未删/未隐藏、未在 onlyOp 模式下被过滤、且未被 viewer 屏蔽
+ * - 任意不可见或无权场景统一返回 { status: "unavailable" }，绝不泄露原文或作者信息
+ */
+export async function locateCommentPage(params: {
+  topicId: string;
+  commentId: string;
+  onlyOp?: boolean;
+  viewerId?: string | null;
+  viewerRole?: string | null;
+  pageSize?: number;
+}): Promise<LocateCommentPageResult> {
+  if (
+    !/^[1-9][0-9]{0,19}$/.test(params.topicId) ||
+    !/^[1-9][0-9]{0,19}$/.test(params.commentId)
+  ) {
+    return { status: "unavailable" };
+  }
+
+  const pool = getAppPool();
+  const res = await pool.query<{
+    id: string;
+    topic_id: string;
+    author_id: string;
+    floor: string | null;
+    status: string;
+    version: string;
+    topic_author_id: string;
+    topic_status: string;
+    cat_status: string;
+  }>(
+    `SELECT
+       cm."id"::text,
+       cm."topic_id"::text,
+       cm."author_id"::text,
+       cm."floor"::text,
+       cm."status",
+       cm."version"::text,
+       t."author_id"::text AS topic_author_id,
+       t."status" AS topic_status,
+       c."status" AS cat_status
+     FROM "comments" cm
+     INNER JOIN "topics" t ON t."id" = cm."topic_id"
+     INNER JOIN "categories" c ON c."id" = t."category_id"
+     WHERE cm."id" = $1 AND cm."topic_id" = $2
+     LIMIT 1`,
+    [params.commentId, params.topicId],
+  );
+
+  const row = res.rows[0];
+  if (!row) {
+    return { status: "unavailable" };
+  }
+
+  const isTopicVisible =
+    row.cat_status === "active" &&
+    (row.topic_status === "published" ||
+      row.topic_status === "locked" ||
+      (row.topic_status === "pending_review" &&
+        Boolean(params.viewerId && params.viewerId === row.topic_author_id)));
+
+  if (!isTopicVisible) {
+    return { status: "unavailable" };
+  }
+
+  // 仅已公开且已分配楼号的回复允许定位（已删/已撤回/隐藏/待审统一不可用）
+  if (row.status !== "published" || row.floor === null) {
+    return { status: "unavailable" };
+  }
+
+  // 只看楼主模式下，非楼主回复不可见
+  if (params.onlyOp && row.author_id !== row.topic_author_id) {
+    return { status: "unavailable" };
+  }
+
+  // 核验当前查看者与回复作者的屏蔽关系（被查看者屏蔽的内容不予定位）
+  if (params.viewerId && params.viewerId !== row.author_id) {
+    const blockRes = await pool.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM "blocks"
+         WHERE "user_id" = $1 AND "blocked_id" = $2
+       ) AS "exists"`,
+      [params.viewerId, row.author_id],
+    );
+    if (blockRes.rows[0]?.exists) {
+      return { status: "unavailable" };
+    }
+  }
+
+  const floor = Number(row.floor);
+  const version = Number(row.version);
+  if (!Number.isSafeInteger(floor) || floor < 1 || !Number.isSafeInteger(version) || version < 1) {
+    return { status: "unavailable" };
+  }
+
+  const effectivePageSize =
+    typeof params.pageSize === "number" &&
+    Number.isFinite(params.pageSize) &&
+    params.pageSize >= 1
+      ? Math.trunc(params.pageSize)
+      : COMMENT_PAGE_SIZE;
+
+  return {
+    status: "ok",
+    page: floorToPage(floor, effectivePageSize),
+    floor,
+    version,
   };
 }
 
@@ -1340,6 +1546,8 @@ export async function getDraftByContext(
   tagIds: string[];
   assetIds: string[];
   aiAssisted: boolean;
+  publishMode: "discussion" | "work";
+  workDraft: TopicWorkDraftPartial | null;
 } | null> {
   const pool = getAppPool();
   const res = await pool.query<{
@@ -1359,6 +1567,12 @@ export async function getDraftByContext(
     row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
       ? (row.payload as Record<string, unknown>)
       : {};
+  const publishMode: "discussion" | "work" =
+    obj.publishMode === "work" ? "work" : "discussion";
+  const parsedWorkDraft =
+    obj.workDraft && typeof obj.workDraft === "object"
+      ? TopicWorkDraftPartialSchema.safeParse(obj.workDraft)
+      : null;
   return {
     id: row.id,
     version: Number(row.version),
@@ -1372,6 +1586,8 @@ export async function getDraftByContext(
       ? obj.assetIds.filter((v): v is string => typeof v === "string")
       : [],
     aiAssisted: Boolean(obj.aiAssisted),
+    publishMode,
+    workDraft: parsedWorkDraft?.success ? parsedWorkDraft.data : null,
   };
 }
 

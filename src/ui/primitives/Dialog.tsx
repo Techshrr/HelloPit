@@ -134,7 +134,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
       role="presentation"
     >
       <div
@@ -155,11 +155,11 @@ export function Dialog({
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-3.5 sm:gap-4 sm:px-5 sm:py-4">
           <div className="min-w-0">
             <h2
               id={titleId}
-              className="m-0 text-[18px] font-semibold leading-6 text-[var(--text)]"
+              className="m-0 text-[17px] font-semibold leading-6 text-[var(--text)] sm:text-[18px]"
             >
               {title}
             </h2>
@@ -184,9 +184,9 @@ export function Dialog({
             <X className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
           </Button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">{children}</div>
         {footer !== undefined || destructive ? (
-          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--border)] bg-[var(--bg)]/50 px-5 py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--bg)]/50 px-4 py-3 sm:gap-2.5 sm:px-5">
             {destructive ? (
               <Button
                 ref={cancelRef}

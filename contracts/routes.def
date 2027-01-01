@@ -25,6 +25,9 @@ POST /auth/link R challengeId Done 确认绑定
 DELETE /auth/identities/{provider} R - Done 移除绑定
 POST /auth/mfa/enroll R - Enrollment 取得一次性配对资料
 POST /auth/mfa/confirm R challengeId,totp Receipt 确认并发恢复码
+POST /auth/mfa/rotate R - Enrollment 发起二步验证无缝重绑
+POST /auth/mfa/rotate/confirm R challengeId,totp Receipt 确认二步验证无缝重绑并发新恢复码
+POST /auth/mfa/recovery-codes R totp Receipt 重新生成单次恢复码
 DELETE /auth/mfa R - Done 关闭非强制二步
 GET /account/sessions U - Page 设备列表
 DELETE /account/sessions/{id} U - Done 撤销本人设备
@@ -220,3 +223,21 @@ POST /giveaways/{id}/topic-permission U rulesRevision:n,accept:b Write 楼主确
 GET /giveaways/{id}/participation U - Participation 本人参与状态及原楼
 GET /admin/giveaways/{id}/snapshots A page?:n Page 查看审计快照
 POST /admin/giveaways/{id}/review-entry A caseId:id,decision,reason Write 按复核案件处理争议资格
+
+# works & reading (RC.4.2 R5)
+POST /topics/{id}/read-state U lastReadFloor:n Record 上报跨设备阅读进度
+GET /works G kind?,delivery?,runnable?,page?:n Page 公开作品列表
+GET /works/{id} G version? Record 作品详情与可用动作
+PATCH /works/{id} A featured?:b,featuredUntil?,featuredNote?,disabledReason? Write 管理精选或停用状态
+POST /works/{id}/versions U label,tagline,delivery Write 创建作品新版本草稿
+POST /work-versions/{id}/submit U rightsConfirmed:b,feedbackIds?:ids Write 提交版本审核
+POST /work-versions/{id}/review M action,reason?,expectedVersion?:n Write 独立审核或暂停撤销
+POST /work-versions/{id}/retests U feedbackId:id,result,note? Record 原反馈者提交复测
+GET /work-versions/{id}/runtime-status G - Record 查询版本实时运行许可
+POST /work-media U file:bin,purpose?,workId?,alt? Record 私有隔离上传作品图片
+GET /work-media/{id} G - Bin 读取已审派生图片
+DELETE /work-media/{id} U - Done 删除未占用作品图片
+POST /comments/{id}/feedback U state,note?,originVersionId?:id Record 作品作者标记建议状态
+GET /admin/works M scope?,page?:n Page 五栏安全审核队列
+GET /admin/works/controls M - Page 查看应急停用控制列表
+POST /admin/works/controls A scope,targetKey,enabled:b,reason Write 应急停用或恢复
