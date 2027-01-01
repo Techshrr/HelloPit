@@ -2252,11 +2252,37 @@ export async function readDerivedWorkMediaAsset(params: {
     }
   }
 
-  const isPublicReady = asset.status === "ready" && asset.review_state === "approved";
-  const isReviewableDerived = asset.status === "pending_review" && (isOwner || isGlobalAdmin || isScopedReviewer);
+  const isAssetApprovedReady = asset.status === "ready" && asset.review_state === "approved";
+  let hasPublicParent = false;
+  if (isAssetApprovedReady && asset.work_id) {
+    const visRes = await pool.query<{ visible: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1
+         FROM "works" w
+         INNER JOIN "topics" t ON t."id" = w."topic_id"
+         INNER JOIN "work_versions" v ON v."work_id" = w."id"
+         WHERE w."id" = $1
+           AND w."display_status" = 'published'
+           AND t."status" IN ('published', 'locked')
+           AND v."review_state" = 'approved'
+           AND v."revoked_at" IS NULL
+           AND (
+             v."cover_asset_id" = $2::bigint
+             OR COALESCE(v."media_asset_ids", '[]'::jsonb) ? $3::text
+           )
+       ) AS visible`,
+      [asset.work_id, asset.id, asset.id],
+    );
+    hasPublicParent = Boolean(visRes.rows[0]?.visible);
+  }
 
-  if (!isPublicReady && !isReviewableDerived) {
-    throw new AppError("FORBIDDEN", { message: "无权访问尚未公开的作品图片副本" });
+  const isPublicReady = isAssetApprovedReady && hasPublicParent;
+  const isAuthorizedPreview =
+    (asset.status === "pending_review" || isAssetApprovedReady) &&
+    (isOwner || isGlobalAdmin || isScopedReviewer);
+
+  if (!isPublicReady && !isAuthorizedPreview) {
+    throw new AppError("FORBIDDEN", { message: "无权访问尚未公开或已下架的作品图片副本" });
   }
 
   const buffer = await storage.getDerived(asset.derived_key);

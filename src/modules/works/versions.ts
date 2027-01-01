@@ -9,7 +9,7 @@ import type {
 import { getAppPool } from "@/db/client";
 import { AppError } from "@/lib/http/errors";
 import { writeAdminAudit } from "@/modules/admin/guard";
-import type { AuthActor } from "@/modules/identity/authorize";
+import { authorizeSync, type AuthActor } from "@/modules/identity/authorize";
 import type { DbQueryable } from "@/modules/identity/session";
 import { validateInteractiveDemoGraph } from "./demo-validator";
 import {
@@ -326,9 +326,10 @@ export async function createWorkVersion(params: {
       topic_id: string;
       author_id: string;
       topic_status: string;
+      topic_locked: boolean;
       display_status: WorkDisplayStatus;
     }>(
-      `SELECT w."id"::text, w."topic_id"::text, t."author_id"::text, t."status" AS topic_status, w."display_status"
+      `SELECT w."id"::text, w."topic_id"::text, t."author_id"::text, t."status" AS topic_status, t."locked" AS topic_locked, w."display_status"
        FROM "works" w
        INNER JOIN "topics" t ON t."id" = w."topic_id"
        WHERE w."id" = $1
@@ -339,13 +340,22 @@ export async function createWorkVersion(params: {
     if (!work) {
       throw new AppError("NOT_FOUND", { message: "作品不存在" });
     }
-    if (work.author_id !== params.actor.id) {
-      throw new AppError("FORBIDDEN", { message: "仅作品作者本人可创建新版本草稿" });
+    const authz = authorizeSync(params.actor, "topic:edit", { authorId: work.author_id });
+    if (!authz.allowed) {
+      if (authz.code === "FORBIDDEN" && work.author_id !== params.actor.id) {
+        throw new AppError("FORBIDDEN", { message: "仅作品作者本人可创建新版本草稿" });
+      }
+      throw new AppError(authz.code ?? "FORBIDDEN", { message: authz.reason });
     }
     if (work.display_status === "disabled" || work.display_status === "hidden") {
       throw new AppError("FORBIDDEN", { message: "该作品当前已停用或隐藏，暂不可创建新版本" });
     }
-    if (work.topic_status === "locked" || work.topic_status === "removed" || work.topic_status === "hidden") {
+    if (
+      work.topic_locked ||
+      work.topic_status === "locked" ||
+      work.topic_status === "removed" ||
+      work.topic_status === "hidden"
+    ) {
       throw new AppError("FORBIDDEN", { message: "原主题已锁定或不可用，无法创建作品新版本" });
     }
 
@@ -596,13 +606,16 @@ export async function submitWorkVersion(params: {
       created_by: string;
       version: string;
       author_id: string;
+      topic_status: string;
+      topic_locked: boolean;
       work_display_status: WorkDisplayStatus;
     }>(
       `SELECT v."id"::text, v."work_id"::text, v."label", v."change_note", v."delivery",
               v."module_key", v."external_url", v."external_requires_login", v."manifest",
               v."media_asset_ids", v."cover_asset_id"::text, v."privacy_note", v."runtime_note",
               v."review_state", v."created_by"::text, v."version"::text,
-              t."author_id"::text, w."display_status" AS work_display_status
+              t."author_id"::text, t."status" AS topic_status, t."locked" AS topic_locked,
+              w."display_status" AS work_display_status
        FROM "work_versions" v
        INNER JOIN "works" w ON w."id" = v."work_id"
        INNER JOIN "topics" t ON t."id" = w."topic_id"
@@ -614,11 +627,26 @@ export async function submitWorkVersion(params: {
     if (!ver) {
       throw new AppError("NOT_FOUND", { message: "作品版本不存在" });
     }
-    if (ver.author_id !== params.actor.id || ver.created_by !== params.actor.id) {
+    const authz = authorizeSync(params.actor, "topic:edit", { authorId: ver.author_id });
+    if (!authz.allowed) {
+      if (authz.code === "FORBIDDEN" && ver.author_id !== params.actor.id) {
+        throw new AppError("FORBIDDEN", { message: "仅作品作者本人可提交该版本审核" });
+      }
+      throw new AppError(authz.code ?? "FORBIDDEN", { message: authz.reason });
+    }
+    if (ver.created_by !== params.actor.id) {
       throw new AppError("FORBIDDEN", { message: "仅作品作者本人可提交该版本审核" });
     }
     if (ver.work_display_status === "disabled" || ver.work_display_status === "hidden") {
       throw new AppError("FORBIDDEN", { message: "作品已被停用或隐藏，不能提交审核" });
+    }
+    if (
+      ver.topic_locked ||
+      ver.topic_status === "locked" ||
+      ver.topic_status === "removed" ||
+      ver.topic_status === "hidden"
+    ) {
+      throw new AppError("FORBIDDEN", { message: "原主题已锁定或不可用，无法提交作品版本审核" });
     }
     if (ver.review_state !== "draft" && ver.review_state !== "rejected") {
       throw new AppError("VERSION_CONFLICT", {
